@@ -175,7 +175,7 @@ class PatchField<T> {
       : isSet = false,
         value = null;
 
-  const PatchField.value(this.value) : isSet = true;
+  const PatchField.value(T this.value) : isSet = true;
 
   final bool isSet;
   final T? value;
