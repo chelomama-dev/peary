@@ -34,8 +34,10 @@ internal sealed class TaskConfiguration : IEntityTypeConfiguration<TaskItem>
 
         // Deleting a group deletes its tasks
         builder.HasOne<Group>().WithMany().HasForeignKey(t => t.GroupId).OnDelete(DeleteBehavior.Cascade);
-        // Users aren't deleted yet. Three cascading paths from Users to Tasks aren't allowed by SQL Server, so erasing
-        // a user (GDPR) will have to clear these in code first
+        // User rows are never deleted: erasing a user (GDPR) anonymizes the row in place (name and email set to
+        // null, memberships and devices deleted, their tasks unassigned) and keeps it, so createdBy and completedBy
+        // keep their userId. Restrict guards that: deleting a user row that tasks point to fails. (SQL Server wouldn't
+        // allow three cascading paths from Users to Tasks anyway.)
         builder.HasOne<User>().WithMany().HasForeignKey(t => t.AssigneeId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(t => t.CompletedById).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(t => t.CreatedById).OnDelete(DeleteBehavior.Restrict);

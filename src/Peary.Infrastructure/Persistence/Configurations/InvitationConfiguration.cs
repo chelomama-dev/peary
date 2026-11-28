@@ -22,7 +22,8 @@ internal sealed class InvitationConfiguration : IEntityTypeConfiguration<Invitat
         builder.HasIndex(i => i.Email);
 
         builder.HasOne<Group>().WithMany().HasForeignKey(i => i.GroupId).OnDelete(DeleteBehavior.Cascade);
-        // Erasing a user (GDPR) must not be blocked by, or delete, the invitations they sent
+        // Erasing a user (GDPR) anonymizes their row in place and keeps it (see TaskConfiguration), so the
+        // invitations they sent stay as they are. SetNull only matters if a user row is ever deleted outright
         builder.HasOne<User>().WithMany().HasForeignKey(i => i.InvitedById).OnDelete(DeleteBehavior.SetNull);
     }
 }
