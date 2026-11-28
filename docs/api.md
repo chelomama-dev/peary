@@ -363,7 +363,8 @@ keeps moving one period at a time until it's today or later, so the new task is 
 
 `next` is *nullable*: `null` if the task doesn't repeat. Completing a task that is already done is `409`.
 Completing it again after reopening it doesn't create a second next task: `next` is the one the first completion
-created (`null` if that one was deleted). If two members complete it at the same time, one gets `200` and the
+created (`null` if that one was deleted). If its `dueDate` or `recurrence` changed after the reopen, the series
+changed: completing it creates a fresh next task (or none, if it no longer repeats). If two members complete it at the same time, one gets `200` and the
 other `409`.
 
 ### Reopen a task
@@ -393,3 +394,4 @@ The title and body come already written in Spanish ("Lucía te ha asignado: Reco
   (questions from the backend's first PR).
 - 2026-11-28: completing a recurring task late skips past dates; completing again after reopening reuses the
   first next task; `null` in the task PATCH; `dueDate` range (questions from the tasks PR).
+- 2026-11-28: changing `dueDate` or `recurrence` after a reopen starts a fresh series (from the tasks PR's review).
