@@ -111,6 +111,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     ref.invalidate(currentGroupProvider, asReload: true);
     ref.invalidate(groupInvitationsProvider, asReload: true);
     ref.invalidate(tasksStatusFilterProvider);
+    ref.invalidate(tasksAssigneeFilterProvider);
     ref.invalidate(tasksListProvider, asReload: true);
     ref.invalidate(taskDetailProvider, asReload: true);
   }
