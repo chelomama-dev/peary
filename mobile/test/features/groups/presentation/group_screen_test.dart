@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:peary/app/app.dart';
 import 'package:peary/core/api/api_exception.dart';
+import 'package:peary/core/auth/authenticator.dart';
 import 'package:peary/core/config.dart';
 import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
@@ -832,6 +833,7 @@ void main() {
       ProviderScope(
         retry: (retryCount, error) => null,
         overrides: [
+          authenticatorProvider.overrideWithValue(FakeAuthenticator()),
           meRepositoryProvider.overrideWithValue(meRepo),
           groupsRepositoryProvider.overrideWithValue(groupsRepo),
           tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
@@ -945,6 +947,7 @@ void main() {
       ProviderScope(
         retry: (retryCount, error) => null,
         overrides: [
+          authenticatorProvider.overrideWithValue(FakeAuthenticator()),
           meRepositoryProvider.overrideWithValue(meRepo),
           groupsRepositoryProvider.overrideWithValue(DemoGroupsRepository(store)),
           tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
