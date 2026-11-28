@@ -32,6 +32,10 @@ class TaskSection {
 /// whole-day tasks before timed tasks on the same date), ties by `createdAt`
 /// ascending (and `taskId` ascending), then undated tasks by `createdAt`
 /// ascending (and `taskId` ascending).
+///
+/// Note: for ties on the final key, this compares `taskId` lexicographically
+/// for deterministic demo ordering; the API orders ties by SQL Server's
+/// `uniqueidentifier` order.
 int compareOpenTasks(TaskItem a, TaskItem b) {
   final aHasDate = a.dueDate != null && a.dueDate!.isNotEmpty;
   final bHasDate = b.dueDate != null && b.dueDate!.isNotEmpty;
@@ -59,7 +63,8 @@ int compareOpenTasks(TaskItem a, TaskItem b) {
 }
 
 /// Orders done tasks per `docs/api.md`: by `completedAt`, newest first
-/// (breaking ties deterministically by `taskId` descending).
+/// (breaking ties lexicographically by `taskId` descending in demo mode; the
+/// API orders ties by SQL Server's `uniqueidentifier` order).
 int compareDoneTasks(TaskItem a, TaskItem b) {
   final aTime = (a.completedAt ?? a.updatedAt).toUtc();
   final bTime = (b.completedAt ?? b.updatedAt).toUtc();

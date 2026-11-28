@@ -765,6 +765,8 @@ class DemoStore {
       return true;
     }).toList();
 
+    // Demo ordering breaks ties lexicographically by taskId; the real API
+    // orders ties by SQL Server's uniqueidentifier order.
     if (status == TaskStatus.open) {
       filtered.sort(compareOpenTasks);
     } else {
