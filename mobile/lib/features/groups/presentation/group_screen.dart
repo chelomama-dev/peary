@@ -7,6 +7,7 @@ import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../auth/presentation/sign_out_action.dart';
 import '../../invitations/data/invitation_dtos.dart';
 import '../../invitations/data/invitations_repository.dart';
 import '../../invitations/presentation/pending_invitation_card.dart';
@@ -19,6 +20,10 @@ import 'group_switcher.dart';
 enum _MemberAction {
   toggleRole,
   remove,
+}
+
+enum _GroupMenuAction {
+  signOut,
 }
 
 class GroupScreen extends ConsumerStatefulWidget {
@@ -340,6 +345,26 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
             tooltip: 'Crear nuevo grupo',
             icon: const Icon(Icons.group_add_outlined),
             onPressed: () => showCreateGroupDialog(context, ref),
+          ),
+          PopupMenuButton<_GroupMenuAction>(
+            tooltip: 'Más opciones',
+            onSelected: (action) {
+              switch (action) {
+                case _GroupMenuAction.signOut:
+                  confirmAndSignOut(context, ref);
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: _GroupMenuAction.signOut,
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.logout),
+                  title: Text('Cerrar sesión'),
+                ),
+              ),
+            ],
           ),
         ],
       ),

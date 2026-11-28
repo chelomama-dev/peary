@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_exception.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../auth/presentation/sign_out_action.dart';
 import '../../invitations/data/invitation_dtos.dart';
 import '../../invitations/presentation/pending_invitation_card.dart';
 import '../data/me_dtos.dart';
@@ -102,7 +103,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final meAsync = ref.watch(meProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Bienvenido a Peary')),
+      appBar: AppBar(
+        title: const Text('Bienvenido a Peary'),
+        actions: [
+          IconButton(
+            tooltip: 'Cerrar sesión',
+            icon: const Icon(Icons.logout),
+            onPressed: () => confirmAndSignOut(context, ref),
+          ),
+        ],
+      ),
       body: meAsync.when(
         skipError: true,
         loading: () => const LoadingView(message: 'Cargando…'),

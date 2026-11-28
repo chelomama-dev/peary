@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/auth/auth_state.dart';
 import '../core/widgets/error_view.dart';
 import '../core/widgets/loading_view.dart';
+import '../features/auth/presentation/sign_in_screen.dart';
+import '../features/auth/presentation/sign_out_action.dart';
 import '../features/groups/presentation/group_screen.dart';
 import '../features/invitations/presentation/pending_invitations_screen.dart';
 import '../features/me/data/me_dtos.dart';
@@ -17,13 +20,32 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
 enum _RouterGateState {
   loading,
+  signIn,
   error,
   onboarding,
   ready,
 }
 
-_RouterGateState _gateStateFor(AsyncValue<MeResponse> meState) {
-  if (meState.isLoading && !meState.hasValue) {
+_RouterGateState _gateStateFor({
+  required AsyncValue<AuthState> authState,
+  required AsyncValue<MeResponse>? meState,
+}) {
+  if (authState.isLoading && !authState.hasValue) {
+    return _RouterGateState.loading;
+  }
+
+  final auth = authState.value;
+  if (auth == null || auth.status == AuthStatus.checking) {
+    return authState.hasError
+        ? _RouterGateState.signIn
+        : _RouterGateState.loading;
+  }
+
+  if (auth.status != AuthStatus.signedIn) {
+    return _RouterGateState.signIn;
+  }
+
+  if (meState == null || (meState.isLoading && !meState.hasValue)) {
     return _RouterGateState.loading;
   }
   if (meState.hasError && !meState.hasValue) {
@@ -44,48 +66,88 @@ class _RouterRefreshNotifier extends ChangeNotifier {
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
-  var lastGate = _gateStateFor(ref.read(meProvider));
-  ref.listen<AsyncValue<MeResponse>>(meProvider, (_, next) {
-    final nextGate = _gateStateFor(next);
+  ProviderSubscription<AsyncValue<MeResponse>>? meSubscription;
+  AsyncValue<MeResponse>? latestMeState;
+
+  var lastGate = _gateStateFor(
+    authState: ref.read(authStateProvider),
+    meState: null,
+  );
+
+  void syncGate() {
+    final nextGate = _gateStateFor(
+      authState: ref.read(authStateProvider),
+      meState: latestMeState,
+    );
     if (nextGate != lastGate) {
       lastGate = nextGate;
       refreshNotifier.trigger();
     }
+  }
+
+  void ensureMeSubscription(AsyncValue<AuthState> authState) {
+    final isSignedIn = authState.value?.isSignedIn ?? false;
+    if (isSignedIn) {
+      meSubscription ??= ref.listen<AsyncValue<MeResponse>>(
+        meProvider,
+        (_, next) {
+          latestMeState = next;
+          syncGate();
+        },
+        fireImmediately: true,
+      );
+    } else {
+      meSubscription?.close();
+      meSubscription = null;
+      latestMeState = null;
+    }
+  }
+
+  ref.listen<AsyncValue<AuthState>>(
+    authStateProvider,
+    (_, next) {
+      ensureMeSubscription(next);
+      syncGate();
+    },
+    fireImmediately: true,
+  );
+
+  ref.onDispose(() {
+    meSubscription?.close();
+    refreshNotifier.dispose();
   });
-  ref.onDispose(refreshNotifier.dispose);
 
   final router = GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/loading',
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
-      final meState = ref.read(meProvider);
+      final authState = ref.read(authStateProvider);
+      final isSignedIn = authState.value?.isSignedIn ?? false;
+      final gate = _gateStateFor(
+        authState: authState,
+        meState: isSignedIn ? ref.read(meProvider) : null,
+      );
       final location = state.matchedLocation;
 
-      if (meState.isLoading && !meState.hasValue) {
-        return location == '/loading' ? null : '/loading';
+      switch (gate) {
+        case _RouterGateState.loading:
+          return location == '/loading' ? null : '/loading';
+        case _RouterGateState.signIn:
+          return location == '/sign-in' ? null : '/sign-in';
+        case _RouterGateState.error:
+          return location == '/error' ? null : '/error';
+        case _RouterGateState.onboarding:
+          return location == '/onboarding' ? null : '/onboarding';
+        case _RouterGateState.ready:
+          if (location == '/loading' ||
+              location == '/sign-in' ||
+              location == '/error' ||
+              location == '/onboarding') {
+            return '/tasks';
+          }
+          return null;
       }
-
-      if (meState.hasError && !meState.hasValue) {
-        return location == '/error' ? null : '/error';
-      }
-
-      final me = meState.value;
-      if (me == null) {
-        return location == '/loading' ? null : '/loading';
-      }
-
-      if (me.groups.isEmpty) {
-        return location == '/onboarding' ? null : '/onboarding';
-      }
-
-      if (location == '/loading' ||
-          location == '/error' ||
-          location == '/onboarding') {
-        return '/tasks';
-      }
-
-      return null;
     },
     routes: [
       GoRoute(
@@ -93,6 +155,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const Scaffold(
           body: LoadingView(message: 'Cargando tu espacio…'),
         ),
+      ),
+      GoRoute(
+        path: '/sign-in',
+        builder: (context, state) => const SignInScreen(),
       ),
       GoRoute(
         path: '/error',
@@ -158,7 +224,16 @@ class _StartupErrorScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final error = ref.watch(meProvider).error ?? 'Error al cargar los datos.';
     return Scaffold(
-      appBar: AppBar(title: const Text('Peary')),
+      appBar: AppBar(
+        title: const Text('Peary'),
+        actions: [
+          IconButton(
+            tooltip: 'Cerrar sesión',
+            icon: const Icon(Icons.logout),
+            onPressed: () => confirmAndSignOut(context, ref),
+          ),
+        ],
+      ),
       body: ErrorView(
         title: 'No se pudo iniciar',
         error: error,
