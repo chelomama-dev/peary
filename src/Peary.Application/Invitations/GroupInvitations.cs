@@ -50,16 +50,19 @@ public sealed class InviteHandler(
             .ThrowIfInvalid();
         var email = EmailAddress.Normalize(request.Email)!;
 
+        // First, so the member check below sees the caller's current email, and the person invited sees the
+        // inviter's current name: both are copied from the token
+        var me = await provisioner.EnsureAsync(cancellationToken);
+
         var group = await groups.GetAsync(context.GroupId, cancellationToken)
             ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
-        var members = await users.GetManyAsync([.. group.Members.Select(m => m.UserId)], cancellationToken);
-        if (members.Any(u => u.Email == email))
+        var others = await users.GetManyAsync(
+            [.. group.Members.Select(m => m.UserId).Where(id => id != me.Id)], cancellationToken);
+        if (me.Email == email || others.Any(u => u.Email == email))
         {
             throw new DomainException("Esa dirección ya pertenece a un miembro del grupo.");
         }
 
-        // The inviter's name is shown to the person invited: make sure it is the token's current one
-        var me = await provisioner.EnsureAsync(cancellationToken);
         var now = time.UtcNow();
 
         var invitation = await invitations.FindByEmailAsync(context.GroupId, email, cancellationToken);

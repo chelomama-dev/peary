@@ -196,6 +196,18 @@ public class HandlerTests
     }
 
     [Fact]
+    public async Task Invite_MyOwnNewAddress_IsAConflict_EvenBeforeMyProfileWasRefreshed()
+    {
+        await EnterNewGroupAsync(Guid.NewGuid(), GroupRole.Member, callerIsCreator: true);
+        // The token now carries a new address that the stored user doesn't have yet
+        _caller.Email = "ana.new@example.com";
+
+        await Assert.ThrowsAsync<DomainException>(
+            () => NewInviteHandler().HandleAsync(new InviteRequest("ana.new@example.com"), CancellationToken.None));
+        Assert.Empty(_store.Invitations);
+    }
+
+    [Fact]
     public async Task Accept_AddsTheCallerAsMember_AndDeletesTheInvitation()
     {
         var admin = AddUser(Guid.NewGuid(), "Luis", "luis@example.com");
