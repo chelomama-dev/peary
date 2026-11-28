@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Peary.Api.Common;
+using Peary.Api.Endpoints;
 using Peary.Application;
 using Peary.Infrastructure;
 using Peary.Infrastructure.Persistence;
@@ -14,7 +15,7 @@ builder.Services.AddApplication();
 builder.Services.AddProblemDetails();
 // .NET 10: validates DataAnnotations on endpoint parameters and returns a 400 ValidationProblem
 builder.Services.AddValidation();
-builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+builder.Services.AddExceptionHandler<ProblemExceptionHandler>();
 
 // Entra External ID tokens on every endpoint by default; a made-up user in local development (see Authentication)
 builder.AddPearyAuthentication();
@@ -43,6 +44,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapDefaultEndpoints();
+
+app.MapMeEndpoints();
+app.MapGroupEndpoints();
+app.MapInvitationEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

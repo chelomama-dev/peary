@@ -7,3 +7,45 @@ GET {{api}}/health
 ###
 
 GET {{api}}/openapi/v1.json
+
+###
+
+# Creates the user on the first call. Add X-Dev-User-Id / X-Dev-User-Email / X-Dev-User-Name to act as someone else
+GET {{api}}/api/me
+
+###
+
+# @name createGroup
+POST {{api}}/api/groups
+Content-Type: application/json
+
+{ "name": "Casa", "timeZone": "Europe/Madrid" }
+
+###
+
+@groupId = {{createGroup.response.body.$.groupId}}
+
+GET {{api}}/api/groups/{{groupId}}
+
+###
+
+# @name invite
+POST {{api}}/api/groups/{{groupId}}/invitations
+Content-Type: application/json
+
+{ "email": "lucia@example.com" }
+
+###
+
+# Lucía accepts
+POST {{api}}/api/invitations/{{invite.response.body.$.invitationId}}/accept
+X-Dev-User-Id: 00000000-0000-0000-0000-000000000002
+X-Dev-User-Email: lucia@example.com
+X-Dev-User-Name: Lucía
+
+###
+
+PUT {{api}}/api/me/devices/3f1e2d3c-4b5a-4968-8776-655443322110
+Content-Type: application/json
+
+{ "platform": "android", "pushToken": "fake-fcm-token" }
