@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/core/api/api_exception.dart';
@@ -177,6 +179,9 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           meRepositoryProvider.overrideWithValue(DemoMeRepository(store)),
+          groupsRepositoryProvider.overrideWithValue(
+            DemoGroupsRepository(store),
+          ),
           tasksRepositoryProvider.overrideWithValue(tasksRepo),
         ],
       );
@@ -233,6 +238,9 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           meRepositoryProvider.overrideWithValue(DemoMeRepository(store)),
+          groupsRepositoryProvider.overrideWithValue(
+            DemoGroupsRepository(store),
+          ),
           tasksRepositoryProvider.overrideWithValue(tasksRepo),
         ],
       );
@@ -293,6 +301,9 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           meRepositoryProvider.overrideWithValue(meRepo),
+          groupsRepositoryProvider.overrideWithValue(
+            DemoGroupsRepository(store),
+          ),
           tasksRepositoryProvider.overrideWithValue(tasksRepo),
         ],
       );
@@ -382,6 +393,9 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           meRepositoryProvider.overrideWithValue(DemoMeRepository(store)),
+          groupsRepositoryProvider.overrideWithValue(
+            DemoGroupsRepository(store),
+          ),
           tasksRepositoryProvider.overrideWithValue(tasksRepo),
         ],
       );
@@ -452,6 +466,9 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             meRepositoryProvider.overrideWithValue(meRepo),
+            groupsRepositoryProvider.overrideWithValue(
+              DemoGroupsRepository(store),
+            ),
             tasksRepositoryProvider.overrideWithValue(tasksRepo),
           ],
         );
@@ -471,6 +488,263 @@ void main() {
           DemoStore.playaGroupId,
         );
       }
+    });
+
+    test(
+        'drops stale loadMore result and error when refresh runs while loadMore is in flight',
+        () async {
+      final store = DemoStore(now: DateTime(2026, 11, 25, 12, 0));
+      final stalePage2Completer = Completer<TasksPage>();
+      final freshPage2Completer = Completer<TasksPage>();
+      final staleErrorCompleter = Completer<TasksPage>();
+      var firstPageCall = 0;
+
+      final tasksRepo = _ControllableTasksRepository(
+        onListTasks: (
+          groupId, {
+          status = TaskStatus.open,
+          assignee,
+          cursor,
+          limit = 50,
+        }) {
+          if (cursor == null) {
+            firstPageCall++;
+            if (firstPageCall == 1) {
+              return Future.value(
+                TasksPage(
+                  items: [
+                    _makeTask(id: 'old-1', title: 'Antigua 1', dueDate: '2026-11-25'),
+                  ],
+                  nextCursor: 'cursor-old',
+                ),
+              );
+            }
+            if (firstPageCall == 2) {
+              return Future.value(
+                TasksPage(
+                  items: [
+                    _makeTask(id: 'new-1', title: 'Nueva 1', dueDate: '2026-11-25'),
+                  ],
+                  nextCursor: 'cursor-new',
+                ),
+              );
+            }
+            return Future.value(
+              TasksPage(
+                items: [
+                  _makeTask(id: 'latest-1', title: 'Última 1', dueDate: '2026-11-25'),
+                ],
+                nextCursor: 'cursor-latest',
+              ),
+            );
+          }
+          if (cursor == 'cursor-old') return stalePage2Completer.future;
+          if (cursor == 'cursor-new') return freshPage2Completer.future;
+          return staleErrorCompleter.future;
+        },
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          meRepositoryProvider.overrideWithValue(DemoMeRepository(store)),
+          groupsRepositoryProvider.overrideWithValue(
+            DemoGroupsRepository(store),
+          ),
+          tasksRepositoryProvider.overrideWithValue(tasksRepo),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(meProvider.future);
+      final initial = await container.read(tasksListProvider.future);
+      expect(initial.items.map((t) => t.taskId), ['old-1']);
+
+      // Start loadMore on generation 1 and hold it open.
+      final staleLoadMoreFuture =
+          container.read(tasksListProvider.notifier).loadMore();
+      expect(container.read(tasksListProvider).value!.isLoadingMore, isTrue);
+
+      // Refresh starts generation 2 and replaces page 1 with a new cursor.
+      await container.read(tasksListProvider.notifier).refresh();
+      final afterRefresh = container.read(tasksListProvider).value!;
+      expect(afterRefresh.items.map((t) => t.taskId), ['new-1']);
+      expect(afterRefresh.nextCursor, 'cursor-new');
+      expect(afterRefresh.isLoadingMore, isFalse);
+
+      // Start a new loadMore on generation 2 while the stale one is still open.
+      final freshLoadMoreFuture =
+          container.read(tasksListProvider.notifier).loadMore();
+      expect(container.read(tasksListProvider).value!.isLoadingMore, isTrue);
+
+      // Complete the stale generation-1 loadMore: must be ignored completely.
+      stalePage2Completer.complete(
+        TasksPage(
+          items: [
+            _makeTask(id: 'old-2', title: 'Antigua 2', dueDate: '2026-11-26'),
+          ],
+          nextCursor: null,
+        ),
+      );
+      expect(await staleLoadMoreFuture, isNull);
+
+      final stillLoadingFresh = container.read(tasksListProvider).value!;
+      expect(stillLoadingFresh.items.map((t) => t.taskId), ['new-1']);
+      expect(stillLoadingFresh.nextCursor, 'cursor-new');
+      expect(stillLoadingFresh.isLoadingMore, isTrue);
+
+      // Complete the generation-2 loadMore: appends cleanly to the refreshed page.
+      freshPage2Completer.complete(
+        TasksPage(
+          items: [
+            _makeTask(id: 'new-2', title: 'Nueva 2', dueDate: '2026-11-26'),
+          ],
+          nextCursor: 'cursor-after-new-2',
+        ),
+      );
+      expect(await freshLoadMoreFuture, isNull);
+
+      final afterFresh = container.read(tasksListProvider).value!;
+      expect(afterFresh.items.map((t) => t.taskId), ['new-1', 'new-2']);
+      expect(afterFresh.nextCursor, 'cursor-after-new-2');
+      expect(afterFresh.isLoadingMore, isFalse);
+
+      // Stale loadMore error after a refresh must also be dropped.
+      final failingLoadMore =
+          container.read(tasksListProvider.notifier).loadMore();
+      await container.read(tasksListProvider.notifier).refresh();
+      staleErrorCompleter.completeError(
+        const ApiException(statusCode: 500, message: 'Stale failure'),
+      );
+      expect(await failingLoadMore, isNull);
+
+      final finalState = container.read(tasksListProvider).value!;
+      expect(finalState.items.map((t) => t.taskId), ['latest-1']);
+      expect(finalState.nextCursor, 'cursor-latest');
+      expect(finalState.loadMoreError, isNull);
+    });
+
+    test(
+        'completeTask under me filter falls back to refresh when meProvider has not loaded',
+        () async {
+      final store = DemoStore(now: DateTime(2026, 11, 25, 12, 0));
+      final meCompleter = Completer<MeResponse>();
+      var listCalls = 0;
+
+      const roberto = TaskUserRef(
+        userId: DemoStore.currentUserId,
+        name: 'Roberto',
+      );
+      final task1 = _makeTask(
+        id: 't1',
+        title: 'Regar plantas',
+        dueDate: '2026-11-25',
+        recurrence: TaskRecurrence.daily,
+        assignee: roberto,
+      );
+      final nextTask = _makeTask(
+        id: 't2',
+        title: 'Regar plantas',
+        dueDate: '2026-11-26',
+        recurrence: TaskRecurrence.daily,
+        assignee: roberto,
+      );
+
+      final tasksRepo = _ControllableTasksRepository(
+        onListTasks: (
+          groupId, {
+          status = TaskStatus.open,
+          assignee,
+          cursor,
+          limit = 50,
+        }) async {
+          listCalls++;
+          if (listCalls == 1) {
+            return TasksPage(items: [task1], nextCursor: null);
+          }
+          return TasksPage(items: [nextTask], nextCursor: null);
+        },
+        onCompleteTask: (groupId, taskId) async => CompleteTaskResponse(
+          completed: _makeTask(
+            id: 't1',
+            title: 'Regar plantas',
+            dueDate: '2026-11-25',
+            recurrence: TaskRecurrence.daily,
+            status: TaskStatus.done,
+            assignee: roberto,
+          ),
+          next: nextTask,
+        ),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          meRepositoryProvider.overrideWithValue(
+            _ControllableMeRepository(() => meCompleter.future),
+          ),
+          currentGroupIdProvider.overrideWithValue(DemoStore.casaGroupId),
+          groupsRepositoryProvider.overrideWithValue(
+            DemoGroupsRepository(store),
+          ),
+          tasksRepositoryProvider.overrideWithValue(tasksRepo),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(tasksAssigneeFilterProvider.notifier).setAssignee('me');
+      final initial = await container.read(tasksListProvider.future);
+      expect(initial.items.map((t) => t.taskId), ['t1']);
+      expect(container.read(meProvider).value, isNull);
+
+      await container.read(tasksListProvider.notifier).completeTask('t1');
+
+      // Refreshed from the repository instead of silently dropping nextTask.
+      expect(listCalls, 2);
+      expect(
+        container.read(tasksListProvider).value!.items.map((t) => t.taskId),
+        ['t2'],
+      );
+    });
+
+    test('resets member assignee filter to null when that member leaves the group',
+        () async {
+      final store = DemoStore(now: DateTime(2026, 11, 25, 12, 0));
+      final container = ProviderContainer(
+        overrides: [
+          meRepositoryProvider.overrideWithValue(DemoMeRepository(store)),
+          groupsRepositoryProvider.overrideWithValue(
+            DemoGroupsRepository(store),
+          ),
+          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(meProvider.future);
+      await container.read(currentGroupProvider.future);
+
+      final filterSub = container.listen(tasksAssigneeFilterProvider, (_, _) {});
+      addTearDown(filterSub.close);
+
+      container
+          .read(tasksAssigneeFilterProvider.notifier)
+          .setAssignee(DemoStore.pabloUserId);
+      expect(
+        container.read(tasksAssigneeFilterProvider),
+        DemoStore.pabloUserId,
+      );
+
+      // Remove Pablo from the group -> filter resets to null ("Todas").
+      await container
+          .read(currentGroupProvider.notifier)
+          .removeMember(DemoStore.pabloUserId);
+      expect(container.read(tasksAssigneeFilterProvider), isNull);
+
+      // Special filters ('me' and 'unassigned') are not reset when a member leaves.
+      container.read(tasksAssigneeFilterProvider.notifier).setAssignee('me');
+      await container
+          .read(currentGroupProvider.notifier)
+          .removeMember(DemoStore.luciaUserId);
+      expect(container.read(tasksAssigneeFilterProvider), 'me');
     });
   });
 }
