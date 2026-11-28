@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,10 +18,13 @@ import '../data/task_grouping.dart';
 import '../data/tasks_repository.dart';
 
 class TasksScreen extends ConsumerStatefulWidget {
-  const TasksScreen({super.key, this.now});
+  const TasksScreen({super.key, this.now, this.clock});
 
-  /// Optional reference time for deterministic date grouping in tests.
+  /// Optional fixed reference time for deterministic date grouping in tests.
   final DateTime? now;
+
+  /// Optional clock callback for testing midnight rollover and app resume.
+  final DateTime Function()? clock;
 
   @override
   ConsumerState<TasksScreen> createState() => _TasksScreenState();
@@ -27,6 +32,73 @@ class TasksScreen extends ConsumerStatefulWidget {
 
 class _TasksScreenState extends ConsumerState<TasksScreen> {
   final Set<String> _busyTaskIds = {};
+  late final AppLifecycleListener _lifecycleListener;
+  Timer? _midnightTimer;
+  String? _scheduledTimeZone;
+  bool _hasScheduledMidnight = false;
+  DateTime? _lastToday;
+
+  DateTime _currentNow() => widget.clock?.call() ?? widget.now ?? DateTime.now();
+
+  bool get _hasLiveClock => widget.clock != null || widget.now == null;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: _handleAppResumed,
+    );
+  }
+
+  @override
+  void dispose() {
+    _midnightTimer?.cancel();
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  void _handleAppResumed() {
+    if (!mounted || !_hasScheduledMidnight) return;
+    _scheduleMidnightTimer(_scheduledTimeZone);
+    final updatedToday =
+        todayInTimeZone(_scheduledTimeZone, now: _currentNow());
+    if (updatedToday != _lastToday) {
+      setState(() {});
+    }
+  }
+
+  void _syncMidnightTimer(String? timeZone, {required bool active}) {
+    if (!active || !_hasLiveClock) {
+      _midnightTimer?.cancel();
+      _midnightTimer = null;
+      _hasScheduledMidnight = false;
+      _scheduledTimeZone = null;
+      return;
+    }
+    if (_hasScheduledMidnight &&
+        _scheduledTimeZone == timeZone &&
+        _midnightTimer != null) {
+      return;
+    }
+    _scheduleMidnightTimer(timeZone);
+  }
+
+  void _scheduleMidnightTimer(String? timeZone) {
+    _midnightTimer?.cancel();
+    _scheduledTimeZone = timeZone;
+    _hasScheduledMidnight = true;
+    if (!_hasLiveClock) {
+      _midnightTimer = null;
+      return;
+    }
+    final delay = durationUntilNextMidnight(timeZone, now: _currentNow());
+    _midnightTimer = Timer(delay, () {
+      _midnightTimer = null;
+      if (!mounted) return;
+      _scheduleMidnightTimer(_scheduledTimeZone);
+      setState(() {});
+    });
+  }
 
   void _showSnackBar(String message) {
     ScaffoldMessenger.of(context)
@@ -46,7 +118,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
     _showSnackBar(userErrorMessage(error));
   }
 
-  Future<void> _toggleComplete(TaskItem task, {required DateTime today}) async {
+  Future<void> _toggleComplete(TaskItem task) async {
     if (_busyTaskIds.contains(task.taskId)) return;
     setState(() => _busyTaskIds.add(task.taskId));
     try {
@@ -62,10 +134,17 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
         final next = result.next;
         final String message;
         if (next != null && next.dueDate != null) {
+          final currentGroupId = ref.read(currentGroupIdProvider);
+          final loadedGroup = ref.read(currentGroupProvider).value;
+          final groupTimeZone = loadedGroup?.groupId == currentGroupId
+              ? loadedGroup?.timeZone
+              : null;
+          final currentToday =
+              todayInTimeZone(groupTimeZone, now: _currentNow());
           final nextLabel = formatDueDateLabel(
             next.dueDate!,
             dueTime: next.dueTime,
-            today: today,
+            today: currentToday,
           );
           message = 'Tarea completada. Siguiente: $nextLabel';
         } else if (next != null) {
@@ -87,14 +166,21 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final currentGroupId = ref.watch(currentGroupIdProvider);
     final statusFilter = ref.watch(tasksStatusFilterProvider);
     final assigneeFilter = ref.watch(tasksAssigneeFilterProvider);
     final tasksAsync = ref.watch(tasksListProvider);
     final me = ref.watch(meProvider).value;
-    final group = ref.watch(currentGroupProvider).value;
+    final groupAsync = ref.watch(currentGroupProvider);
+    final group = groupAsync.value?.groupId == currentGroupId
+        ? groupAsync.value
+        : null;
+    final waitingForGroup =
+        currentGroupId != null && group == null && groupAsync.isLoading;
     final pendingInvitations = me?.invitations.length ?? 0;
 
-    final today = todayInTimeZone(group?.timeZone, now: widget.now);
+    _syncMidnightTimer(group?.timeZone, active: !waitingForGroup);
+
     final otherMembers = [
       for (final member in group?.members ?? const <GroupMember>[])
         if (member.userId != me?.userId) member,
@@ -160,6 +246,13 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                 onRetry: () => ref.read(tasksListProvider.notifier).refresh(),
               ),
               data: (tasksState) {
+                if (waitingForGroup) {
+                  return const LoadingView(message: 'Cargando tareas…');
+                }
+                final today =
+                    todayInTimeZone(group?.timeZone, now: _currentNow());
+                _lastToday = today;
+
                 final tasks = tasksState.items;
                 if (tasks.isEmpty) {
                   final hasAssigneeFilter = assigneeFilter != null;
@@ -232,8 +325,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                           isOverdue: false,
                           busy: _busyTaskIds.contains(task.taskId),
                           today: today,
-                          onToggleComplete: () =>
-                              _toggleComplete(task, today: today),
+                          onToggleComplete: () => _toggleComplete(task),
                           onTap: () => context.push('/tasks/${task.taskId}'),
                         );
                       },
@@ -257,8 +349,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                             isOverdue: section.kind == TaskSectionKind.overdue,
                             busy: _busyTaskIds.contains(task.taskId),
                             today: today,
-                            onToggleComplete: () =>
-                                _toggleComplete(task, today: today),
+                            onToggleComplete: () => _toggleComplete(task),
                             onTap: () => context.push('/tasks/${task.taskId}'),
                           ),
                           const SizedBox(height: 8),

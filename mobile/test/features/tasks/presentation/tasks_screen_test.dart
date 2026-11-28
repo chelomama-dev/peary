@@ -71,6 +71,35 @@ class _StubGroupsRepository implements GroupsRepository {
       throw UnimplementedError();
 }
 
+class _ConfigurableGroupsRepository implements GroupsRepository {
+  _ConfigurableGroupsRepository(this.onGetGroup);
+
+  Future<GroupDetail> Function(String groupId) onGetGroup;
+
+  @override
+  Future<GroupDetail> getGroup(String groupId) => onGetGroup(groupId);
+
+  @override
+  Future<GroupDetail> createGroup(CreateGroupRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> removeMember(String groupId, String userId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<GroupDetail> updateGroup(String groupId, UpdateGroupRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<GroupDetail> updateMemberRole(
+    String groupId,
+    String userId,
+    UpdateMemberRoleRequest request,
+  ) =>
+      throw UnimplementedError();
+}
+
 class _ConfigurableTasksRepository implements TasksRepository {
   _ConfigurableTasksRepository({
     required this.onListTasks,
@@ -188,14 +217,16 @@ TaskItem _sampleTask({
 Widget _buildTestApp({
   required TasksRepository tasksRepository,
   GroupDetail? group,
+  GroupsRepository? groupsRepository,
   DateTime? now,
+  DateTime Function()? clock,
 }) {
   return ProviderScope(
     retry: (retryCount, error) => null,
     overrides: [
       meRepositoryProvider.overrideWithValue(_StubMeRepository()),
       groupsRepositoryProvider.overrideWithValue(
-        _StubGroupsRepository(group ?? _sampleGroup()),
+        groupsRepository ?? _StubGroupsRepository(group ?? _sampleGroup()),
       ),
       currentGroupIdProvider.overrideWithValue(DemoStore.casaGroupId),
       tasksRepositoryProvider.overrideWithValue(tasksRepository),
@@ -208,7 +239,7 @@ Widget _buildTestApp({
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: TasksScreen(now: now),
+      home: TasksScreen(now: now, clock: clock),
     ),
   );
 }
@@ -414,5 +445,234 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Esta tarea ya está hecha.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'shows Siguiente SnackBar formatted in group timeZone after completing a repeating task',
+      (tester) async {
+    // 2026-11-29T02:00:00Z is Nov 28 in America/Los_Angeles (UTC-8),
+    // so next due date 2026-11-29 formats as "Mañana · 19:00".
+    final utcInstant = DateTime.utc(2026, 11, 29, 2, 0);
+    final laGroup = GroupDetail(
+      groupId: DemoStore.casaGroupId,
+      name: 'Casa',
+      timeZone: 'America/Los_Angeles',
+      myRole: GroupRole.admin,
+      createdAt: DateTime.utc(2026, 11, 1, 10, 0),
+      members: _sampleGroup().members,
+    );
+    final task = _sampleTask(
+      id: 't-repeat',
+      title: 'Sacar la basura',
+      dueDate: '2026-11-28',
+      dueTime: '19:00',
+      recurrence: TaskRecurrence.daily,
+    );
+    final nextTask = _sampleTask(
+      id: 't-repeat-next',
+      title: 'Sacar la basura',
+      dueDate: '2026-11-29',
+      dueTime: '19:00',
+      recurrence: TaskRecurrence.daily,
+    );
+    final repo = _ConfigurableTasksRepository(
+      onListTasks: ({required status, assignee, cursor}) async =>
+          TasksPage(items: [task], nextCursor: null),
+      onCompleteTask: (_) async => CompleteTaskResponse(
+        completed: _sampleTask(
+          id: 't-repeat',
+          title: 'Sacar la basura',
+          dueDate: '2026-11-28',
+          dueTime: '19:00',
+          recurrence: TaskRecurrence.daily,
+          status: TaskStatus.done,
+          completedAt: utcInstant,
+        ),
+        next: nextTask,
+      ),
+    );
+
+    await tester.pumpWidget(
+      _buildTestApp(
+        tasksRepository: repo,
+        group: laGroup,
+        now: utcInstant,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Tarea completada. Siguiente: Mañana · 19:00'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'shows loading state while group timeZone is loading instead of grouping with device zone',
+      (tester) async {
+    final utcInstant = DateTime.utc(2026, 11, 29, 2, 0);
+    final groupCompleter = Completer<GroupDetail>();
+    final groupsRepo = _ConfigurableGroupsRepository(
+      (_) => groupCompleter.future,
+    );
+    final tasksRepo = _ConfigurableTasksRepository(
+      onListTasks: ({required status, assignee, cursor}) async => TasksPage(
+        items: [
+          _sampleTask(id: 'd28', title: 'Tarea del 28', dueDate: '2026-11-28'),
+        ],
+        nextCursor: null,
+      ),
+    );
+
+    await tester.pumpWidget(
+      _buildTestApp(
+        tasksRepository: tasksRepo,
+        groupsRepository: groupsRepo,
+        now: utcInstant,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // Tasks loaded, but group timeZone is still loading: keep loading view.
+    expect(find.text('Cargando tareas…'), findsOneWidget);
+    expect(find.text('Tarea del 28'), findsNothing);
+    expect(find.text('Atrasadas'), findsNothing);
+    expect(find.text('Hoy'), findsNothing);
+
+    // Resolve group in America/Los_Angeles (where 2026-11-29T02:00Z is Nov 28).
+    groupCompleter.complete(
+      GroupDetail(
+        groupId: DemoStore.casaGroupId,
+        name: 'Casa',
+        timeZone: 'America/Los_Angeles',
+        myRole: GroupRole.admin,
+        createdAt: DateTime.utc(2026, 11, 1, 10, 0),
+        members: _sampleGroup().members,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tarea del 28'), findsOneWidget);
+    expect(find.text('Hoy'), findsAtLeastNWidgets(1));
+    expect(find.text('Atrasadas'), findsNothing);
+  });
+
+  testWidgets('recomputes today at group midnight and when the app resumes',
+      (tester) async {
+    // 2026-11-25 23:59 CET in Europe/Madrid (UTC+1) = 2026-11-25T22:59:00Z.
+    var currentUtc = DateTime.utc(2026, 11, 25, 22, 59);
+    final tasksRepo = _ConfigurableTasksRepository(
+      onListTasks: ({required status, assignee, cursor}) async => TasksPage(
+        items: [
+          _sampleTask(id: 'd25', title: 'Tarea del 25', dueDate: '2026-11-25'),
+          _sampleTask(id: 'd26', title: 'Tarea del 26', dueDate: '2026-11-26'),
+        ],
+        nextCursor: null,
+      ),
+    );
+
+    await tester.pumpWidget(
+      _buildTestApp(
+        tasksRepository: tasksRepo,
+        clock: () => currentUtc,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Before midnight in Europe/Madrid: Nov 25 is Hoy, Nov 26 is Próximamente.
+    expect(find.text('Atrasadas'), findsNothing);
+    expect(find.text('Hoy'), findsAtLeastNWidgets(1));
+    expect(find.text('Próximamente'), findsOneWidget);
+
+    // Cross midnight in Europe/Madrid (1 minute later -> 2026-11-26 00:00 CET).
+    currentUtc = DateTime.utc(2026, 11, 25, 23, 0);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+
+    expect(find.text('Atrasadas'), findsOneWidget);
+    expect(find.text('Hoy'), findsAtLeastNWidgets(1));
+    expect(find.text('Próximamente'), findsNothing);
+
+    // Simulate device sleep past the next day and resuming the app.
+    currentUtc = DateTime.utc(2026, 11, 27, 10, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(find.text('Atrasadas'), findsOneWidget);
+    expect(find.text('Hoy'), findsNothing);
+    expect(find.text('Próximamente'), findsNothing);
+  });
+
+  testWidgets('resets selected member chip to Todas when member leaves group',
+      (tester) async {
+    final fixedNow = DateTime(2026, 11, 25, 12, 0);
+    var group = _sampleGroup();
+    final groupsRepo = _ConfigurableGroupsRepository((_) async => group);
+    final tasksRepo = _ConfigurableTasksRepository(
+      onListTasks: ({required status, assignee, cursor}) async => TasksPage(
+        items: [
+          _sampleTask(id: 't1', title: 'Tarea visible', dueDate: '2026-11-25'),
+        ],
+        nextCursor: null,
+      ),
+    );
+
+    late ProviderContainer container;
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          meRepositoryProvider.overrideWithValue(_StubMeRepository()),
+          groupsRepositoryProvider.overrideWithValue(groupsRepo),
+          currentGroupIdProvider.overrideWithValue(DemoStore.casaGroupId),
+          tasksRepositoryProvider.overrideWithValue(tasksRepo),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return MaterialApp(
+              locale: const Locale('es', 'ES'),
+              supportedLocales: const [Locale('es', 'ES')],
+              localizationsDelegates: const [
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              home: TasksScreen(now: fixedNow),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'pablo@example.com'));
+    await tester.pumpAndSettle();
+    expect(container.read(tasksAssigneeFilterProvider), DemoStore.pabloUserId);
+
+    // Pablo leaves the group and currentGroupProvider refreshes.
+    group = GroupDetail(
+      groupId: group.groupId,
+      name: group.name,
+      timeZone: group.timeZone,
+      myRole: group.myRole,
+      createdAt: group.createdAt,
+      members: group.members
+          .where((m) => m.userId != DemoStore.pabloUserId)
+          .toList(),
+    );
+    await container.read(currentGroupProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+
+    expect(container.read(tasksAssigneeFilterProvider), isNull);
+    expect(find.widgetWithText(ChoiceChip, 'pablo@example.com'), findsNothing);
+    final todasChip = tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, 'Todas'),
+    );
+    expect(todasChip.selected, isTrue);
   });
 }
