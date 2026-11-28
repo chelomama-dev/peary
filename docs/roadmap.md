@@ -11,8 +11,8 @@ The goal: the owner's family uses it every day.
 - [x] Backend solution: Clean Architecture, EF Core + SQL Server, Aspire, tests, CI
 - [x] Flutter app skeleton: navigation, theme, demo mode, CI
 - [ ] Sign in with Entra External ID (API + app)
-- [ ] Groups: create, rename, leave, list members, roles (admin, member)
-- [ ] Invitations by email, accepted from the app
+- [x] Groups: create, rename, leave, list members, roles (admin, member)
+- [x] Invitations by email, accepted from the app
 - [ ] Tasks: title, notes, assignee, due date, simple recurrence (daily, weekly, monthly), complete
 - [ ] Push notifications (FCM): a task assigned to you, a reminder before it's due
 - [ ] Attachments on a task: photo or PDF, in Blob Storage
