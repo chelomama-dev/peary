@@ -1,19 +1,23 @@
 using Peary.Application.Abstractions;
 using Peary.Application.Common;
+using Peary.Application.Tasks;
 using Peary.Domain.Devices;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
+using Peary.Domain.Tasks;
 using Peary.Domain.Users;
 
 namespace Peary.UnitTests.Application;
 
 /// <summary>In-memory stand-ins for the repositories: the handlers' rules, without a database.</summary>
-internal sealed class FakeStore : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, IUnitOfWork
+internal sealed class FakeStore
+    : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, ITaskRepository, IUnitOfWork
 {
     public List<User> Users { get; } = [];
     public List<Group> Groups { get; } = [];
     public List<Invitation> Invitations { get; } = [];
     public List<Device> Devices { get; } = [];
+    public List<TaskItem> Tasks { get; } = [];
     public int Saves { get; private set; }
 
     Task<User?> IUserRepository.GetAsync(Guid userId, CancellationToken cancellationToken) =>
@@ -51,8 +55,9 @@ internal sealed class FakeStore : IUserRepository, IGroupRepository, IInvitation
     public void Remove(Group group)
     {
         Groups.Remove(group);
-        // The database cascades the delete to the group's invitations
+        // The database cascades the delete to the group's invitations and tasks
         Invitations.RemoveAll(i => i.GroupId == group.Id);
+        Tasks.RemoveAll(t => t.GroupId == group.Id);
     }
 
     Task<Invitation?> IInvitationRepository.GetAsync(Guid invitationId, CancellationToken cancellationToken) =>
@@ -86,6 +91,34 @@ internal sealed class FakeStore : IUserRepository, IGroupRepository, IInvitation
     public void Add(Device device) => Devices.Add(device);
 
     public void Remove(Device device) => Devices.Remove(device);
+
+    Task<TaskItem?> ITaskRepository.GetAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(Tasks.Find(t => t.GroupId == groupId && t.Id == taskId));
+
+    Task<TaskItem?> ITaskRepository.ReadAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(Tasks.Find(t => t.GroupId == groupId && t.Id == taskId));
+
+    /// <summary>Filters only: the order and the pages are the database's, covered by the API tests.</summary>
+    public Task<IReadOnlyList<TaskItem>> ListAsync(TaskListQuery query, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TaskItem>>(
+        [
+            .. Tasks.Where(t => t.GroupId == query.GroupId && t.Status == query.Status
+                && query.Assignee switch
+                {
+                    TaskAssigneeFilter.Unassigned => t.AssigneeId == null,
+                    TaskAssigneeFilter.User => t.AssigneeId == query.AssigneeId,
+                    _ => true,
+                })
+                .Take(query.Take),
+        ]);
+
+    public Task<IReadOnlyList<TaskItem>> ListAssignedToAsync(
+        Guid groupId, Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TaskItem>>([.. Tasks.Where(t => t.GroupId == groupId && t.AssigneeId == userId)]);
+
+    public void Add(TaskItem task) => Tasks.Add(task);
+
+    public void Remove(TaskItem task) => Tasks.Remove(task);
 
     /// <summary>How many of the next saves lose a race with another request.</summary>
     public int ConflictsToThrow { get; set; }

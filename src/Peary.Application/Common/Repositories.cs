@@ -1,6 +1,8 @@
 using Peary.Domain.Devices;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
+using Peary.Application.Tasks;
+using Peary.Domain.Tasks;
 using Peary.Domain.Users;
 
 namespace Peary.Application.Common;
@@ -79,6 +81,26 @@ public interface IDeviceRepository
     void Add(Device device);
 
     void Remove(Device device);
+}
+
+/// <summary>Every query takes the group: tasks are group-scoped (ADR 0002).</summary>
+public interface ITaskRepository
+{
+    /// <summary>A task of this group, to change it.</summary>
+    Task<TaskItem?> GetAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>A task of this group, read-only (changes to it aren't saved).</summary>
+    Task<TaskItem?> ReadAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>One page of the group's tasks, read-only, in the order of <see cref="TaskListQuery"/>.</summary>
+    Task<IReadOnlyList<TaskItem>> ListAsync(TaskListQuery query, CancellationToken cancellationToken);
+
+    /// <summary>Every task of the group assigned to this user, open or done, to change them.</summary>
+    Task<IReadOnlyList<TaskItem>> ListAssignedToAsync(Guid groupId, Guid userId, CancellationToken cancellationToken);
+
+    void Add(TaskItem task);
+
+    void Remove(TaskItem task);
 }
 
 /// <summary>Saves every change the repositories track, in one transaction.</summary>

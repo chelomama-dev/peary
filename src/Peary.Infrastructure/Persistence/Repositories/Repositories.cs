@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Peary.Application.Common;
+using Peary.Application.Tasks;
 using Peary.Domain.Devices;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
+using Peary.Domain.Tasks;
 using Peary.Domain.Users;
 
 namespace Peary.Infrastructure.Persistence.Repositories;
@@ -102,4 +104,88 @@ internal sealed class DeviceRepository(PearyDbContext db) : IDeviceRepository
     public void Add(Device device) => db.Devices.Add(device);
 
     public void Remove(Device device) => db.Devices.Remove(device);
+}
+
+internal sealed class TaskRepository(PearyDbContext db) : ITaskRepository
+{
+    public Task<TaskItem?> GetAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
+        db.Tasks.FirstOrDefaultAsync(t => t.GroupId == groupId && t.Id == taskId, cancellationToken);
+
+    public Task<TaskItem?> ReadAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
+        db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.GroupId == groupId && t.Id == taskId, cancellationToken);
+
+    public async Task<IReadOnlyList<TaskItem>> ListAsync(TaskListQuery query, CancellationToken cancellationToken)
+    {
+        var tasks = db.Tasks.AsNoTracking().Where(t => t.GroupId == query.GroupId && t.Status == query.Status);
+
+        tasks = query.Assignee switch
+        {
+            TaskAssigneeFilter.Unassigned => tasks.Where(t => t.AssigneeId == null),
+            TaskAssigneeFilter.User => tasks.Where(t => t.AssigneeId == query.AssigneeId),
+            _ => tasks,
+        };
+
+        var ordered = query.Status == TaskItemStatus.Open ? OpenAfter(tasks, query.After) : DoneAfter(tasks, query.After);
+        return await ordered.Take(query.Take).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TaskItem>> ListAssignedToAsync(
+        Guid groupId, Guid userId, CancellationToken cancellationToken) =>
+        await db.Tasks.Where(t => t.GroupId == groupId && t.AssigneeId == userId).ToListAsync(cancellationToken);
+
+    public void Add(TaskItem task) => db.Tasks.Add(task);
+
+    public void Remove(TaskItem task) => db.Tasks.Remove(task);
+
+    // By due date (none last), whole day before timed, time, creation, ID. Keyset pagination: rows after the cursor
+    private static IQueryable<TaskItem> OpenAfter(IQueryable<TaskItem> tasks, TaskListPosition? after)
+    {
+        if (after is { DueDate: null } undated)
+        {
+            var (at, id) = (undated.At, undated.Id);
+            tasks = tasks.Where(t => t.DueDate == null
+                && (t.CreatedAt > at || (t.CreatedAt == at && t.Id.CompareTo(id) > 0)));
+        }
+        else if (after is { DueTime: null } wholeDay)
+        {
+            var (date, at, id) = (wholeDay.DueDate, wholeDay.At, wholeDay.Id);
+            tasks = tasks.Where(t => t.DueDate == null
+                || t.DueDate > date
+                || (t.DueDate == date
+                    && (t.DueTime != null
+                        || t.CreatedAt > at
+                        || (t.CreatedAt == at && t.Id.CompareTo(id) > 0))));
+        }
+        else if (after is not null)
+        {
+            var (date, time, at, id) = (after.DueDate, after.DueTime, after.At, after.Id);
+            tasks = tasks.Where(t => t.DueDate == null
+                || t.DueDate > date
+                || (t.DueDate == date
+                    && t.DueTime != null
+                    && (t.DueTime > time
+                        || (t.DueTime == time
+                            && (t.CreatedAt > at || (t.CreatedAt == at && t.Id.CompareTo(id) > 0))))));
+        }
+
+        return tasks
+            .OrderBy(t => t.DueDate == null)
+            .ThenBy(t => t.DueDate)
+            .ThenBy(t => t.DueTime != null)
+            .ThenBy(t => t.DueTime)
+            .ThenBy(t => t.CreatedAt)
+            .ThenBy(t => t.Id);
+    }
+
+    // Newest completion first
+    private static IQueryable<TaskItem> DoneAfter(IQueryable<TaskItem> tasks, TaskListPosition? after)
+    {
+        if (after is not null)
+        {
+            var (at, id) = (after.At, after.Id);
+            tasks = tasks.Where(t => t.CompletedAt < at || (t.CompletedAt == at && t.Id.CompareTo(id) < 0));
+        }
+
+        return tasks.OrderByDescending(t => t.CompletedAt).ThenByDescending(t => t.Id);
+    }
 }

@@ -7,7 +7,8 @@ namespace Peary.Application.Groups;
 /// (leaves). The last admin can't leave while others remain; when the last member leaves, the group and all its data
 /// are deleted.
 /// </summary>
-public sealed class RemoveMemberHandler(GroupContext context, IGroupRepository groups, IUnitOfWork unitOfWork)
+public sealed class RemoveMemberHandler(
+    GroupContext context, IGroupRepository groups, ITaskRepository tasks, IUnitOfWork unitOfWork, TimeProvider time)
 {
     public async Task HandleAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -26,12 +27,19 @@ public sealed class RemoveMemberHandler(GroupContext context, IGroupRepository g
         var nobodyLeft = group.RemoveMember(userId);
         if (nobodyLeft)
         {
-            // Its invitations (and, when they exist, tasks, documents...) go with it: cascade delete in the database
+            // Its invitations, tasks (and later documents...) go with it: cascade delete in the database
             groups.Remove(group);
         }
-
-        // TODO(tasks): when tasks exist, unassign the tasks of this group assigned to userId here, in the same save
-        // (docs/api.md, "Remove a member, or leave"). Their name stays on assignee/createdBy/completedBy.
+        else
+        {
+            // In the same save. Their name stays on createdBy and completedBy. The group's version is saved too
+            // (a membership changed), so this can't race with someone assigning them a task meanwhile
+            var now = time.UtcNow();
+            foreach (var task in await tasks.ListAssignedToAsync(context.GroupId, userId, cancellationToken))
+            {
+                task.Unassign(now);
+            }
+        }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }

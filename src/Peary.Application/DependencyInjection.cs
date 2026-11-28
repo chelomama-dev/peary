@@ -4,6 +4,7 @@ using Peary.Application.Common;
 using Peary.Application.Devices;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
+using Peary.Application.Tasks;
 using Peary.Application.Users;
 
 namespace Peary.Application;
@@ -38,6 +39,17 @@ public static class DependencyInjection
         services.AddScoped<AcceptInvitationHandler>();
         services.AddScoped<DeclineInvitationHandler>();
         services.AddScoped<PurgeExpiredInvitationsHandler>();
+
+        services.AddScoped<TaskResponseBuilder>();
+        services.AddScoped<ListTasksHandler>();
+        services.AddScoped<CreateTaskHandler>();
+        services.AddScoped<GetTaskHandler>();
+        services.AddScoped<ChangeTaskHandler>();
+        services.AddScoped<DeleteTaskHandler>();
+        services.AddScoped<CompleteTaskHandler>();
+        services.AddScoped<ReopenTaskHandler>();
+        // Nothing is sent until the push notifications item; TryAdd lets Infrastructure register the real one first
+        services.TryAddScoped<ITaskNotifier, NoTaskNotifications>();
 
         return services;
     }
