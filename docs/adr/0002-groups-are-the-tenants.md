@@ -38,8 +38,9 @@ A new user arrives from Entra External ID (ADR 0001) with an `oid` and a verifie
 - Whoever signs in with that address sees it in `GET /api/me` and can accept or decline it. Accepting checks that
   the invitation was sent to the `email` claim of the token, which Entra has verified.
 - Peary doesn't send emails yet: the admin tells the person to install the app and sign up with that address.
-- Invitations expire after 7 days. Inviting the same address again renews the open invitation (a filtered unique
-  index keeps one open invitation per address and group). Inviting someone who is already a member fails.
+- Invitations expire after 7 days. Inviting the same address again renews the open invitation, or replaces an
+  expired one: a unique index keeps one invitation per address and group, and answered or cancelled invitations
+  are deleted. Inviting someone who is already a member fails.
 
 ## Consequences
 
