@@ -1,0 +1,48 @@
+namespace Peary.Application.Common;
+
+/// <summary>The resource doesn't exist, or the caller may not know it exists. The API answers 404.</summary>
+public sealed class NotFoundException(string message) : Exception(message);
+
+/// <summary>A member tried something only an admin can do. The API answers 403.</summary>
+public sealed class ForbiddenException(string message) : Exception(message);
+
+/// <summary>The request is malformed. The API answers 400 with an <c>errors</c> object (field → messages).</summary>
+public sealed class ValidationException(IReadOnlyDictionary<string, string[]> errors)
+    : Exception("One or more validation errors occurred.")
+{
+    public ValidationException(string field, string message)
+        : this(new Dictionary<string, string[]> { [field] = [message] })
+    {
+    }
+
+    public IReadOnlyDictionary<string, string[]> Errors { get; } = errors;
+}
+
+/// <summary>Collects every validation error of a request before failing, so the app sees them all at once.</summary>
+internal sealed class Validation
+{
+    private readonly Dictionary<string, List<string>> _errors = [];
+
+    public Validation Check(bool valid, string field, string message)
+    {
+        if (!valid)
+        {
+            if (!_errors.TryGetValue(field, out var messages))
+            {
+                _errors[field] = messages = [];
+            }
+
+            messages.Add(message);
+        }
+
+        return this;
+    }
+
+    public void ThrowIfInvalid()
+    {
+        if (_errors.Count > 0)
+        {
+            throw new ValidationException(_errors.ToDictionary(e => e.Key, e => e.Value.ToArray()));
+        }
+    }
+}

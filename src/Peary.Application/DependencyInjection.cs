@@ -1,5 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Peary.Application.Devices;
+using Peary.Application.Groups;
+using Peary.Application.Invitations;
+using Peary.Application.Users;
 
 namespace Peary.Application;
 
@@ -9,6 +13,28 @@ public static class DependencyInjection
     {
         // Real clock in production; tests pass a fixed one. TryAdd lets the host register its own first
         services.TryAddSingleton(TimeProvider.System);
+
+        services.AddScoped<CurrentUserProvisioner>();
+        services.AddScoped<GetMeHandler>();
+        services.AddScoped<RegisterDeviceHandler>();
+        services.AddScoped<UnregisterDeviceHandler>();
+
+        // One per request: set by GroupAccess, read by the group-scoped handlers
+        services.AddScoped<GroupContext>();
+        services.AddScoped<GroupAccess>();
+        services.AddScoped<GroupResponseBuilder>();
+        services.AddScoped<CreateGroupHandler>();
+        services.AddScoped<GetGroupHandler>();
+        services.AddScoped<ChangeGroupHandler>();
+        services.AddScoped<ChangeMemberRoleHandler>();
+        services.AddScoped<RemoveMemberHandler>();
+
+        services.AddScoped<ReceivedInvitations>();
+        services.AddScoped<ListInvitationsHandler>();
+        services.AddScoped<InviteHandler>();
+        services.AddScoped<CancelInvitationHandler>();
+        services.AddScoped<AcceptInvitationHandler>();
+        services.AddScoped<DeclineInvitationHandler>();
 
         return services;
     }

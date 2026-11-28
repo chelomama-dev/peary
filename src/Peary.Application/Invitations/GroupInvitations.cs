@@ -1,0 +1,97 @@
+using Peary.Application.Common;
+using Peary.Application.Groups;
+using Peary.Application.Users;
+using Peary.Domain.Common;
+using Peary.Domain.Invitations;
+using Peary.Domain.Users;
+
+namespace Peary.Application.Invitations;
+
+public sealed record InviteRequest(string? Email);
+
+/// <summary>Whether the invitation is new (201) or an open one that was renewed (200).</summary>
+public sealed record InviteResult(InvitationResponse Invitation, bool Created);
+
+/// <summary><c>GET /api/groups/{groupId}/invitations</c> (admin): open invitations, newest first.</summary>
+public sealed class ListInvitationsHandler(
+    GroupContext context, IInvitationRepository invitations, IUserRepository users, TimeProvider time)
+{
+    public async Task<InvitationListResponse> HandleAsync(CancellationToken cancellationToken)
+    {
+        var open = await invitations.ListOpenAsync(context.GroupId, time.UtcNow(), cancellationToken);
+        var inviters = (await users.GetManyAsync([.. open.Select(i => i.InvitedById).Distinct()], cancellationToken))
+            .ToDictionary(u => u.Id);
+
+        return new InvitationListResponse(
+        [
+            .. open.Select(i => new InvitationResponse(
+                i.Id, i.Email, inviters.GetValueOrDefault(i.InvitedById)?.Name, i.CreatedAt, i.ExpiresAt)),
+        ]);
+    }
+}
+
+/// <summary>
+/// <c>POST /api/groups/{groupId}/invitations</c> (admin). Renews the open invitation for the same address if
+/// there is one; 409 if the address already belongs to a member. No email is sent (ADR 0002).
+/// </summary>
+public sealed class InviteHandler(
+    GroupContext context,
+    CurrentUserProvisioner provisioner,
+    IGroupRepository groups,
+    IInvitationRepository invitations,
+    IUserRepository users,
+    IUnitOfWork unitOfWork,
+    TimeProvider time)
+{
+    public async Task<InviteResult> HandleAsync(InviteRequest request, CancellationToken cancellationToken)
+    {
+        new Validation()
+            .Check(EmailAddress.IsValid(request.Email), "email", "The email address is not valid.")
+            .ThrowIfInvalid();
+        var email = EmailAddress.Normalize(request.Email)!;
+
+        var group = await groups.GetAsync(context.GroupId, cancellationToken)
+            ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
+        var members = await users.GetManyAsync([.. group.Members.Select(m => m.UserId)], cancellationToken);
+        if (members.Any(u => u.Email == email))
+        {
+            throw new DomainException("Esa dirección ya pertenece a un miembro del grupo.");
+        }
+
+        // The inviter's name is shown to the person invited: make sure it is the token's current one
+        var me = await provisioner.EnsureAsync(cancellationToken);
+        var now = time.UtcNow();
+
+        var invitation = await invitations.FindByEmailAsync(context.GroupId, email, cancellationToken);
+        var created = invitation is null || invitation.IsExpired(now);
+        if (invitation is null)
+        {
+            invitation = Invitation.Create(context.GroupId, email, me.Id, now);
+            invitations.Add(invitation);
+        }
+        else
+        {
+            invitation.Renew(me.Id, now);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return new InviteResult(
+            new InvitationResponse(invitation.Id, invitation.Email, me.Name, invitation.CreatedAt, invitation.ExpiresAt),
+            created);
+    }
+}
+
+/// <summary><c>DELETE /api/groups/{groupId}/invitations/{invitationId}</c> (admin).</summary>
+public sealed class CancelInvitationHandler(
+    GroupContext context, IInvitationRepository invitations, IUnitOfWork unitOfWork)
+{
+    public async Task HandleAsync(Guid invitationId, CancellationToken cancellationToken)
+    {
+        var invitation = await invitations.GetAsync(context.GroupId, invitationId, cancellationToken)
+            ?? throw new NotFoundException($"Invitation {invitationId} was not found.");
+
+        invitations.Remove(invitation);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+}

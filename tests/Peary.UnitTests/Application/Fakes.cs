@@ -1,0 +1,97 @@
+using Peary.Application.Abstractions;
+using Peary.Application.Common;
+using Peary.Domain.Devices;
+using Peary.Domain.Groups;
+using Peary.Domain.Invitations;
+using Peary.Domain.Users;
+
+namespace Peary.UnitTests.Application;
+
+/// <summary>In-memory stand-ins for the repositories: the handlers' rules, without a database.</summary>
+internal sealed class FakeStore : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, IUnitOfWork
+{
+    public List<User> Users { get; } = [];
+    public List<Group> Groups { get; } = [];
+    public List<Invitation> Invitations { get; } = [];
+    public List<Device> Devices { get; } = [];
+    public int Saves { get; private set; }
+
+    Task<User?> IUserRepository.GetAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult(Users.Find(u => u.Id == userId));
+
+    public Task<IReadOnlyList<User>> GetManyAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<User>>([.. Users.Where(u => userIds.Contains(u.Id))]);
+
+    public void Add(User user) => Users.Add(user);
+
+    Task<Group?> IGroupRepository.GetAsync(Guid groupId, CancellationToken cancellationToken) =>
+        Task.FromResult(Groups.Find(g => g.Id == groupId));
+
+    Task<IReadOnlyList<Group>> IGroupRepository.GetManyAsync(
+        IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Group>>([.. Groups.Where(g => groupIds.Contains(g.Id))]);
+
+    public Task<IReadOnlyList<Group>> ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Group>>([.. Groups.Where(g => g.IsMember(userId))]);
+
+    public Task<GroupMember?> FindMembershipAsync(Guid groupId, Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult(Groups.Find(g => g.Id == groupId)?.FindMember(userId));
+
+    public void Add(Group group) => Groups.Add(group);
+
+    public void Remove(Group group)
+    {
+        Groups.Remove(group);
+        // The database cascades the delete to the group's invitations
+        Invitations.RemoveAll(i => i.GroupId == group.Id);
+    }
+
+    Task<Invitation?> IInvitationRepository.GetAsync(Guid invitationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Invitations.Find(i => i.Id == invitationId));
+
+    public Task<Invitation?> GetAsync(Guid groupId, Guid invitationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Invitations.Find(i => i.GroupId == groupId && i.Id == invitationId));
+
+    public Task<Invitation?> FindByEmailAsync(Guid groupId, string email, CancellationToken cancellationToken) =>
+        Task.FromResult(Invitations.Find(i => i.GroupId == groupId && i.Email == email));
+
+    public Task<IReadOnlyList<Invitation>> ListOpenAsync(Guid groupId, DateTime now, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Invitation>>(
+            [.. Invitations.Where(i => i.GroupId == groupId && !i.IsExpired(now)).OrderByDescending(i => i.CreatedAt)]);
+
+    public Task<IReadOnlyList<Invitation>> ListOpenForEmailAsync(
+        string email, DateTime now, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Invitation>>(
+            [.. Invitations.Where(i => i.Email == email && !i.IsExpired(now)).OrderByDescending(i => i.CreatedAt)]);
+
+    public void Add(Invitation invitation) => Invitations.Add(invitation);
+
+    public void Remove(Invitation invitation) => Invitations.Remove(invitation);
+
+    Task<Device?> IDeviceRepository.GetAsync(Guid installationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Devices.Find(d => d.InstallationId == installationId));
+
+    public void Add(Device device) => Devices.Add(device);
+
+    public void Remove(Device device) => Devices.Remove(device);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        Saves++;
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeCurrentUser : ICurrentUser
+{
+    public Guid ObjectId { get; set; } = Guid.NewGuid();
+    public string? Name { get; set; } = "Ana";
+    public string? Email { get; set; } = "ana@example.com";
+}
+
+internal sealed class FixedTime(DateTime utcNow) : TimeProvider
+{
+    public DateTime UtcNow { get; set; } = utcNow;
+
+    public override DateTimeOffset GetUtcNow() => new(UtcNow, TimeSpan.Zero);
+}
