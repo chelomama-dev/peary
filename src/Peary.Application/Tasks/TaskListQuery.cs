@@ -87,7 +87,10 @@ public sealed record TaskListPosition(TaskItemStatus Status, DateOnly? DueDate, 
             timeTicks is { } ticks ? new TimeOnly(ticks) : null,
             new DateTime(atTicks, DateTimeKind.Utc),
             id);
-        return status == TaskItemStatus.Open || (position.DueDate is null && position.DueTime is null);
+        // As TaskListPosition.Of makes them: an open task's time comes with a date, a done task has neither
+        return status == TaskItemStatus.Open
+            ? position.DueTime is null || position.DueDate is not null
+            : position.DueDate is null && position.DueTime is null;
     }
 
     private static bool TryParseOptional(string value, out long? number)

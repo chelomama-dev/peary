@@ -314,6 +314,45 @@ public class TaskHandlerTests
     }
 
     [Fact]
+    public async Task List_WithABadStatus_DoesNotAlsoBlameTheCursor()
+    {
+        await EnterGroupAsync();
+        var task = AddTask(new TaskDetails("Tarea", null, null, null, null, TaskRecurrence.None, null));
+        var openCursor = TaskListPosition.Of(task).ToCursor();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListTasksHandler(_context, _store, Responses)
+            .HandleAsync(new ListTasksRequest("closed", null, openCursor, null), CancellationToken.None));
+
+        Assert.Equal(["status"], error.Errors.Keys);
+    }
+
+    [Theory]
+    [InlineData(" 5")]
+    [InlineData("+5")]
+    [InlineData("5.0")]
+    [InlineData("1,000")]
+    public async Task List_ALimitThatIsNotPlainDigits_IsRejected(string limit)
+    {
+        await EnterGroupAsync();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListTasksHandler(_context, _store, Responses)
+            .HandleAsync(new ListTasksRequest(null, null, null, limit), CancellationToken.None));
+
+        Assert.Equal(["limit"], error.Errors.Keys);
+    }
+
+    [Fact]
+    public void Cursor_OfAnOpenTaskWithATimeButNoDate_IsRejected()
+    {
+        // Tampered: TaskListPosition.Of never makes one, since a due time needs a due date
+        var tampered = new TaskListPosition(TaskItemStatus.Open, null, new TimeOnly(17, 30), Now, Guid.NewGuid());
+        var done = new TaskListPosition(TaskItemStatus.Done, new DateOnly(2026, 11, 28), null, Now, Guid.NewGuid());
+
+        Assert.False(TaskListPosition.TryParse(tampered.ToCursor(), out _));
+        Assert.False(TaskListPosition.TryParse(done.ToCursor(), out _));
+    }
+
+    [Fact]
     public void Cursor_RoundTrips()
     {
         var position = new TaskListPosition(

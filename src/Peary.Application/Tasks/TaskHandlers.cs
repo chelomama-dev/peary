@@ -1,3 +1,4 @@
+using System.Globalization;
 using Peary.Application.Common;
 using Peary.Application.Groups;
 using Peary.Domain.Groups;
@@ -67,7 +68,8 @@ public sealed class ListTasksHandler(GroupContext context, ITaskRepository tasks
         if (request.Limit is not null)
         {
             validation.Check(
-                int.TryParse(request.Limit, out limit) && limit is >= 1 and <= MaxLimit,
+                int.TryParse(request.Limit, NumberStyles.None, CultureInfo.InvariantCulture, out limit)
+                && limit is >= 1 and <= MaxLimit,
                 "limit",
                 $"The limit is 1 to {MaxLimit}.");
         }
@@ -75,8 +77,9 @@ public sealed class ListTasksHandler(GroupContext context, ITaskRepository tasks
         TaskListPosition? after = null;
         if (request.Cursor is not null)
         {
+            // An invalid status is reported on its own: a cursor can't be checked against it
             validation.Check(
-                TaskListPosition.TryParse(request.Cursor, out after!) && after.Status == status,
+                TaskListPosition.TryParse(request.Cursor, out after!) && (status is null || after.Status == status),
                 "cursor",
                 "The cursor must be the nextCursor of the previous page, with the same status.");
         }
