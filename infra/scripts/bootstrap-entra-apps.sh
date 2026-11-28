@@ -3,14 +3,13 @@
 # Creates or updates Peary's two app registrations in its Entra External ID tenant (ADR 0001):
 #
 #   peary-api      exposes the delegated scope access_as_user, issues v2 access tokens with the email claim
-#   peary-android  public client (no secret) with msauth:// redirect URIs, consented to call peary-api
+#   peary-android  public client (no secret) with the app's redirect URI, consented to call peary-api
 #
 # Idempotent: apps are found by display name and updated in place, never duplicated. Run it once by hand after
 # creating the external tenant and signing in to it:
 #
 #   az login --tenant <tenant id> --allow-no-subscriptions
-#   infra/scripts/bootstrap-entra-apps.sh --tenant-id <tenant id> \
-#       --android-signature-hash <debug hash> [--android-signature-hash <release hash>]
+#   infra/scripts/bootstrap-entra-apps.sh --tenant-id <tenant id>
 #
 # It writes nothing to disk and creates no secrets: it prints the (non-secret) IDs the API and the app need.
 #
@@ -36,32 +35,26 @@ readonly GRAPH_EMAIL="64a6cdd6-aab1-4aaf-94b8-3cc8405e90d0"
 readonly API_NAME="peary-api"
 readonly ANDROID_NAME="peary-android"
 readonly SCOPE_VALUE="access_as_user"
-readonly ANDROID_PACKAGE="dev.chelomama.peary"
+# The app signs in with flutter_appauth (OIDC + PKCE through a Custom Tab, ADR 0001): one custom-scheme redirect
+# URI for every build and signing key. Must match ENTRA_REDIRECT_URI's default in mobile/lib/core/config.dart.
+readonly REDIRECT_URI="dev.chelomama.peary://auth"
 
 TENANT_ID=""
 USER_FLOW="signup-signin"
 DRY_RUN=false
-SIGNATURE_HASHES=()
 
 usage() {
   cat <<EOF
-Usage: $(basename "$0") --tenant-id <id> [--android-signature-hash <hash>]... [--user-flow <name>] [--dry-run]
+Usage: $(basename "$0") --tenant-id <id> [--user-flow <name>] [--dry-run]
 
 Creates or updates the peary-api and peary-android app registrations in the Entra External ID tenant you are
 signed in to with 'az login --tenant <id> --allow-no-subscriptions', and prints the values to configure.
 
 Options:
   --tenant-id <id>                 External tenant ID (GUID). Must match the signed-in tenant.
-  --android-signature-hash <hash>  Base64 SHA-1 of an Android signing certificate. Repeat it for the debug and
-                                   release keys. The redirect URIs are set to exactly these; without any, the
-                                   existing ones are kept.
   --user-flow <name>               User flow to link both apps to, if it exists (default: signup-signin).
   --dry-run                        Print the Graph calls instead of making them (no sign-in needed).
   -h, --help                       Show this help.
-
-Android debug signature hash:
-  keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android \\
-    | openssl sha1 -binary | openssl base64
 EOF
 }
 
@@ -165,7 +158,6 @@ link_to_user_flow() {
 while (($# > 0)); do
   case $1 in
     --tenant-id) TENANT_ID=${2:-}; shift 2 ;;
-    --android-signature-hash) SIGNATURE_HASHES+=("${2:-}"); shift 2 ;;
     --user-flow) USER_FLOW=${2:-}; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
     -h | --help) usage; exit 0 ;;
@@ -176,11 +168,6 @@ done
 guid_re='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 [[ $TENANT_ID =~ $guid_re ]] || { usage >&2; die "--tenant-id must be the tenant ID (a GUID)."; }
 TENANT_ID=$(tr '[:upper:]' '[:lower:]' <<<"$TENANT_ID")
-for hash in "${SIGNATURE_HASHES[@]}"; do
-  # Base64 of a 20-byte SHA-1 is always 28 characters ending in '='
-  [[ $hash =~ ^[A-Za-z0-9+/]{27}=$ ]] ||
-    die "'$hash' doesn't look like a base64 SHA-1 signature hash (28 characters ending in '=')."
-done
 
 # --- Prerequisites -----------------------------------------------------------------------------------------------
 
@@ -240,14 +227,8 @@ android=$(find_or_create_app "$ANDROID_NAME")
 android_object_id=$(jq -r '.id' <<<"$android")
 android_app_id=$(jq -r '.appId' <<<"$android")
 
-if ((${#SIGNATURE_HASHES[@]} > 0)); then
-  redirect_uris=$(for hash in "${SIGNATURE_HASHES[@]}"; do
-    jq -n --arg p "$ANDROID_PACKAGE" --arg h "$hash" '"msauth://\($p)/\($h | @uri)"'
-  done | jq -s 'unique')
-else
-  warn "No --android-signature-hash given: keeping the redirect URIs $ANDROID_NAME already has."
-  redirect_uris=$(jq '.publicClient.redirectUris // []' <<<"$android")
-fi
+# Exactly the app's redirect URI: older msauth:// ones (from before ADR 0001's spike) are removed
+redirect_uris=$(jq -n --arg u "$REDIRECT_URI" '[$u]')
 
 log "Configuring $ANDROID_NAME: public client, redirect URIs, permissions on $API_NAME and Graph"
 android_patch=$(jq -n --argjson uris "$redirect_uris" --arg api "$api_app_id" --arg scope "$scope_id" \
@@ -310,9 +291,3 @@ if [[ -n $manual_flow_step ]]; then
   printf '\nManual step left:\n  %s\n' "$manual_flow_step"
 fi
 
-cat <<'EOF'
-
-Android debug signature hash (for --android-signature-hash), from the debug keystore:
-  keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android \
-    | openssl sha1 -binary | openssl base64
-EOF

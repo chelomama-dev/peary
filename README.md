@@ -55,13 +55,12 @@ so it is done once, by hand, in this order:
 
    ```bash
    az login --tenant <tenant id> --allow-no-subscriptions
-   infra/scripts/bootstrap-entra-apps.sh --tenant-id <tenant id> \
-       --android-signature-hash <debug hash> [--android-signature-hash <release hash>]
+   infra/scripts/bootstrap-entra-apps.sh --tenant-id <tenant id>
    ```
 
    It creates or updates `peary-api` and `peary-android`, grants admin consent and links both apps to the user
-   flow when it can (otherwise it prints the step to do in the portal). `--help` shows how to get the debug
-   signature hash with `keytool`.
+   flow when it can (otherwise it prints the step to do in the portal). The app's redirect URI is
+   `dev.chelomama.peary://auth`, the same for every build and signing key.
 4. **Save the outputs locally**, never in the repo: the `Entra:Authority` and `Entra:Audience` values with
    `dotnet user-secrets` for `src/Peary.Api` (the script prints the commands), and the printed JSON as the
    git-ignored `mobile/config/azure.json` for the app. With the `Entra` section in user secrets the local API
