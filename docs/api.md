@@ -102,17 +102,21 @@ The app calls it right after signing in and when it comes back to the foreground
 ```
 
 - `name`: *nullable* if the token has none.
+- `email`: *nullable*, `null` only if the token had no `email` claim (the tenant always issues it, so the app
+  shouldn't see it in practice).
 - `role`: `admin` or `member`.
 - `invitations[].invitedBy`: *nullable*, the inviter's name, `null` if their token had none (the app then shows
   "Alguien").
-- `groups` is ordered by name; `invitations` lists only open (not expired) invitations sent to the user's email.
+- `groups` is ordered by name; `invitations` lists only open (not expired) invitations sent to the user's email,
+  newest first, leaving out groups the user already belongs to.
 
 ### Register this phone for push notifications
 
 `PUT /api/me/devices/{installationId}`
 
 `installationId` is a UUID the app generates once per installation and keeps. Calling it again replaces the token
-(FCM rotates them).
+(FCM rotates them). If another user had registered the same `installationId` (someone else signed in on that
+phone before), the registration moves to the caller.
 
 ```json
 { "platform": "android", "pushToken": "fcm-registration-token" }
@@ -124,7 +128,8 @@ The app calls it right after signing in and when it comes back to the foreground
 
 `DELETE /api/me/devices/{installationId}`
 
-Called when signing out. `204 No Content`, also if it didn't exist.
+Called when signing out. `204 No Content`, also if it didn't exist or belongs to another user (then nothing
+changes).
 
 ## Groups
 
@@ -156,7 +161,8 @@ Called when signing out. `204 No Content`, also if it didn't exist.
 }
 ```
 
-- `name`: 1 to 60 characters. `members[].name`: *nullable*. Members are ordered by `joinedAt`.
+- `name`: 1 to 60 characters. `members[].name` and `members[].email`: *nullable* (as in `GET /api/me`). Members
+  are ordered by `joinedAt`.
 
 ### Create a group
 
@@ -175,7 +181,8 @@ The caller becomes its first admin. `timeZone` must be a valid IANA name; the ap
 
 ### Change a group (admin)
 
-`PATCH /api/groups/{groupId}` with any of `name`, `timeZone` → `200 OK` with the group object.
+`PATCH /api/groups/{groupId}` with any of `name`, `timeZone` → `200 OK` with the group object. Neither field is
+nullable, so `null` means "not sent".
 
 ### Change a member's role (admin)
 
@@ -226,8 +233,8 @@ An admin can remove anyone; any member can remove themselves (leave). `204 No Co
 ```
 
 `201 Created` with the invitation. The address is trimmed and lowercased. If there's already an open invitation for
-it, that one is renewed (7 more days) and returned with `200 OK`. `409` if that address already belongs to a
-member. No email is sent ([ADR 0002](adr/0002-groups-are-the-tenants.md)).
+it, that one is renewed (7 more days) and returned with `200 OK`. An expired one is replaced by a new
+one (`201`). `409` if that address already belongs to a member. No email is sent ([ADR 0002](adr/0002-groups-are-the-tenants.md)).
 
 ### Cancel an invitation (admin)
 
@@ -240,7 +247,8 @@ member. No email is sent ([ADR 0002](adr/0002-groups-are-the-tenants.md)).
 `POST /api/invitations/{invitationId}/decline` → `204 No Content`.
 
 Both answer `404` if the invitation doesn't exist, has expired, was cancelled, or wasn't sent to the caller's
-email.
+email. Accepted, declined and cancelled invitations are deleted, not kept with a status: nothing is stored that
+the feature doesn't need.
 
 ## Tasks
 
@@ -372,3 +380,6 @@ The title and body come already written in Spanish ("Lucía te ha asignado: Reco
 - 2026-11-25: first draft for v0.1: me, devices, groups, members, invitations and tasks.
 - 2026-11-25: `invitedBy` is nullable; whole-day tasks sort before timed ones on the same date; reopening an open
   task is `409` (questions from the app's first PR).
+- 2026-11-28: `email` of the user and of members is nullable; order and filtering of `/me` invitations; re-inviting
+  after expiry is `201`; answered invitations are deleted; devices move between users; `null` in the group PATCH
+  (questions from the backend's first PR).
