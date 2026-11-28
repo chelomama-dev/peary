@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Peary.Application.Common;
 using Peary.Application.Devices;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
@@ -14,6 +15,7 @@ public static class DependencyInjection
         // Real clock in production; tests pass a fixed one. TryAdd lets the host register its own first
         services.TryAddSingleton(TimeProvider.System);
 
+        services.AddScoped<ConflictRetry>();
         services.AddScoped<CurrentUserProvisioner>();
         services.AddScoped<GetMeHandler>();
         services.AddScoped<RegisterDeviceHandler>();

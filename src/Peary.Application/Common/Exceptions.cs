@@ -6,6 +6,19 @@ public sealed class NotFoundException(string message) : Exception(message);
 /// <summary>A member tried something only an admin can do. The API answers 403.</summary>
 public sealed class ForbiddenException(string message) : Exception(message);
 
+/// <summary>
+/// Another request changed the same data first and retrying didn't help. The API answers 409 with the message as
+/// <c>detail</c>, in Spanish, like a broken business rule.
+/// </summary>
+public sealed class ConflictException(string message, Exception innerException) : Exception(message, innerException);
+
+/// <summary>
+/// A save lost a race with another request: a row it relied on changed in between (optimistic concurrency), or it
+/// inserted a key that another request had just inserted. Thrown by <see cref="IUnitOfWork"/>; see
+/// <see cref="ConflictRetry"/>.
+/// </summary>
+public sealed class SaveConflictException(string message, Exception innerException) : Exception(message, innerException);
+
 /// <summary>The request is malformed. The API answers 400 with an <c>errors</c> object (field → messages).</summary>
 public sealed class ValidationException(IReadOnlyDictionary<string, string[]> errors)
     : Exception("One or more validation errors occurred.")

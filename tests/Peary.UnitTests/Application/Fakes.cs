@@ -75,11 +75,24 @@ internal sealed class FakeStore : IUserRepository, IGroupRepository, IInvitation
 
     public void Remove(Device device) => Devices.Remove(device);
 
+    /// <summary>How many of the next saves lose a race with another request.</summary>
+    public int ConflictsToThrow { get; set; }
+
+    public int Discards { get; private set; }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
+        if (ConflictsToThrow > 0)
+        {
+            ConflictsToThrow--;
+            throw new SaveConflictException("Lost a race.", new InvalidOperationException());
+        }
+
         Saves++;
         return Task.CompletedTask;
     }
+
+    public void DiscardChanges() => Discards++;
 }
 
 internal sealed class FakeCurrentUser : ICurrentUser

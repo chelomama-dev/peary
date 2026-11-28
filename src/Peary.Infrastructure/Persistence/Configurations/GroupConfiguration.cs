@@ -7,6 +7,8 @@ namespace Peary.Infrastructure.Persistence.Configurations;
 
 internal sealed class GroupConfiguration : IEntityTypeConfiguration<Group>
 {
+    public const string VersionProperty = "Version";
+
     public void Configure(EntityTypeBuilder<Group> builder)
     {
         builder.ToTable("Groups");
@@ -14,6 +16,9 @@ internal sealed class GroupConfiguration : IEntityTypeConfiguration<Group>
         builder.Property(g => g.Id).ValueGeneratedNever();
         builder.Property(g => g.Name).HasMaxLength(Group.NameMaxLength);
         builder.Property(g => g.TimeZone).HasMaxLength(GroupTimeZone.MaxLength).IsUnicode(false);
+
+        // Optimistic concurrency for the whole group, memberships included (see PearyDbContext)
+        builder.Property<byte[]>(VersionProperty).IsRowVersion().IsRequired();
 
         // Deleting a group deletes its memberships (and everything else group-scoped, see each configuration)
         builder.HasMany(g => g.Members)

@@ -69,5 +69,9 @@ public interface IDeviceRepository
 /// <summary>Saves every change the repositories track, in one transaction.</summary>
 public interface IUnitOfWork
 {
+    /// <exception cref="SaveConflictException">Another request changed the same data first.</exception>
     Task SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Forgets everything loaded or changed so far, so the next reads come fresh from the database.</summary>
+    void DiscardChanges();
 }

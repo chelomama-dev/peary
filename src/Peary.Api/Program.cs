@@ -45,9 +45,11 @@ app.UseAuthorization();
 
 app.MapDefaultEndpoints();
 
-app.MapMeEndpoints();
-app.MapGroupEndpoints();
-app.MapInvitationEndpoints();
+// Every API endpoint: a request that loses a race on a save runs again once, then answers 409 (ConflictRetry)
+var api = app.MapGroup("").AddEndpointFilter<ConflictRetryFilter>();
+api.MapMeEndpoints();
+api.MapGroupEndpoints();
+api.MapInvitationEndpoints();
 
 if (app.Environment.IsDevelopment())
 {
