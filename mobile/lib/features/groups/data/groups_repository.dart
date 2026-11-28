@@ -1,14 +1,27 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/api/api_exception.dart';
 import '../../../core/config.dart';
 import '../../../core/demo/demo_store.dart';
 import '../../me/data/me_repository.dart';
+import '../../tasks/data/tasks_repository.dart';
 import 'group_dtos.dart';
 
 abstract interface class GroupsRepository {
   Future<GroupDetail> getGroup(String groupId);
+
   Future<GroupDetail> createGroup(CreateGroupRequest request);
+
+  Future<GroupDetail> updateGroup(String groupId, UpdateGroupRequest request);
+
+  Future<GroupDetail> updateMemberRole(
+    String groupId,
+    String userId,
+    UpdateMemberRoleRequest request,
+  );
+
+  Future<void> removeMember(String groupId, String userId);
 }
 
 class HttpGroupsRepository implements GroupsRepository {
@@ -27,6 +40,36 @@ class HttpGroupsRepository implements GroupsRepository {
     final json = await _client.postJson('/api/groups', data: request.toJson());
     return GroupDetail.fromJson(json);
   }
+
+  @override
+  Future<GroupDetail> updateGroup(
+    String groupId,
+    UpdateGroupRequest request,
+  ) async {
+    final json = await _client.patchJson(
+      '/api/groups/$groupId',
+      data: request.toJson(),
+    );
+    return GroupDetail.fromJson(json);
+  }
+
+  @override
+  Future<GroupDetail> updateMemberRole(
+    String groupId,
+    String userId,
+    UpdateMemberRoleRequest request,
+  ) async {
+    final json = await _client.patchJson(
+      '/api/groups/$groupId/members/$userId',
+      data: request.toJson(),
+    );
+    return GroupDetail.fromJson(json);
+  }
+
+  @override
+  Future<void> removeMember(String groupId, String userId) async {
+    await _client.deleteNoContent('/api/groups/$groupId/members/$userId');
+  }
 }
 
 class DemoGroupsRepository implements GroupsRepository {
@@ -41,6 +84,25 @@ class DemoGroupsRepository implements GroupsRepository {
   @override
   Future<GroupDetail> createGroup(CreateGroupRequest request) async =>
       _store.createGroup(request);
+
+  @override
+  Future<GroupDetail> updateGroup(
+    String groupId,
+    UpdateGroupRequest request,
+  ) async =>
+      _store.updateGroup(groupId, request);
+
+  @override
+  Future<GroupDetail> updateMemberRole(
+    String groupId,
+    String userId,
+    UpdateMemberRoleRequest request,
+  ) async =>
+      _store.updateMemberRole(groupId, userId, request);
+
+  @override
+  Future<void> removeMember(String groupId, String userId) async =>
+      _store.removeMember(groupId, userId);
 }
 
 final groupsRepositoryProvider = Provider<GroupsRepository>((ref) {
@@ -68,7 +130,7 @@ final selectedGroupIdProvider =
 /// Resolves the active group ID: uses the explicitly selected group if it
 /// still belongs to `me.groups`, otherwise falls back to the first group.
 final currentGroupIdProvider = Provider<String?>((ref) {
-  final me = ref.watch(meProvider).asData?.value;
+  final me = ref.watch(meProvider).value;
   if (me == null || me.groups.isEmpty) {
     return null;
   }
@@ -79,8 +141,153 @@ final currentGroupIdProvider = Provider<String?>((ref) {
   return me.groups.first.groupId;
 });
 
-final currentGroupProvider = FutureProvider<GroupDetail?>((ref) async {
-  final groupId = ref.watch(currentGroupIdProvider);
-  if (groupId == null) return null;
-  return ref.watch(groupsRepositoryProvider).getGroup(groupId);
-});
+class CurrentGroupNotifier extends AsyncNotifier<GroupDetail?> {
+  @override
+  Future<GroupDetail?> build() async {
+    final groupId = ref.watch(currentGroupIdProvider);
+    if (groupId == null) return null;
+    try {
+      return await ref.watch(groupsRepositoryProvider).getGroup(groupId);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+        if (!ref.mounted || ref.read(currentGroupIdProvider) != groupId) {
+          return null;
+        }
+      }
+      rethrow;
+    }
+  }
+
+  /// Refreshes the active group, returning the error if the refresh failed.
+  Future<Object?> refresh() async {
+    final groupId = ref.read(currentGroupIdProvider);
+    if (groupId == null) {
+      state = const AsyncData(null);
+      return null;
+    }
+    if (state.hasError && !state.hasValue) {
+      state = const AsyncLoading();
+    }
+    final next = await AsyncValue.guard(
+      () => ref.read(groupsRepositoryProvider).getGroup(groupId),
+    );
+    if (!ref.mounted) return null;
+    if (next.hasError &&
+        next.error is ApiException &&
+        (next.error as ApiException).isNotFound) {
+      await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      if (!ref.mounted || ref.read(currentGroupIdProvider) != groupId) {
+        return null;
+      }
+    }
+    state = next;
+    return next.hasError ? next.error : null;
+  }
+
+  Future<void> _refreshMeOrThrow() async {
+    final error = await ref.read(meProvider.notifier).refresh();
+    if (error != null) {
+      Error.throwWithStackTrace(
+        error,
+        ref.read(meProvider).stackTrace ?? StackTrace.current,
+      );
+    }
+  }
+
+  Future<GroupDetail> renameGroup(String name) async {
+    final groupId = ref.read(currentGroupIdProvider);
+    if (groupId == null) {
+      throw StateError('No active group');
+    }
+    final GroupDetail updated;
+    try {
+      updated = await ref
+          .read(groupsRepositoryProvider)
+          .updateGroup(groupId, UpdateGroupRequest(name: name.trim()));
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
+    // Pin the renamed group so alphabetical re-sorting in GET /api/me doesn't
+    // switch the user to another group when selectedGroupIdProvider was null.
+    ref.read(selectedGroupIdProvider.notifier).select(groupId);
+    state = AsyncData(updated);
+    await _refreshMeOrThrow();
+    return updated;
+  }
+
+  Future<GroupDetail> changeMemberRole(String userId, GroupRole role) async {
+    final groupId = ref.read(currentGroupIdProvider);
+    if (groupId == null) {
+      throw StateError('No active group');
+    }
+    final GroupDetail updated;
+    try {
+      updated = await ref
+          .read(groupsRepositoryProvider)
+          .updateMemberRole(groupId, userId, UpdateMemberRoleRequest(role: role));
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+        if (ref.mounted && ref.read(currentGroupIdProvider) == groupId) {
+          await refresh();
+        }
+      }
+      rethrow;
+    }
+    state = AsyncData(updated);
+    await _refreshMeOrThrow();
+    return updated;
+  }
+
+  Future<void> removeMember(String userId) async {
+    final groupId = ref.read(currentGroupIdProvider);
+    if (groupId == null) {
+      throw StateError('No active group');
+    }
+    final GroupDetail updated;
+    try {
+      await ref.read(groupsRepositoryProvider).removeMember(groupId, userId);
+      updated = await ref.read(groupsRepositoryProvider).getGroup(groupId);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+        if (ref.mounted && ref.read(currentGroupIdProvider) == groupId) {
+          await refresh();
+        }
+      }
+      rethrow;
+    }
+    state = AsyncData(updated);
+    ref.invalidate(tasksListProvider);
+    await _refreshMeOrThrow();
+  }
+
+  Future<void> leaveGroup() async {
+    final groupId = ref.read(currentGroupIdProvider);
+    final me = ref.read(meProvider).value;
+    if (groupId == null || me == null) {
+      throw StateError('No active group or user');
+    }
+    try {
+      await ref.read(groupsRepositoryProvider).removeMember(groupId, me.userId);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
+    if (ref.read(selectedGroupIdProvider) == groupId) {
+      ref.read(selectedGroupIdProvider.notifier).select(null);
+    }
+    await _refreshMeOrThrow();
+  }
+}
+
+final currentGroupProvider =
+    AsyncNotifierProvider<CurrentGroupNotifier, GroupDetail?>(
+  CurrentGroupNotifier.new,
+);

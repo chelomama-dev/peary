@@ -8,6 +8,11 @@ enum GroupRole {
   @JsonValue('member')
   member;
 
+  String get apiValue => switch (this) {
+        GroupRole.admin => 'admin',
+        GroupRole.member => 'member',
+      };
+
   String get labelEs => switch (this) {
         GroupRole.admin => 'Administrador',
         GroupRole.member => 'Miembro',
@@ -29,16 +34,20 @@ class GroupMember {
 
   final String userId;
   final String? name;
-  final String email;
+  final String? email;
   final GroupRole role;
   final DateTime joinedAt;
 
   String get displayName {
-    final trimmed = name?.trim();
-    if (trimmed != null && trimmed.isNotEmpty) {
-      return trimmed;
+    final trimmedName = name?.trim();
+    if (trimmedName != null && trimmedName.isNotEmpty) {
+      return trimmedName;
     }
-    return email;
+    final trimmedEmail = email?.trim();
+    if (trimmedEmail != null && trimmedEmail.isNotEmpty) {
+      return trimmedEmail;
+    }
+    return 'Sin nombre';
   }
 
   Map<String, dynamic> toJson() => _$GroupMemberToJson(this);
@@ -65,6 +74,8 @@ class GroupDetail {
   final List<GroupMember> members;
   final DateTime createdAt;
 
+  bool get isAdmin => myRole == GroupRole.admin;
+
   Map<String, dynamic> toJson() => _$GroupDetailToJson(this);
 }
 
@@ -82,4 +93,40 @@ class CreateGroupRequest {
   final String timeZone;
 
   Map<String, dynamic> toJson() => _$CreateGroupRequestToJson(this);
+}
+
+/// PATCH payload for `PATCH /api/groups/{groupId}`.
+///
+/// Only fields that change are included in [toJson].
+class UpdateGroupRequest {
+  const UpdateGroupRequest({
+    this.name,
+    this.timeZone,
+  });
+
+  final String? name;
+  final String? timeZone;
+
+  bool get isEmpty => name == null && timeZone == null;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      if (name != null) 'name': name,
+      if (timeZone != null) 'timeZone': timeZone,
+    };
+  }
+}
+
+@JsonSerializable()
+class UpdateMemberRoleRequest {
+  const UpdateMemberRoleRequest({
+    required this.role,
+  });
+
+  factory UpdateMemberRoleRequest.fromJson(Map<String, dynamic> json) =>
+      _$UpdateMemberRoleRequestFromJson(json);
+
+  final GroupRole role;
+
+  Map<String, dynamic> toJson() => _$UpdateMemberRoleRequestToJson(this);
 }

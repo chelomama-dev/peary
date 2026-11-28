@@ -83,16 +83,20 @@ class MeResponse {
 
   final String userId;
   final String? name;
-  final String email;
+  final String? email;
   final List<GroupSummary> groups;
   final List<PendingInvitation> invitations;
 
   String get displayName {
-    final trimmed = name?.trim();
-    if (trimmed != null && trimmed.isNotEmpty) {
-      return trimmed;
+    final trimmedName = name?.trim();
+    if (trimmedName != null && trimmedName.isNotEmpty) {
+      return trimmedName;
     }
-    return email;
+    final trimmedEmail = email?.trim();
+    if (trimmedEmail != null && trimmedEmail.isNotEmpty) {
+      return trimmedEmail;
+    }
+    return 'Sin nombre';
   }
 
   Map<String, dynamic> toJson() => _$MeResponseToJson(this);

@@ -2,14 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_exception.dart';
-import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../invitations/data/invitation_dtos.dart';
+import '../../invitations/presentation/pending_invitation_card.dart';
 import '../data/me_dtos.dart';
 import '../data/me_repository.dart';
-
-// TODO: Read the device's IANA time zone instead of hard-coding Europe/Madrid.
-const String kDefaultGroupTimeZone = 'Europe/Madrid';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -36,7 +34,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     try {
       await ref.read(meProvider.notifier).createGroup(
             name: _nameController.text.trim(),
-            timeZone: kDefaultGroupTimeZone,
           );
     } catch (error) {
       if (!mounted) return;
@@ -50,6 +47,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
+  Future<void> _refresh() async {
+    final error = await ref.read(meProvider.notifier).refresh();
+    if (!mounted || error == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(userErrorMessage(error))));
+  }
+
   Future<void> _acceptInvitation(PendingInvitation invitation) async {
     setState(() => _busyInvitationId = invitation.invitationId);
     try {
@@ -59,7 +64,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
+        SnackBar(content: Text(invitationActionErrorMessage(error))),
       );
     } finally {
       if (mounted) {
@@ -77,13 +82,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Invitación a ${invitation.group.name} rechazada.'),
+          content: Text('Invitación a "${invitation.group.name}" rechazada.'),
         ),
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
+        SnackBar(content: Text(invitationActionErrorMessage(error))),
       );
     } finally {
       if (mounted) {
@@ -99,19 +104,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Bienvenido a Peary')),
       body: meAsync.when(
+        skipError: true,
         loading: () => const LoadingView(message: 'Cargando…'),
         error: (error, _) => ErrorView(
           error: error,
           onRetry: () => ref.read(meProvider.notifier).refresh(),
         ),
         data: (me) => RefreshIndicator(
-          onRefresh: () => ref.read(meProvider.notifier).refresh(),
+          onRefresh: _refresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(20),
             children: [
               Text(
-                'Hola, ${me.displayName}',
+                (me.name?.trim().isNotEmpty ?? false) ||
+                        (me.email?.trim().isNotEmpty ?? false)
+                    ? 'Hola, ${me.displayName}'
+                    : 'Hola',
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
@@ -184,7 +193,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 for (final invitation in me.invitations)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _InvitationCard(
+                    child: PendingInvitationCard(
                       invitation: invitation,
                       busy: _busyInvitationId == invitation.invitationId,
                       onAccept: () => _acceptInvitation(invitation),
@@ -194,69 +203,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ],
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _InvitationCard extends StatelessWidget {
-  const _InvitationCard({
-    required this.invitation,
-    required this.busy,
-    required this.onAccept,
-    required this.onDecline,
-  });
-
-  final PendingInvitation invitation;
-  final bool busy;
-  final VoidCallback onAccept;
-  final VoidCallback onDecline;
-
-  @override
-  Widget build(BuildContext context) {
-    final subtitle =
-        'Invitado por ${invitation.inviterDisplayName} · Caduca el ${formatUtcDateLocal(invitation.expiresAt)}';
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              invitation.group.name,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: busy ? null : onDecline,
-                  child: const Text('Rechazar'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: busy ? null : onAccept,
-                  child: busy
-                      ? const SizedBox(
-                          height: 16,
-                          width: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Aceptar'),
-                ),
-              ],
-            ),
-          ],
         ),
       ),
     );

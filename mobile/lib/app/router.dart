@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../core/widgets/error_view.dart';
 import '../core/widgets/loading_view.dart';
 import '../features/groups/presentation/group_screen.dart';
+import '../features/invitations/presentation/pending_invitations_screen.dart';
 import '../features/me/data/me_dtos.dart';
 import '../features/me/data/me_repository.dart';
 import '../features/me/presentation/onboarding_screen.dart';
@@ -14,14 +15,42 @@ import 'shell.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
+enum _RouterGateState {
+  loading,
+  error,
+  onboarding,
+  ready,
+}
+
+_RouterGateState _gateStateFor(AsyncValue<MeResponse> meState) {
+  if (meState.isLoading && !meState.hasValue) {
+    return _RouterGateState.loading;
+  }
+  if (meState.hasError && !meState.hasValue) {
+    return _RouterGateState.error;
+  }
+  final me = meState.value;
+  if (me == null) {
+    return _RouterGateState.loading;
+  }
+  return me.groups.isEmpty
+      ? _RouterGateState.onboarding
+      : _RouterGateState.ready;
+}
+
 class _RouterRefreshNotifier extends ChangeNotifier {
   void trigger() => notifyListeners();
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
-  ref.listen<AsyncValue<MeResponse>>(meProvider, (_, _) {
-    refreshNotifier.trigger();
+  var lastGate = _gateStateFor(ref.read(meProvider));
+  ref.listen<AsyncValue<MeResponse>>(meProvider, (_, next) {
+    final nextGate = _gateStateFor(next);
+    if (nextGate != lastGate) {
+      lastGate = nextGate;
+      refreshNotifier.trigger();
+    }
   });
   ref.onDispose(refreshNotifier.dispose);
 
@@ -41,7 +70,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         return location == '/error' ? null : '/error';
       }
 
-      final me = meState.asData?.value;
+      final me = meState.value;
       if (me == null) {
         return location == '/loading' ? null : '/loading';
       }
@@ -72,6 +101,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/onboarding',
         builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
+        path: '/invitations',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const PendingInvitationsScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {

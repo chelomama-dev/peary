@@ -44,6 +44,40 @@ void main() {
       expect(group.members[1].role, GroupRole.member);
     });
 
+    test('parses nullable email on GroupMember and falls back to Sin nombre', () {
+      final namedWithoutEmail = GroupMember.fromJson({
+        'userId': 'u-1',
+        'name': 'Roberto',
+        'email': null,
+        'role': 'admin',
+        'joinedAt': '2026-11-25T17:46:00Z',
+      });
+      final unnamedAndNoEmail = GroupMember.fromJson({
+        'userId': 'u-2',
+        'name': null,
+        'email': null,
+        'role': 'member',
+        'joinedAt': '2026-11-26T09:12:00Z',
+      });
+      final blankBoth = GroupMember.fromJson({
+        'userId': 'u-3',
+        'name': '   ',
+        'email': '   ',
+        'role': 'member',
+        'joinedAt': '2026-11-26T09:12:00Z',
+      });
+
+      expect(namedWithoutEmail.email, isNull);
+      expect(namedWithoutEmail.displayName, 'Roberto');
+
+      expect(unnamedAndNoEmail.name, isNull);
+      expect(unnamedAndNoEmail.email, isNull);
+      expect(unnamedAndNoEmail.displayName, 'Sin nombre');
+      expect(unnamedAndNoEmail.toJson()['email'], isNull);
+
+      expect(blankBoth.displayName, 'Sin nombre');
+    });
+
     test('serializes CreateGroupRequest matching docs/api.md', () {
       const request = CreateGroupRequest(
         name: 'Casa',
@@ -54,6 +88,27 @@ void main() {
         'name': 'Casa',
         'timeZone': 'Europe/Madrid',
       });
+    });
+
+    test('serializes UpdateGroupRequest with only changed fields', () {
+      const renameOnly = UpdateGroupRequest(name: 'Mi casa');
+      expect(renameOnly.isEmpty, isFalse);
+      expect(renameOnly.toJson(), {'name': 'Mi casa'});
+
+      const tzOnly = UpdateGroupRequest(timeZone: 'Atlantic/Canary');
+      expect(tzOnly.toJson(), {'timeZone': 'Atlantic/Canary'});
+
+      const empty = UpdateGroupRequest();
+      expect(empty.isEmpty, isTrue);
+      expect(empty.toJson(), isEmpty);
+    });
+
+    test('serializes UpdateMemberRoleRequest matching docs/api.md', () {
+      const demote = UpdateMemberRoleRequest(role: GroupRole.member);
+      expect(demote.toJson(), {'role': 'member'});
+
+      const promote = UpdateMemberRoleRequest(role: GroupRole.admin);
+      expect(promote.toJson(), {'role': 'admin'});
     });
   });
 }

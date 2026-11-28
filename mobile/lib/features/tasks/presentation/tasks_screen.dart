@@ -8,6 +8,7 @@ import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../groups/presentation/group_switcher.dart';
+import '../../me/data/me_repository.dart';
 import '../data/task_dtos.dart';
 import '../data/task_grouping.dart';
 import '../data/tasks_repository.dart';
@@ -24,6 +25,14 @@ class TasksScreen extends ConsumerStatefulWidget {
 
 class _TasksScreenState extends ConsumerState<TasksScreen> {
   final Set<String> _busyTaskIds = {};
+
+  Future<void> _refresh() async {
+    final error = await ref.read(tasksListProvider.notifier).refresh();
+    if (!mounted || error == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(userErrorMessage(error))));
+  }
 
   Future<void> _toggleComplete(TaskItem task) async {
     if (_busyTaskIds.contains(task.taskId)) return;
@@ -63,10 +72,23 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
   Widget build(BuildContext context) {
     final statusFilter = ref.watch(tasksStatusFilterProvider);
     final tasksAsync = ref.watch(tasksListProvider);
+    final pendingInvitations =
+        ref.watch(meProvider).value?.invitations.length ?? 0;
 
     return Scaffold(
       appBar: AppBar(
         title: const GroupSwitcherTitle(),
+        actions: [
+          if (pendingInvitations > 0)
+            IconButton(
+              tooltip: 'Invitaciones pendientes',
+              icon: Badge.count(
+                count: pendingInvitations,
+                child: const Icon(Icons.mail_outlined),
+              ),
+              onPressed: () => context.push('/invitations'),
+            ),
+        ],
       ),
       body: Column(
         children: [
@@ -106,8 +128,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
               data: (tasks) {
                 if (tasks.isEmpty) {
                   return RefreshIndicator(
-                    onRefresh: () =>
-                        ref.read(tasksListProvider.notifier).refresh(),
+                    onRefresh: _refresh,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         return SingleChildScrollView(
@@ -137,8 +158,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                 if (statusFilter == TaskStatus.done) {
                   final sortedDone = [...tasks]..sort(compareDoneTasks);
                   return RefreshIndicator(
-                    onRefresh: () =>
-                        ref.read(tasksListProvider.notifier).refresh(),
+                    onRefresh: _refresh,
                     child: ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -161,8 +181,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
 
                 final sections = groupOpenTasks(tasks, now: widget.now);
                 return RefreshIndicator(
-                  onRefresh: () =>
-                      ref.read(tasksListProvider.notifier).refresh(),
+                  onRefresh: _refresh,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),

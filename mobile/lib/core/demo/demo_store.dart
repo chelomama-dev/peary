@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_exception.dart';
 import '../formatting/date_formatting.dart';
 import '../../features/groups/data/group_dtos.dart';
+import '../../features/invitations/data/invitation_dtos.dart';
 import '../../features/me/data/me_dtos.dart';
 import '../../features/tasks/data/task_dtos.dart';
 import '../../features/tasks/data/task_grouping.dart';
@@ -30,6 +32,8 @@ class DemoStore {
   static const String abuelaGroupId = '1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a';
   static const String abuelaInvitationId =
       '9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b';
+  static const String martaInvitationId =
+      'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 
   final DateTime? _clock;
   int _idCounter = 1;
@@ -37,6 +41,7 @@ class DemoStore {
   final Map<String, GroupDetail> _groups = {};
   final Map<String, GroupDetail> _invitedGroups = {};
   final List<PendingInvitation> _invitations = [];
+  final Map<String, List<GroupInvitation>> _groupInvitationsByGroup = {};
   final Map<String, List<TaskItem>> _tasksByGroup = {};
 
   DateTime get _now => _clock ?? DateTime.now();
@@ -268,6 +273,17 @@ class DemoStore {
           updatedAt: nowUtc.subtract(const Duration(days: 1)),
         ),
       ];
+
+      _groupInvitationsByGroup[casaGroupId] = [
+        GroupInvitation(
+          invitationId: martaInvitationId,
+          email: 'marta@example.com',
+          invitedBy: currentUserName,
+          createdAt: nowUtc.subtract(const Duration(days: 1)),
+          expiresAt: nowUtc.add(const Duration(days: 6)),
+        ),
+      ];
+      _groupInvitationsByGroup[playaGroupId] = [];
     }
 
     _invitations.add(
@@ -301,7 +317,12 @@ class DemoStore {
   }
 
   MeResponse getMe() {
-    final summaries = _groups.values
+    final nowUtc = _now.toUtc();
+    final memberGroups = _groups.values
+        .where((g) => g.members.any((m) => m.userId == currentUserId))
+        .toList();
+    final memberGroupIds = memberGroups.map((g) => g.groupId).toSet();
+    final summaries = memberGroups
         .map(
           (g) => GroupSummary(
             groupId: g.groupId,
@@ -313,18 +334,27 @@ class DemoStore {
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
+    final openInvitations = _invitations
+        .where(
+          (inv) =>
+              inv.expiresAt.isAfter(nowUtc) &&
+              !memberGroupIds.contains(inv.group.groupId),
+        )
+        .toList()
+      ..sort((a, b) => b.expiresAt.compareTo(a.expiresAt));
+
     return MeResponse(
       userId: currentUserId,
       name: currentUserName,
       email: currentUserEmail,
       groups: summaries,
-      invitations: List.unmodifiable(_invitations),
+      invitations: List.unmodifiable(openInvitations),
     );
   }
 
   GroupDetail getGroup(String groupId) {
     final group = _groups[groupId];
-    if (group == null) {
+    if (group == null || !group.members.any((m) => m.userId == currentUserId)) {
       throw const ApiException(
         statusCode: 404,
         message: 'No se ha encontrado el grupo.',
@@ -332,6 +362,12 @@ class DemoStore {
     }
     return group;
   }
+
+  @visibleForTesting
+  GroupDetail? debugPeekGroup(String groupId) => _groups[groupId];
+
+  @visibleForTesting
+  List<TaskItem>? debugPeekTasks(String groupId) => _tasksByGroup[groupId];
 
   GroupDetail createGroup(CreateGroupRequest request) {
     final trimmedName = request.name.trim();
@@ -361,7 +397,270 @@ class DemoStore {
     );
     _groups[groupId] = created;
     _tasksByGroup[groupId] = [];
+    _groupInvitationsByGroup[groupId] = [];
     return created;
+  }
+
+  GroupDetail updateGroup(String groupId, UpdateGroupRequest request) {
+    final group = getGroup(groupId);
+    _requireAdmin(group);
+
+    String nextName = group.name;
+    if (request.name != null) {
+      final trimmed = request.name!.trim();
+      if (trimmed.isEmpty || trimmed.length > 60) {
+        throw const ApiException(
+          statusCode: 400,
+          message: 'El nombre del grupo debe tener entre 1 y 60 caracteres.',
+        );
+      }
+      nextName = trimmed;
+    }
+
+    String nextTimeZone = group.timeZone;
+    if (request.timeZone != null) {
+      final trimmedTz = request.timeZone!.trim();
+      if (trimmedTz.isEmpty) {
+        throw const ApiException(
+          statusCode: 400,
+          message: 'La zona horaria no es válida.',
+        );
+      }
+      nextTimeZone = trimmedTz;
+    }
+
+    final updated = GroupDetail(
+      groupId: group.groupId,
+      name: nextName,
+      timeZone: nextTimeZone,
+      myRole: group.myRole,
+      members: group.members,
+      createdAt: group.createdAt,
+    );
+    _groups[groupId] = updated;
+    return updated;
+  }
+
+  GroupDetail updateMemberRole(
+    String groupId,
+    String userId,
+    UpdateMemberRoleRequest request,
+  ) {
+    final group = getGroup(groupId);
+    _requireAdmin(group);
+
+    final index = group.members.indexWhere((m) => m.userId == userId);
+    if (index == -1) {
+      throw const ApiException(
+        statusCode: 404,
+        message: 'No se ha encontrado el miembro en el grupo.',
+      );
+    }
+
+    final target = group.members[index];
+    if (target.role == GroupRole.admin && request.role == GroupRole.member) {
+      final adminCount =
+          group.members.where((m) => m.role == GroupRole.admin).length;
+      if (adminCount <= 1) {
+        throw const ApiException(
+          statusCode: 409,
+          detail: 'No puedes dejar el grupo sin administradores.',
+          message: 'No puedes dejar el grupo sin administradores.',
+        );
+      }
+    }
+
+    final updatedMembers = [...group.members];
+    updatedMembers[index] = GroupMember(
+      userId: target.userId,
+      name: target.name,
+      email: target.email,
+      role: request.role,
+      joinedAt: target.joinedAt,
+    );
+
+    final updated = GroupDetail(
+      groupId: group.groupId,
+      name: group.name,
+      timeZone: group.timeZone,
+      myRole: userId == currentUserId ? request.role : group.myRole,
+      members: updatedMembers,
+      createdAt: group.createdAt,
+    );
+    _groups[groupId] = updated;
+    return updated;
+  }
+
+  void removeMember(String groupId, String userId) {
+    final group = getGroup(groupId);
+    final isSelf = userId == currentUserId;
+    if (!isSelf) {
+      _requireAdmin(group);
+    }
+
+    final index = group.members.indexWhere((m) => m.userId == userId);
+    if (index == -1) {
+      throw const ApiException(
+        statusCode: 404,
+        message: 'No se ha encontrado el miembro en el grupo.',
+      );
+    }
+
+    // If the last member leaves, delete the group and all its data.
+    if (group.members.length == 1) {
+      _groups.remove(groupId);
+      _tasksByGroup.remove(groupId);
+      _groupInvitationsByGroup.remove(groupId);
+      return;
+    }
+
+    final target = group.members[index];
+    if (target.role == GroupRole.admin) {
+      final adminCount =
+          group.members.where((m) => m.role == GroupRole.admin).length;
+      if (adminCount <= 1) {
+        throw const ApiException(
+          statusCode: 409,
+          detail:
+              'Eres el último administrador. Haz administrador a otro miembro antes de salir.',
+          message:
+              'Eres el último administrador. Haz administrador a otro miembro antes de salir.',
+        );
+      }
+    }
+
+    // Tasks assigned to the person who leaves become unassigned.
+    final tasks = _tasksByGroup[groupId];
+    if (tasks != null) {
+      final nowUtc = _now.toUtc();
+      for (var i = 0; i < tasks.length; i++) {
+        final task = tasks[i];
+        if (task.assignee?.userId == userId) {
+          tasks[i] = TaskItem(
+            taskId: task.taskId,
+            title: task.title,
+            notes: task.notes,
+            assignee: null,
+            dueDate: task.dueDate,
+            dueTime: task.dueTime,
+            recurrence: task.recurrence,
+            reminderMinutesBefore: task.reminderMinutesBefore,
+            status: task.status,
+            completedAt: task.completedAt,
+            completedBy: task.completedBy,
+            createdBy: task.createdBy,
+            createdAt: task.createdAt,
+            updatedAt: nowUtc,
+          );
+        }
+      }
+    }
+
+    final remainingMembers = [
+      for (var i = 0; i < group.members.length; i++)
+        if (i != index) group.members[i],
+    ];
+    _groups[groupId] = GroupDetail(
+      groupId: group.groupId,
+      name: group.name,
+      timeZone: group.timeZone,
+      myRole: group.myRole,
+      members: remainingMembers,
+      createdAt: group.createdAt,
+    );
+  }
+
+  List<GroupInvitation> listGroupInvitations(String groupId) {
+    final group = getGroup(groupId);
+    _requireAdmin(group);
+    final nowUtc = _now.toUtc();
+    final items = (_groupInvitationsByGroup[groupId] ?? const <GroupInvitation>[])
+        .where((inv) => inv.expiresAt.isAfter(nowUtc))
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return List.unmodifiable(items);
+  }
+
+  CreateInvitationResult createInvitation(
+    String groupId,
+    CreateInvitationRequest request,
+  ) {
+    final group = getGroup(groupId);
+    _requireAdmin(group);
+
+    final validationError = validateInvitationEmail(request.email);
+    if (validationError != null) {
+      throw ApiException(statusCode: 400, message: validationError);
+    }
+
+    final email = request.email.trim().toLowerCase();
+    if (group.members.any((m) => m.email?.toLowerCase() == email)) {
+      throw const ApiException(
+        statusCode: 409,
+        detail: 'Esa persona ya es miembro del grupo.',
+        message: 'Esa persona ya es miembro del grupo.',
+      );
+    }
+
+    final nowUtc = _now.toUtc();
+    final list = _groupInvitationsByGroup.putIfAbsent(groupId, () => []);
+    final existingIndex = list.indexWhere(
+      (inv) => inv.email.toLowerCase() == email && inv.expiresAt.isAfter(nowUtc),
+    );
+    if (existingIndex != -1) {
+      final existing = list[existingIndex];
+      final renewed = GroupInvitation(
+        invitationId: existing.invitationId,
+        email: existing.email,
+        invitedBy: currentUserName,
+        createdAt: existing.createdAt,
+        expiresAt: nowUtc.add(const Duration(days: 7)),
+      );
+      list[existingIndex] = renewed;
+      return CreateInvitationResult(invitation: renewed, isRenewed: true);
+    }
+
+    list.removeWhere(
+      (inv) => inv.email.toLowerCase() == email && !inv.expiresAt.isAfter(nowUtc),
+    );
+    final created = GroupInvitation(
+      invitationId: _nextId('00004000'),
+      email: email,
+      invitedBy: currentUserName,
+      createdAt: nowUtc,
+      expiresAt: nowUtc.add(const Duration(days: 7)),
+    );
+    list.add(created);
+    return CreateInvitationResult(invitation: created, isRenewed: false);
+  }
+
+  void cancelInvitation(String groupId, String invitationId) {
+    final group = getGroup(groupId);
+    _requireAdmin(group);
+    final list = _groupInvitationsByGroup[groupId];
+    if (list == null) {
+      throw const ApiException(
+        statusCode: 404,
+        message: 'No se ha encontrado la invitación.',
+      );
+    }
+    final index = list.indexWhere((inv) => inv.invitationId == invitationId);
+    if (index == -1) {
+      throw const ApiException(
+        statusCode: 404,
+        message: 'No se ha encontrado la invitación.',
+      );
+    }
+    list.removeAt(index);
+  }
+
+  void _requireAdmin(GroupDetail group) {
+    if (!group.isAdmin) {
+      throw const ApiException(
+        statusCode: 403,
+        message: 'No tienes permisos para hacer esta acción.',
+      );
+    }
   }
 
   GroupDetail acceptInvitation(String invitationId) {
@@ -370,7 +669,7 @@ class DemoStore {
     if (index == -1) {
       throw const ApiException(
         statusCode: 404,
-        message: 'La invitación ya no está disponible.',
+        message: 'Esta invitación ya no está disponible.',
       );
     }
     final invitation = _invitations.removeAt(index);
@@ -408,7 +707,7 @@ class DemoStore {
     if (index == -1) {
       throw const ApiException(
         statusCode: 404,
-        message: 'La invitación ya no está disponible.',
+        message: 'Esta invitación ya no está disponible.',
       );
     }
     _invitations.removeAt(index);
@@ -685,12 +984,7 @@ class DemoStore {
   }
 
   List<TaskItem> _requireGroupTasks(String groupId) {
-    if (!_groups.containsKey(groupId)) {
-      throw const ApiException(
-        statusCode: 404,
-        message: 'No se ha encontrado el grupo.',
-      );
-    }
+    getGroup(groupId);
     return _tasksByGroup.putIfAbsent(groupId, () => []);
   }
 

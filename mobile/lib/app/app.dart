@@ -2,16 +2,54 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/api/api_exception.dart';
+import '../features/me/data/me_repository.dart';
 import 'router.dart';
 import 'theme.dart';
 
-class PearyApp extends ConsumerWidget {
+class PearyApp extends ConsumerStatefulWidget {
   const PearyApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PearyApp> createState() => _PearyAppState();
+}
+
+class _PearyAppState extends ConsumerState<PearyApp> {
+  final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+  late final AppLifecycleListener _lifecycleListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: _onAppResumed,
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onAppResumed() async {
+    final current = ref.read(meProvider);
+    if (current.isLoading) return;
+    final hadValue = current.hasValue;
+    final error = await ref.read(meProvider.notifier).refresh();
+    if (!mounted || error == null || !hadValue) return;
+    _scaffoldMessengerKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(userErrorMessage(error))),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
+      scaffoldMessengerKey: _scaffoldMessengerKey,
       title: 'Peary',
       debugShowCheckedModeBanner: false,
       theme: PearyTheme.light(),
