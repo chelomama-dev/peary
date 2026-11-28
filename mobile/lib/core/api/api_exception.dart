@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import '../auth/authenticator.dart';
+
 /// User-facing error mapped from an HTTP ProblemDetails (RFC 9457) response
 /// or a network/transport failure.
 class ApiException implements Exception {
@@ -156,6 +158,12 @@ class ApiException implements Exception {
 /// `detail`; for other HTTP errors, non-localized ProblemDetails `detail`
 /// or `errors` validation strings fall back to a generic Spanish message.
 String userErrorMessage(Object error) {
+  if (error is AuthException) {
+    return error.message;
+  }
+  if (error is AuthConfigurationException) {
+    return error.message;
+  }
   if (error is ApiException) {
     if (error.isConflict) {
       return error.detail ?? error.message;

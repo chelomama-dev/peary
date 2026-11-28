@@ -1,16 +1,22 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../auth/auth_state.dart';
 import '../auth/authenticator.dart';
 import '../config.dart';
 import 'api_exception.dart';
 
+const String _authRetriedExtraKey = '_pearyAuthRetried';
+
 /// Builds the configured [Dio] instance.
 ///
-/// This is the single place that attaches `Authorization: Bearer <token>`.
+/// This is the single place that attaches `Authorization: Bearer <token>`,
+/// tries one silent refresh on HTTP `401`, and triggers [onUnauthorized] when
+/// the session cannot be recovered.
 Dio createDio({
   required String baseUrl,
   required Authenticator authenticator,
+  Future<void> Function()? onUnauthorized,
   HttpClientAdapter? httpClientAdapter,
 }) {
   final dio = Dio(
@@ -32,11 +38,108 @@ Dio createDio({
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) async {
-        final token = await authenticator.getAccessToken();
-        if (token != null && token.isNotEmpty) {
-          options.headers['Authorization'] = 'Bearer $token';
+        if (options.extra[_authRetriedExtraKey] == true) {
+          handler.next(options);
+          return;
         }
-        handler.next(options);
+        try {
+          final token = await authenticator.getAccessToken();
+          if (token != null && token.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
+          handler.next(options);
+        } on AuthException catch (error) {
+          handler.reject(
+            DioException(
+              requestOptions: options,
+              error: ApiException(message: error.message),
+            ),
+          );
+        } on AuthConfigurationException catch (error) {
+          handler.reject(
+            DioException(
+              requestOptions: options,
+              error: ApiException(message: error.message),
+            ),
+          );
+        }
+      },
+      onError: (error, handler) async {
+        if (error.response?.statusCode != 401) {
+          handler.next(error);
+          return;
+        }
+
+        final alreadyRetried =
+            error.requestOptions.extra[_authRetriedExtraKey] == true;
+        if (alreadyRetried) {
+          await onUnauthorized?.call();
+          handler.next(error);
+          return;
+        }
+
+        String? refreshedToken;
+        try {
+          refreshedToken =
+              await authenticator.getAccessToken(forceRefresh: true);
+        } on AuthException catch (authError) {
+          if (authError.isSessionExpired) {
+            await onUnauthorized?.call();
+            handler.next(error);
+            return;
+          }
+          handler.next(
+            DioException(
+              requestOptions: error.requestOptions,
+              error: ApiException(message: authError.message),
+            ),
+          );
+          return;
+        } on AuthConfigurationException catch (configError) {
+          handler.next(
+            DioException(
+              requestOptions: error.requestOptions,
+              error: ApiException(message: configError.message),
+            ),
+          );
+          return;
+        } on DioException catch (refreshError) {
+          handler.next(refreshError);
+          return;
+        } on Object catch (refreshError, stackTrace) {
+          handler.next(
+            DioException(
+              requestOptions: error.requestOptions,
+              error: refreshError,
+              stackTrace: stackTrace,
+            ),
+          );
+          return;
+        }
+
+        if (refreshedToken == null || refreshedToken.isEmpty) {
+          await onUnauthorized?.call();
+          handler.next(error);
+          return;
+        }
+
+        final retryOptions = error.requestOptions.copyWith(
+          headers: <String, dynamic>{
+            ...error.requestOptions.headers,
+            'Authorization': 'Bearer $refreshedToken',
+          },
+          extra: <String, dynamic>{
+            ...error.requestOptions.extra,
+            _authRetriedExtraKey: true,
+          },
+        );
+
+        try {
+          final response = await dio.fetch<dynamic>(retryOptions);
+          handler.resolve(response);
+        } on DioException catch (retryError) {
+          handler.next(retryError);
+        }
       },
     ),
   );
@@ -162,6 +265,8 @@ final dioProvider = Provider<Dio>((ref) {
   return createDio(
     baseUrl: config.apiBaseUrl,
     authenticator: authenticator,
+    onUnauthorized: () =>
+        ref.read(authStateProvider.notifier).handleSessionExpired(),
   );
 });
 

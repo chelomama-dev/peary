@@ -1,11 +1,58 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config.dart';
+import 'entra_authenticator.dart';
+
+/// User-facing authentication error.
+class AuthException implements Exception {
+  const AuthException(
+    this.message, {
+    this.isSessionExpired = false,
+  });
+
+  /// Spanish message suitable for display in the UI.
+  final String message;
+
+  /// Whether the error indicates the refresh token/session is no longer valid.
+  final bool isSessionExpired;
+
+  @override
+  String toString() => message;
+}
+
+/// Thrown when the user closes or cancels the browser sign-in flow.
+class AuthCancelledException implements Exception {
+  const AuthCancelledException();
+
+  @override
+  String toString() => 'Inicio de sesión cancelado.';
+}
+
+/// Thrown when Entra External ID `--dart-define` values are missing in a
+/// non-demo build.
+class AuthConfigurationException implements Exception {
+  const AuthConfigurationException([
+    this.message = defaultMessage,
+  ]);
+
+  static const String defaultMessage =
+      'Falta la configuración de inicio de sesión (ENTRA_TENANT_ID, ENTRA_CLIENT_ID y ENTRA_API_SCOPE). Ejecuta la app con --dart-define-from-file=config/azure.json o en modo demo (--dart-define=DEMO=true).';
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Abstracts sign-in and access-token retrieval so the identity provider
 /// (Microsoft Entra External ID) stays isolated from the rest of the app.
 abstract interface class Authenticator {
-  /// Returns an access token for the Peary API, or `null` when running
-  /// without authentication (for example against a local dev API).
-  Future<String?> getAccessToken();
+  /// Returns an access token for the Peary API, refreshing silently when
+  /// expired or when [forceRefresh] is `true`.
+  ///
+  /// Returns `null` when no session is available (or in anonymous/demo setups
+  /// that do not attach a bearer token).
+  Future<String?> getAccessToken({bool forceRefresh = false});
 
   Future<bool> isSignedIn();
 
@@ -14,16 +61,19 @@ abstract interface class Authenticator {
   Future<void> signOut();
 }
 
-/// Temporary signed-in implementation used while Entra External ID sign-in
-/// is evaluated in its own spike (see ADR 0001).
+/// In-memory authenticator used in `DEMO=true` builds and tests (no network).
 class FakeAuthenticator implements Authenticator {
-  FakeAuthenticator({this.accessToken});
+  FakeAuthenticator({
+    this.accessToken,
+    this._signedIn = true,
+  });
 
   final String? accessToken;
-  bool _signedIn = true;
+  bool _signedIn;
 
   @override
-  Future<String?> getAccessToken() async => _signedIn ? accessToken : null;
+  Future<String?> getAccessToken({bool forceRefresh = false}) async =>
+      _signedIn ? accessToken : null;
 
   @override
   Future<bool> isSignedIn() async => _signedIn;
@@ -39,6 +89,36 @@ class FakeAuthenticator implements Authenticator {
   }
 }
 
+/// Fallback authenticator used when a non-demo build is launched without the
+/// Entra External ID `--dart-define` values.
+class UnconfiguredAuthenticator implements Authenticator {
+  const UnconfiguredAuthenticator();
+
+  @override
+  Future<String?> getAccessToken({bool forceRefresh = false}) async => null;
+
+  @override
+  Future<bool> isSignedIn() async => false;
+
+  @override
+  Future<void> signIn() async => throw const AuthConfigurationException();
+
+  @override
+  Future<void> signOut() async {}
+}
+
 final authenticatorProvider = Provider<Authenticator>((ref) {
-  return FakeAuthenticator();
+  final config = ref.watch(appConfigProvider);
+  if (config.demoMode) {
+    return FakeAuthenticator();
+  }
+  final entra = config.entra;
+  if (entra == null) {
+    return const UnconfiguredAuthenticator();
+  }
+  return EntraAuthenticator(
+    config: entra,
+    oidcClient: ref.watch(oidcClientProvider),
+    tokenStorage: ref.watch(tokenStorageProvider),
+  );
 });

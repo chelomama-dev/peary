@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
@@ -197,10 +199,14 @@ final tasksStatusFilterProvider =
 
 class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
   @override
-  Future<List<TaskItem>> build() async {
+  FutureOr<List<TaskItem>> build() {
     final groupId = ref.watch(currentGroupIdProvider);
     final status = ref.watch(tasksStatusFilterProvider);
     if (groupId == null) return const [];
+    return _loadTasks(groupId, status);
+  }
+
+  Future<List<TaskItem>> _loadTasks(String groupId, TaskStatus status) async {
     try {
       final page = await ref
           .watch(tasksRepositoryProvider)
@@ -366,7 +372,7 @@ final tasksListProvider =
 );
 
 final taskDetailProvider =
-    FutureProvider.family<TaskItem, String>((ref, taskId) async {
+    FutureProvider.autoDispose.family<TaskItem, String>((ref, taskId) async {
   final groupId = ref.watch(currentGroupIdProvider);
   if (groupId == null) {
     throw StateError('No active group');

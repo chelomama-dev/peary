@@ -70,6 +70,11 @@ class MeNotifier extends AsyncNotifier<MeResponse> {
     return ref.watch(meRepositoryProvider).getMe();
   }
 
+  /// Clears cached user data without triggering a new request (used on sign-out).
+  void reset() {
+    state = const AsyncLoading();
+  }
+
   /// Refreshes `/api/me`, keeping the previous value on error.
   ///
   /// Returns the error if the refresh failed, or `null` on success.

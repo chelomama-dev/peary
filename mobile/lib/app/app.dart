@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/api/api_exception.dart';
+import '../core/auth/auth_state.dart';
 import '../features/me/data/me_repository.dart';
 import 'router.dart';
 import 'theme.dart';
@@ -33,6 +34,8 @@ class _PearyAppState extends ConsumerState<PearyApp> {
   }
 
   Future<void> _onAppResumed() async {
+    final auth = ref.read(authStateProvider).value;
+    if (auth == null || !auth.isSignedIn) return;
     final current = ref.read(meProvider);
     if (current.isLoading) return;
     final hadValue = current.hasValue;
