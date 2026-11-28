@@ -14,4 +14,22 @@ public static class GroupTimeZone
         && timeZone.Length <= MaxLength
         && TimeZoneInfo.TryConvertIanaIdToWindowsId(timeZone, out _)
         && TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out _);
+
+    /// <summary>The date it is in <paramref name="timeZone"/> at the UTC instant <paramref name="utcNow"/>.</summary>
+    /// <exception cref="ArgumentException">It isn't a valid IANA name.</exception>
+    public static DateOnly Today(string timeZone, DateTime utcNow)
+    {
+        if (!IsValid(timeZone))
+        {
+            throw new ArgumentException($"'{timeZone}' is not an IANA time zone.", nameof(timeZone));
+        }
+
+        if (utcNow.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException("Expected a UTC time.", nameof(utcNow));
+        }
+
+        var local = TimeZoneInfo.ConvertTimeFromUtc(utcNow, TimeZoneInfo.FindSystemTimeZoneById(timeZone));
+        return DateOnly.FromDateTime(local);
+    }
 }

@@ -22,13 +22,13 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `DELETE /api/groups/{groupId}/invitations/{invitationId}` | Cancel an invitation (admin) | Yes |
 | `POST /api/invitations/{invitationId}/accept` | Join the group you were invited to | Yes |
 | `POST /api/invitations/{invitationId}/decline` | Turn an invitation down | Yes |
-| `GET /api/groups/{groupId}/tasks` | A group's tasks, filtered | No |
-| `POST /api/groups/{groupId}/tasks` | Create a task | No |
-| `GET /api/groups/{groupId}/tasks/{taskId}` | One task | No |
-| `PATCH /api/groups/{groupId}/tasks/{taskId}` | Change a task | No |
-| `DELETE /api/groups/{groupId}/tasks/{taskId}` | Delete a task | No |
-| `POST /api/groups/{groupId}/tasks/{taskId}/complete` | Mark a task done (and schedule the next one) | No |
-| `POST /api/groups/{groupId}/tasks/{taskId}/reopen` | Undo a completion | No |
+| `GET /api/groups/{groupId}/tasks` | A group's tasks, filtered | Yes |
+| `POST /api/groups/{groupId}/tasks` | Create a task | Yes |
+| `GET /api/groups/{groupId}/tasks/{taskId}` | One task | Yes |
+| `PATCH /api/groups/{groupId}/tasks/{taskId}` | Change a task | Yes |
+| `DELETE /api/groups/{groupId}/tasks/{taskId}` | Delete a task | Yes |
+| `POST /api/groups/{groupId}/tasks/{taskId}/complete` | Mark a task done (and schedule the next one) | Yes |
+| `POST /api/groups/{groupId}/tasks/{taskId}/reopen` | Undo a completion | Yes |
 
 Attachments on tasks are part of v0.1 too; their endpoints are added here before they are built.
 

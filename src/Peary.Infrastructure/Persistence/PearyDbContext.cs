@@ -5,6 +5,7 @@ using Peary.Application.Common;
 using Peary.Domain.Devices;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
+using Peary.Domain.Tasks;
 using Peary.Domain.Users;
 
 namespace Peary.Infrastructure.Persistence;
@@ -20,6 +21,8 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     public DbSet<Invitation> Invitations => Set<Invitation>();
 
     public DbSet<Device> Devices => Set<Device>();
+
+    public DbSet<TaskItem> Tasks => Set<TaskItem>();
 
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -57,11 +60,21 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     /// membership or role change must fail if any other one happened since the group was read. Saving the group row
     /// too makes SQL Server change its row version, and EF checks the version it read in the same statement.
     /// </summary>
+    /// <remarks>
+    /// Assigning a task to someone depends on them being a member, so it counts as well: it can't save after they
+    /// left, and their leaving (which unassigns their tasks) can't save after a task was assigned to them. Only
+    /// groups the request loaded with tracking are saved this way, which is what the handlers that assign do.
+    /// </remarks>
     private void TouchGroupsWithChangedMembers()
     {
         var changedGroupIds = ChangeTracker.Entries<GroupMember>()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             .Select(e => e.Entity.GroupId)
+            .Concat(ChangeTracker.Entries<TaskItem>()
+                .Where(e => e.Entity.AssigneeId is not null
+                    && (e.State == EntityState.Added
+                        || (e.State == EntityState.Modified && e.Property(t => t.AssigneeId).IsModified)))
+                .Select(e => e.Entity.GroupId))
             .ToHashSet();
         if (changedGroupIds.Count == 0)
         {

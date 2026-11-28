@@ -30,7 +30,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer<OptionalSchemaTransformer>());
 
 var app = builder.Build();
 
@@ -53,6 +53,7 @@ var group = api.MapGroup("/groups/{groupId:guid}").ForMembers();
 api.MapMeEndpoints();
 api.MapGroupEndpoints(group);
 api.MapInvitationEndpoints(group);
+api.MapTaskEndpoints(group);
 
 if (app.Environment.IsDevelopment())
 {

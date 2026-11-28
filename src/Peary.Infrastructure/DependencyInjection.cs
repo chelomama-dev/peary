@@ -27,6 +27,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<IGroupRepository, GroupRepository>();
         builder.Services.AddScoped<IInvitationRepository, InvitationRepository>();
         builder.Services.AddScoped<IDeviceRepository, DeviceRepository>();
+        builder.Services.AddScoped<ITaskRepository, TaskRepository>();
 
         builder.Services.AddHostedService<ExpiredInvitationsPurger>();
 

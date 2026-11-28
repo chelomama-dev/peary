@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
+using Peary.Application.Tasks;
 using Peary.Application.Users;
 
 namespace Peary.Api.Tests.Infrastructure;
@@ -48,6 +49,26 @@ public static class TestUserExtensions
         var response = await user.Client.PostAsync($"/api/invitations/{invitation.InvitationId}/accept", null);
         response.EnsureSuccessStatusCode();
     }
+
+    public static async Task<TaskResponse> CreateTaskAsync(this TestUser user, GroupResponse group, object task)
+    {
+        var response = await user.Client.PostAsJsonAsync($"/api/groups/{group.GroupId}/tasks", task);
+        Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<TaskResponse>())!;
+    }
+
+    public static async Task<TaskResponse> GetTaskAsync(this TestUser user, GroupResponse group, Guid taskId) =>
+        (await user.Client.GetFromJsonAsync<TaskResponse>($"/api/groups/{group.GroupId}/tasks/{taskId}"))!;
+
+    public static async Task<CompleteTaskResponse> CompleteTaskAsync(this TestUser user, GroupResponse group, Guid taskId)
+    {
+        var response = await user.Client.PostAsync($"/api/groups/{group.GroupId}/tasks/{taskId}/complete", null);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<CompleteTaskResponse>())!;
+    }
+
+    public static async Task<TaskListResponse> ListTasksAsync(this TestUser user, GroupResponse group, string query = "") =>
+        (await user.Client.GetFromJsonAsync<TaskListResponse>($"/api/groups/{group.GroupId}/tasks?{query}"))!;
 
     public static Task<HttpResponseMessage> PatchAsJsonAsync<T>(this HttpClient client, string path, T body) =>
         client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, path) { Content = JsonContent.Create(body) });
