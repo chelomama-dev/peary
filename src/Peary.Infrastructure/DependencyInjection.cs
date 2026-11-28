@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Peary.Application.Common;
 using Peary.Infrastructure.Persistence;
+using Peary.Infrastructure.Persistence.Repositories;
 
 namespace Peary.Infrastructure;
 
@@ -18,6 +20,12 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException($"Missing the '{DatabaseName}' connection string.");
         builder.Services.AddDbContext<PearyDbContext>(options => options.UseSqlServer(connectionString));
         builder.EnrichSqlServerDbContext<PearyDbContext>();
+
+        builder.Services.AddScoped<IUnitOfWork>(services => services.GetRequiredService<PearyDbContext>());
+        builder.Services.AddScoped<IUserRepository, UserRepository>();
+        builder.Services.AddScoped<IGroupRepository, GroupRepository>();
+        builder.Services.AddScoped<IInvitationRepository, InvitationRepository>();
+        builder.Services.AddScoped<IDeviceRepository, DeviceRepository>();
 
         return builder;
     }

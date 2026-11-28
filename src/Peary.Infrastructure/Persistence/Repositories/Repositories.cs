@@ -1,0 +1,82 @@
+using Microsoft.EntityFrameworkCore;
+using Peary.Application.Common;
+using Peary.Domain.Devices;
+using Peary.Domain.Groups;
+using Peary.Domain.Invitations;
+using Peary.Domain.Users;
+
+namespace Peary.Infrastructure.Persistence.Repositories;
+
+internal sealed class UserRepository(PearyDbContext db) : IUserRepository
+{
+    public Task<User?> GetAsync(Guid userId, CancellationToken cancellationToken) =>
+        db.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+
+    public async Task<IReadOnlyList<User>> GetManyAsync(
+        IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
+        userIds.Count == 0 ? [] : await db.Users.Where(u => userIds.Contains(u.Id)).ToListAsync(cancellationToken);
+
+    public void Add(User user) => db.Users.Add(user);
+}
+
+internal sealed class GroupRepository(PearyDbContext db) : IGroupRepository
+{
+    // Members come with every group (AutoInclude): a family is a handful of rows
+    public Task<Group?> GetAsync(Guid groupId, CancellationToken cancellationToken) =>
+        db.Groups.FirstOrDefaultAsync(g => g.Id == groupId, cancellationToken);
+
+    public async Task<IReadOnlyList<Group>> GetManyAsync(
+        IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken) =>
+        groupIds.Count == 0 ? [] : await db.Groups.Where(g => groupIds.Contains(g.Id)).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Group>> ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        await db.Groups.Where(g => g.Members.Any(m => m.UserId == userId)).ToListAsync(cancellationToken);
+
+    public Task<GroupMember?> FindMembershipAsync(Guid groupId, Guid userId, CancellationToken cancellationToken) =>
+        db.GroupMembers.AsNoTracking()
+            .FirstOrDefaultAsync(m => m.GroupId == groupId && m.UserId == userId, cancellationToken);
+
+    public void Add(Group group) => db.Groups.Add(group);
+
+    public void Remove(Group group) => db.Groups.Remove(group);
+}
+
+internal sealed class InvitationRepository(PearyDbContext db) : IInvitationRepository
+{
+    public Task<Invitation?> GetAsync(Guid invitationId, CancellationToken cancellationToken) =>
+        db.Invitations.FirstOrDefaultAsync(i => i.Id == invitationId, cancellationToken);
+
+    public Task<Invitation?> GetAsync(Guid groupId, Guid invitationId, CancellationToken cancellationToken) =>
+        db.Invitations.FirstOrDefaultAsync(i => i.GroupId == groupId && i.Id == invitationId, cancellationToken);
+
+    public Task<Invitation?> FindByEmailAsync(Guid groupId, string email, CancellationToken cancellationToken) =>
+        db.Invitations.FirstOrDefaultAsync(i => i.GroupId == groupId && i.Email == email, cancellationToken);
+
+    public async Task<IReadOnlyList<Invitation>> ListOpenAsync(
+        Guid groupId, DateTime now, CancellationToken cancellationToken) =>
+        await db.Invitations.AsNoTracking()
+            .Where(i => i.GroupId == groupId && i.ExpiresAt > now)
+            .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Invitation>> ListOpenForEmailAsync(
+        string email, DateTime now, CancellationToken cancellationToken) =>
+        await db.Invitations.AsNoTracking()
+            .Where(i => i.Email == email && i.ExpiresAt > now)
+            .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id)
+            .ToListAsync(cancellationToken);
+
+    public void Add(Invitation invitation) => db.Invitations.Add(invitation);
+
+    public void Remove(Invitation invitation) => db.Invitations.Remove(invitation);
+}
+
+internal sealed class DeviceRepository(PearyDbContext db) : IDeviceRepository
+{
+    public Task<Device?> GetAsync(Guid installationId, CancellationToken cancellationToken) =>
+        db.Devices.FirstOrDefaultAsync(d => d.InstallationId == installationId, cancellationToken);
+
+    public void Add(Device device) => db.Devices.Add(device);
+
+    public void Remove(Device device) => db.Devices.Remove(device);
+}
