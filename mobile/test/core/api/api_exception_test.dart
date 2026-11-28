@@ -164,4 +164,54 @@ void main() {
       expect(adapter.lastOptions?.headers.containsKey('Authorization'), isFalse);
     });
   });
+
+  group('userErrorMessage', () {
+    test('returns Spanish detail for 409 conflict', () {
+      final ex = ApiException.fromProblemDetails(
+        {
+          'title': 'Conflict',
+          'status': 409,
+          'detail': 'Eres el último administrador.',
+        },
+        statusCode: 409,
+      );
+
+      expect(userErrorMessage(ex), 'Eres el último administrador.');
+    });
+
+    test('returns generic Spanish message for 409 without detail', () {
+      final ex = ApiException.fromProblemDetails(
+        {'title': 'Conflict', 'status': 409},
+        statusCode: 409,
+      );
+
+      expect(
+        userErrorMessage(ex),
+        'No se ha podido completar la acción por un conflicto con el estado actual.',
+      );
+    });
+
+    test('falls back to generic Spanish message for non-409 with English detail', () {
+      final ex = ApiException.fromProblemDetails(
+        {
+          'title': 'Not Found',
+          'status': 404,
+          'detail': 'Group 123 was not found.',
+        },
+        statusCode: 404,
+      );
+
+      expect(
+        userErrorMessage(ex),
+        'No se ha encontrado el elemento solicitado.',
+      );
+    });
+
+    test('returns generic Spanish message for non-ApiException errors', () {
+      expect(
+        userErrorMessage(StateError('boom')),
+        'Ha ocurrido un error inesperado. Inténtalo de nuevo.',
+      );
+    });
+  });
 }

@@ -23,7 +23,7 @@ class ApiException implements Exception {
 
     final message = detail ??
         _firstValidationMessage(validationErrors) ??
-        _defaultMessageForStatus(parsedStatus);
+        defaultMessageForStatus(parsedStatus);
 
     return ApiException(
       message: message,
@@ -77,7 +77,7 @@ class ApiException implements Exception {
         }
         return ApiException(
           statusCode: statusCode,
-          message: _defaultMessageForStatus(statusCode),
+          message: defaultMessageForStatus(statusCode),
         );
       case DioExceptionType.unknown:
         return const ApiException(
@@ -136,7 +136,7 @@ class ApiException implements Exception {
     return null;
   }
 
-  static String _defaultMessageForStatus(int? statusCode) {
+  static String defaultMessageForStatus(int? statusCode) {
     return switch (statusCode) {
       400 => 'Los datos enviados no son válidos.',
       401 => 'Tu sesión ha caducado. Vuelve a iniciar sesión.',
@@ -151,8 +151,18 @@ class ApiException implements Exception {
 }
 
 /// Returns a Spanish message suitable for UI display from any thrown error.
+///
+/// Per `docs/api.md`, 409 Conflict responses carry a user-facing Spanish
+/// `detail`; for other HTTP errors, non-localized ProblemDetails `detail`
+/// strings fall back to a generic Spanish message.
 String userErrorMessage(Object error) {
   if (error is ApiException) {
+    if (error.isConflict) {
+      return error.detail ?? error.message;
+    }
+    if (error.statusCode != null && error.detail != null) {
+      return ApiException.defaultMessageForStatus(error.statusCode);
+    }
     return error.message;
   }
   return 'Ha ocurrido un error inesperado. Inténtalo de nuevo.';
