@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddScoped<CancelInvitationHandler>();
         services.AddScoped<AcceptInvitationHandler>();
         services.AddScoped<DeclineInvitationHandler>();
+        services.AddScoped<PurgeExpiredInvitationsHandler>();
 
         return services;
     }

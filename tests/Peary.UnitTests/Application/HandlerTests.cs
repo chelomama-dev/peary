@@ -242,6 +242,21 @@ public class HandlerTests
         Assert.False(group.IsMember(_caller.ObjectId));
     }
 
+    [Fact]
+    public async Task PurgeExpiredInvitations_KeepsTheOpenOnesAndThoseExpiredLessThanADayAgo()
+    {
+        var group = Guid.NewGuid();
+        var open = Invitation.Create(group, "a@example.com", Guid.NewGuid(), Now);
+        var expiredToday = Invitation.Create(group, "b@example.com", Guid.NewGuid(), Now.AddDays(-7).AddHours(-23));
+        var expiredYesterday = Invitation.Create(group, "c@example.com", Guid.NewGuid(), Now.AddDays(-8).AddHours(-1));
+        _store.Invitations.AddRange([open, expiredToday, expiredYesterday]);
+
+        var deleted = await new PurgeExpiredInvitationsHandler(_store).HandleAsync(Now, CancellationToken.None);
+
+        Assert.Equal(1, deleted);
+        Assert.Equal([open, expiredToday], _store.Invitations);
+    }
+
     // Devices -----------------------------------------------------------------------------------------------------
 
     [Fact]

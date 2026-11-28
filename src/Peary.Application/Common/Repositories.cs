@@ -64,6 +64,12 @@ public interface IInvitationRepository
     void Add(Invitation invitation);
 
     void Remove(Invitation invitation);
+
+    /// <summary>
+    /// Deletes, right away and across all groups, the invitations that expired before <paramref name="cutoff"/>.
+    /// Returns how many.
+    /// </summary>
+    Task<int> DeleteExpiredBeforeAsync(DateTime cutoff, CancellationToken cancellationToken);
 }
 
 public interface IDeviceRepository

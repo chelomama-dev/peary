@@ -77,6 +77,9 @@ internal sealed class FakeStore : IUserRepository, IGroupRepository, IInvitation
 
     public void Remove(Invitation invitation) => Invitations.Remove(invitation);
 
+    public Task<int> DeleteExpiredBeforeAsync(DateTime cutoff, CancellationToken cancellationToken) =>
+        Task.FromResult(Invitations.RemoveAll(i => i.ExpiresAt < cutoff));
+
     Task<Device?> IDeviceRepository.GetAsync(Guid installationId, CancellationToken cancellationToken) =>
         Task.FromResult(Devices.Find(d => d.InstallationId == installationId));
 

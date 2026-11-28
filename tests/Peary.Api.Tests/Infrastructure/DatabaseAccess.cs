@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Peary.Infrastructure.Persistence;
 
@@ -21,4 +22,27 @@ public static class DatabaseAccess
             await action(db);
             return true;
         });
+
+    /// <summary>
+    /// Moves an invitation back in time so that it expired <paramref name="ago"/> (its 7 days included), as if
+    /// it had been sent a week earlier.
+    /// </summary>
+    public static Task ExpireInvitationAsync(this PearyApiFactory factory, Guid invitationId, TimeSpan ago) =>
+        factory.WithDbAsync(db => db.Invitations.Where(i => i.Id == invitationId).ExecuteUpdateAsync(s => s
+            .SetProperty(i => i.ExpiresAt, DateTime.UtcNow - ago)
+            .SetProperty(i => i.CreatedAt, DateTime.UtcNow - ago - Peary.Domain.Invitations.Invitation.Lifetime)));
+
+    /// <summary>
+    /// Polls the database until <paramref name="condition"/> holds, for work that happens in the background.
+    /// </summary>
+    public static async Task EventuallyAsync(
+        this PearyApiFactory factory, Func<PearyDbContext, Task<bool>> condition, string because)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (!await factory.WithDbAsync(condition))
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"Timed out waiting until {because}.");
+            await Task.Delay(50);
+        }
+    }
 }

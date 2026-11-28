@@ -89,6 +89,9 @@ internal sealed class InvitationRepository(PearyDbContext db) : IInvitationRepos
     public void Add(Invitation invitation) => db.Invitations.Add(invitation);
 
     public void Remove(Invitation invitation) => db.Invitations.Remove(invitation);
+
+    public Task<int> DeleteExpiredBeforeAsync(DateTime cutoff, CancellationToken cancellationToken) =>
+        db.Invitations.Where(i => i.ExpiresAt < cutoff).ExecuteDeleteAsync(cancellationToken);
 }
 
 internal sealed class DeviceRepository(PearyDbContext db) : IDeviceRepository

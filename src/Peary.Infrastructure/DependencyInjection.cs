@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Peary.Application.Common;
+using Peary.Infrastructure.BackgroundJobs;
 using Peary.Infrastructure.Persistence;
 using Peary.Infrastructure.Persistence.Repositories;
 
@@ -26,6 +27,8 @@ public static class DependencyInjection
         builder.Services.AddScoped<IGroupRepository, GroupRepository>();
         builder.Services.AddScoped<IInvitationRepository, InvitationRepository>();
         builder.Services.AddScoped<IDeviceRepository, DeviceRepository>();
+
+        builder.Services.AddHostedService<ExpiredInvitationsPurger>();
 
         return builder;
     }
