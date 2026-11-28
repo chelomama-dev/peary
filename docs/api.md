@@ -3,8 +3,8 @@
 The HTTP contract between the backend (`src/Peary.Api`) and the Flutter app (`mobile/`). It changes **before** the
 API or the app do, and each side uses only what it describes ([AGENTS.md](../AGENTS.md)).
 
-> **Status: draft for v0.1, nothing implemented yet.** Until an endpoint is implemented, the app uses its demo
-> repositories (`--dart-define=DEMO=true`) with the examples below. Every change goes in the
+> **Status: v0.1 in progress.** The table below says which endpoints the API implements. Until one is, the app
+> uses its demo repositories (`--dart-define=DEMO=true`) with the examples below. Every change goes in the
 > [changelog](#changelog).
 
 | Endpoint | Purpose | Implemented |

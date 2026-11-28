@@ -64,7 +64,9 @@ so it is done once, by hand, in this order:
    signature hash with `keytool`.
 4. **Save the outputs locally**, never in the repo: the `Entra:Authority` and `Entra:Audience` values with
    `dotnet user-secrets` for `src/Peary.Api` (the script prints the commands), and the printed JSON as the
-   git-ignored `mobile/config/azure.json` for the app.
+   git-ignored `mobile/config/azure.json` for the app. With the `Entra` section in user secrets the local API
+   only accepts real tokens; `dotnet user-secrets clear --project src/Peary.Api` goes back to the development
+   sign-in (`X-Dev-User-*` headers).
 
 ## How it's built
 
