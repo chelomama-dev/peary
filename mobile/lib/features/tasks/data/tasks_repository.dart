@@ -6,6 +6,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/api_exception.dart';
 import '../../../core/config.dart';
 import '../../../core/demo/demo_store.dart';
+import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../me/data/me_repository.dart';
 import 'task_dtos.dart';
@@ -136,6 +137,7 @@ class DemoTasksRepository implements TasksRepository {
       groupId,
       status: status,
       assignee: assignee,
+      cursor: cursor,
       limit: limit,
     );
   }
@@ -197,26 +199,114 @@ final tasksStatusFilterProvider =
   TasksStatusFilterNotifier.new,
 );
 
-class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
+/// Active `assignee` filter for `GET /api/groups/{groupId}/tasks`:
+/// `null` (all), `'me'`, `'unassigned'`, or a member's `userId`.
+///
+/// Resets automatically whenever [currentGroupIdProvider] changes so a
+/// member-specific filter never leaks into another group, and resets to `null`
+/// ("Todas") if the selected member is no longer in `group.members`.
+class TasksAssigneeFilterNotifier extends Notifier<String?> {
   @override
-  FutureOr<List<TaskItem>> build() {
+  String? build() {
     final groupId = ref.watch(currentGroupIdProvider);
-    final status = ref.watch(tasksStatusFilterProvider);
-    if (groupId == null) return const [];
-    return _loadTasks(groupId, status);
+    if (groupId != null) {
+      ref.listen<AsyncValue<GroupDetail?>>(currentGroupProvider, (_, next) {
+        final group = next.value;
+        if (group == null || group.groupId != groupId) return;
+        _resetIfRemovedMember(group);
+      });
+    }
+    return null;
   }
 
-  Future<List<TaskItem>> _loadTasks(String groupId, TaskStatus status) async {
+  void setAssignee(String? assignee) {
+    state = (assignee == null || assignee.isEmpty) ? null : assignee;
+  }
+
+  void _resetIfRemovedMember(GroupDetail group) {
+    final current = state;
+    if (current == null || current == 'me' || current == 'unassigned') return;
+    if (!group.members.any((member) => member.userId == current)) {
+      state = null;
+    }
+  }
+}
+
+final tasksAssigneeFilterProvider =
+    NotifierProvider<TasksAssigneeFilterNotifier, String?>(
+  TasksAssigneeFilterNotifier.new,
+);
+
+/// Paginated state for the tasks list.
+class TasksListState {
+  const TasksListState({
+    required this.items,
+    required this.nextCursor,
+    this.isLoadingMore = false,
+    this.loadMoreError,
+  });
+
+  static const TasksListState empty = TasksListState(
+    items: [],
+    nextCursor: null,
+  );
+
+  final List<TaskItem> items;
+  final String? nextCursor;
+  final bool isLoadingMore;
+  final Object? loadMoreError;
+
+  bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
+
+  TasksListState copyWith({
+    List<TaskItem>? items,
+    String? Function()? nextCursor,
+    bool? isLoadingMore,
+    Object? Function()? loadMoreError,
+  }) {
+    return TasksListState(
+      items: items ?? this.items,
+      nextCursor: nextCursor != null ? nextCursor() : this.nextCursor,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      loadMoreError:
+          loadMoreError != null ? loadMoreError() : this.loadMoreError,
+    );
+  }
+}
+
+class TasksListNotifier extends AsyncNotifier<TasksListState> {
+  int _generation = 0;
+
+  @override
+  FutureOr<TasksListState> build() {
+    ++_generation;
+    final groupId = ref.watch(currentGroupIdProvider);
+    final status = ref.watch(tasksStatusFilterProvider);
+    final assignee = ref.watch(tasksAssigneeFilterProvider);
+    if (groupId == null) return TasksListState.empty;
+    return _loadFirstPage(groupId, status: status, assignee: assignee);
+  }
+
+  Future<TasksListState> _loadFirstPage(
+    String groupId, {
+    required TaskStatus status,
+    required String? assignee,
+  }) async {
     try {
-      final page = await ref
-          .watch(tasksRepositoryProvider)
-          .listTasks(groupId, status: status);
-      return page.items;
+      final page = await ref.watch(tasksRepositoryProvider).listTasks(
+            groupId,
+            status: status,
+            assignee: assignee,
+          );
+      return TasksListState(
+        items: page.items,
+        nextCursor: page.nextCursor,
+      );
     } on ApiException catch (error) {
       if (error.isNotFound) {
         await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
         if (!ref.mounted || ref.read(currentGroupIdProvider) != groupId) {
-          return const [];
+          return TasksListState.empty;
         }
       }
       rethrow;
@@ -224,32 +314,125 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
   }
 
   Future<Object?> refresh() async {
+    final generation = ++_generation;
     final groupId = ref.read(currentGroupIdProvider);
     final status = ref.read(tasksStatusFilterProvider);
+    final assignee = ref.read(tasksAssigneeFilterProvider);
     if (groupId == null) {
-      state = const AsyncData([]);
+      state = const AsyncData(TasksListState.empty);
       return null;
     }
     if (state.hasError && !state.hasValue) {
       state = const AsyncLoading();
     }
     final next = await AsyncValue.guard(() async {
-      final page = await ref
-          .read(tasksRepositoryProvider)
-          .listTasks(groupId, status: status);
-      return page.items;
+      final page = await ref.read(tasksRepositoryProvider).listTasks(
+            groupId,
+            status: status,
+            assignee: assignee,
+          );
+      return TasksListState(
+        items: page.items,
+        nextCursor: page.nextCursor,
+      );
     });
-    if (!ref.mounted) return null;
+    if (!ref.mounted || _generation != generation) return null;
+    if (ref.read(currentGroupIdProvider) != groupId ||
+        ref.read(tasksStatusFilterProvider) != status ||
+        ref.read(tasksAssigneeFilterProvider) != assignee) {
+      return null;
+    }
     if (next.hasError &&
         next.error is ApiException &&
         (next.error as ApiException).isNotFound) {
       await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
-      if (!ref.mounted || ref.read(currentGroupIdProvider) != groupId) {
+      if (!ref.mounted ||
+          _generation != generation ||
+          ref.read(currentGroupIdProvider) != groupId) {
         return null;
       }
     }
     state = next;
     return next.hasError ? next.error : null;
+  }
+
+  /// Loads the next page using [TasksListState.nextCursor], keeping already
+  /// loaded items intact if the request fails.
+  Future<Object?> loadMore() async {
+    final current = state.value;
+    if (current == null || !current.hasMore || current.isLoadingMore) {
+      return null;
+    }
+
+    final generation = _generation;
+    final groupId = ref.read(currentGroupIdProvider);
+    final status = ref.read(tasksStatusFilterProvider);
+    final assignee = ref.read(tasksAssigneeFilterProvider);
+    if (groupId == null) return null;
+
+    final cursor = current.nextCursor!;
+    state = AsyncData(
+      current.copyWith(
+        isLoadingMore: true,
+        loadMoreError: () => null,
+      ),
+    );
+
+    bool isStale() =>
+        !ref.mounted ||
+        _generation != generation ||
+        ref.read(currentGroupIdProvider) != groupId ||
+        ref.read(tasksStatusFilterProvider) != status ||
+        ref.read(tasksAssigneeFilterProvider) != assignee;
+
+    try {
+      final page = await ref.read(tasksRepositoryProvider).listTasks(
+            groupId,
+            status: status,
+            assignee: assignee,
+            cursor: cursor,
+          );
+      if (isStale()) return null;
+
+      final latest = state.value ?? current;
+      final existingIds = latest.items.map((t) => t.taskId).toSet();
+      final merged = <TaskItem>[
+        ...latest.items,
+        for (final item in page.items)
+          if (existingIds.add(item.taskId)) item,
+      ];
+      state = AsyncData(
+        TasksListState(
+          items: merged,
+          nextCursor: page.nextCursor,
+        ),
+      );
+      return null;
+    } on ApiException catch (error) {
+      if (isStale()) return null;
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+        if (isStale()) return null;
+      }
+      final latest = state.value ?? current;
+      state = AsyncData(
+        latest.copyWith(
+          isLoadingMore: false,
+          loadMoreError: () => error,
+        ),
+      );
+      return error;
+    } catch (error) {
+      if (isStale()) return null;
+      final latest = state.value ?? current;
+      state = AsyncData(
+        latest.copyWith(
+          isLoadingMore: false,
+          loadMoreError: () => error,
+        ),
+      );
+      return error;
+    }
   }
 
   Future<CompleteTaskResponse> completeTask(String taskId) async {
@@ -262,21 +445,45 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
       response =
           await ref.read(tasksRepositoryProvider).completeTask(groupId, taskId);
     } on ApiException catch (error) {
-      if (error.isNotFound) {
-        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
-      }
+      await _handleMutationError(groupId, error, refreshOnTaskConflict: true);
       rethrow;
     }
 
     final current = state.value;
     if (current != null &&
         ref.read(tasksStatusFilterProvider) == TaskStatus.open) {
-      final updated = current.where((t) => t.taskId != taskId).toList();
-      if (response.next != null) {
-        updated.add(response.next!);
+      final assigneeFilter = ref.read(tasksAssigneeFilterProvider);
+      final nextTask = response.next;
+      final matchesNext = (nextTask != null && !nextTask.isDone)
+          ? _matchesAssigneeFilter(nextTask, assigneeFilter)
+          : false;
+      if (matchesNext == null) {
+        // Cannot evaluate the "Mías" filter while meProvider has no loaded
+        // user yet; refresh from the server instead of silently dropping next.
+        await refresh();
+        return response;
       }
-      updated.sort(compareOpenTasks);
-      state = AsyncData(updated);
+      final updated = current.items.where((t) => t.taskId != taskId).toList();
+      if (nextTask != null && !nextTask.isDone && matchesNext) {
+        final existingIndex =
+            updated.indexWhere((t) => t.taskId == nextTask.taskId);
+        if (existingIndex != -1) {
+          // Reopened and completed again: reuse existing entry in place.
+          updated[existingIndex] = nextTask;
+        } else if (!current.hasMore ||
+            updated.isEmpty ||
+            compareOpenTasks(nextTask, updated.last) <= 0) {
+          final insertIndex = updated.indexWhere(
+            (existing) => compareOpenTasks(nextTask, existing) < 0,
+          );
+          if (insertIndex == -1) {
+            updated.add(nextTask);
+          } else {
+            updated.insert(insertIndex, nextTask);
+          }
+        }
+      }
+      state = AsyncData(current.copyWith(items: updated));
     } else {
       await refresh();
     }
@@ -293,17 +500,15 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
       reopened =
           await ref.read(tasksRepositoryProvider).reopenTask(groupId, taskId);
     } on ApiException catch (error) {
-      if (error.isNotFound) {
-        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
-      }
+      await _handleMutationError(groupId, error, refreshOnTaskConflict: true);
       rethrow;
     }
 
     final current = state.value;
     if (current != null &&
         ref.read(tasksStatusFilterProvider) == TaskStatus.done) {
-      final updated = current.where((t) => t.taskId != taskId).toList();
-      state = AsyncData(updated);
+      final updated = current.items.where((t) => t.taskId != taskId).toList();
+      state = AsyncData(current.copyWith(items: updated));
     } else {
       await refresh();
     }
@@ -340,9 +545,7 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
           .read(tasksRepositoryProvider)
           .updateTask(groupId, taskId, request);
     } on ApiException catch (error) {
-      if (error.isNotFound) {
-        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
-      }
+      await _handleMutationError(groupId, error, refreshOnTaskConflict: true);
       rethrow;
     }
     await refresh();
@@ -357,17 +560,45 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
     try {
       await ref.read(tasksRepositoryProvider).deleteTask(groupId, taskId);
     } on ApiException catch (error) {
-      if (error.isNotFound) {
-        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
-      }
+      await _handleMutationError(groupId, error, refreshOnTaskConflict: false);
       rethrow;
     }
     await refresh();
   }
+
+  Future<void> _handleMutationError(
+    String groupId,
+    ApiException error, {
+    required bool refreshOnTaskConflict,
+  }) async {
+    if (error.isNotFound) {
+      await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      if (ref.mounted && ref.read(currentGroupIdProvider) == groupId) {
+        await refresh();
+      }
+    } else if (refreshOnTaskConflict && error.isConflict) {
+      if (ref.mounted && ref.read(currentGroupIdProvider) == groupId) {
+        await refresh();
+      }
+    }
+  }
+
+  /// Returns `null` when [assigneeFilter] is `'me'` and `meProvider` has not
+  /// loaded yet so callers can fall back to refreshing from the API.
+  bool? _matchesAssigneeFilter(TaskItem task, String? assigneeFilter) {
+    if (assigneeFilter == null || assigneeFilter.isEmpty) return true;
+    if (assigneeFilter == 'unassigned') return task.assignee == null;
+    if (assigneeFilter == 'me') {
+      final meUserId = ref.read(meProvider).value?.userId;
+      if (meUserId == null) return null;
+      return task.assignee?.userId == meUserId;
+    }
+    return task.assignee?.userId == assigneeFilter;
+  }
 }
 
 final tasksListProvider =
-    AsyncNotifierProvider<TasksListNotifier, List<TaskItem>>(
+    AsyncNotifierProvider<TasksListNotifier, TasksListState>(
   TasksListNotifier.new,
 );
 

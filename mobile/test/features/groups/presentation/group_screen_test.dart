@@ -845,9 +845,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Grupo'));
-    await tester.pumpAndSettle();
-
+    // TasksScreen watches currentGroupProvider on startup (for timeZone and
+    // member filter chips), so the 404 on getGroup refreshes /api/me and
+    // redirects directly to onboarding.
     expect(find.text('Bienvenido a Peary'), findsOneWidget);
     expect(find.text('Crea tu primer grupo'), findsOneWidget);
   });

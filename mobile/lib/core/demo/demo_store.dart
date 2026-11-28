@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +10,7 @@ import '../../features/invitations/data/invitation_dtos.dart';
 import '../../features/me/data/me_dtos.dart';
 import '../../features/tasks/data/task_dtos.dart';
 import '../../features/tasks/data/task_grouping.dart';
+import '../../features/tasks/data/task_validation.dart';
 
 /// Shared in-memory store backing the demo repositories when `DEMO=true`.
 ///
@@ -15,8 +18,10 @@ import '../../features/tasks/data/task_grouping.dart';
 class DemoStore {
   DemoStore({
     DateTime? now,
+    DateTime Function()? clock,
     bool startWithoutGroups = false,
-  }) : _clock = now {
+  })  : _fixedNow = now,
+        _clockProvider = clock {
     _seed(startWithoutGroups: startWithoutGroups);
   }
 
@@ -35,7 +40,8 @@ class DemoStore {
   static const String martaInvitationId =
       'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 
-  final DateTime? _clock;
+  final DateTime? _fixedNow;
+  final DateTime Function()? _clockProvider;
   int _idCounter = 1;
 
   final Map<String, GroupDetail> _groups = {};
@@ -43,8 +49,10 @@ class DemoStore {
   final List<PendingInvitation> _invitations = [];
   final Map<String, List<GroupInvitation>> _groupInvitationsByGroup = {};
   final Map<String, List<TaskItem>> _tasksByGroup = {};
+  final Map<String, int> _taskSeriesDayOfMonth = {};
+  final Map<String, String> _taskNextTaskId = {};
 
-  DateTime get _now => _clock ?? DateTime.now();
+  DateTime get _now => _clockProvider?.call() ?? _fixedNow ?? DateTime.now();
 
   String _nextId(String prefix) {
     final n = (_idCounter++).toString().padLeft(4, '0');
@@ -284,6 +292,15 @@ class DemoStore {
         ),
       ];
       _groupInvitationsByGroup[playaGroupId] = [];
+
+      for (final groupTasks in _tasksByGroup.values) {
+        for (final task in groupTasks) {
+          final parsed = parseApiDate(task.dueDate);
+          if (parsed != null) {
+            _taskSeriesDayOfMonth[task.taskId] = parsed.day;
+          }
+        }
+      }
     }
 
     _invitations.add(
@@ -508,8 +525,14 @@ class DemoStore {
 
     // If the last member leaves, delete the group and all its data.
     if (group.members.length == 1) {
+      final removedTasks = _tasksByGroup.remove(groupId);
+      if (removedTasks != null) {
+        for (final task in removedTasks) {
+          _taskSeriesDayOfMonth.remove(task.taskId);
+          _taskNextTaskId.remove(task.taskId);
+        }
+      }
       _groups.remove(groupId);
-      _tasksByGroup.remove(groupId);
       _groupInvitationsByGroup.remove(groupId);
       return;
     }
@@ -717,8 +740,16 @@ class DemoStore {
     String groupId, {
     TaskStatus status = TaskStatus.open,
     String? assignee,
+    String? cursor,
     int limit = 50,
   }) {
+    if (limit < 1 || limit > 100) {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'El límite debe estar entre 1 y 100.',
+      );
+    }
+
     final tasks = _requireGroupTasks(groupId);
     final filtered = tasks.where((task) {
       if (task.status != status) return false;
@@ -734,15 +765,33 @@ class DemoStore {
       return true;
     }).toList();
 
+    // Demo ordering breaks ties lexicographically by taskId; the real API
+    // orders ties by SQL Server's uniqueidentifier order.
     if (status == TaskStatus.open) {
       filtered.sort(compareOpenTasks);
     } else {
       filtered.sort(compareDoneTasks);
     }
 
+    Iterable<TaskItem> remaining = filtered;
+    if (cursor != null && cursor.isNotEmpty) {
+      final after = _decodeTaskCursor(cursor, expectedStatus: status);
+      remaining = filtered.where(
+        (task) => status == TaskStatus.open
+            ? compareOpenTasks(task, after) > 0
+            : compareDoneTasks(task, after) > 0,
+      );
+    }
+
+    final window = remaining.take(limit + 1).toList();
+    final hasMore = window.length > limit;
+    final pageItems = hasMore ? window.sublist(0, limit) : window;
+    final nextCursor =
+        hasMore ? _encodeTaskCursor(status, pageItems.last) : null;
+
     return TasksPage(
-      items: filtered.take(limit).toList(),
-      nextCursor: null,
+      items: pageItems,
+      nextCursor: nextCursor,
     );
   }
 
@@ -760,12 +809,13 @@ class DemoStore {
   TaskItem createTask(String groupId, CreateTaskRequest request) {
     final group = getGroup(groupId);
     final tasks = _requireGroupTasks(groupId);
-    final title = request.title.trim();
-    if (title.isEmpty || title.length > 200) {
-      throw const ApiException(
-        statusCode: 400,
-        message: 'El título debe tener entre 1 y 200 caracteres.',
-      );
+    final titleError = validateTaskTitle(request.title);
+    if (titleError != null) {
+      throw ApiException(statusCode: 400, message: titleError);
+    }
+    final notesError = validateTaskNotes(request.notes);
+    if (notesError != null) {
+      throw ApiException(statusCode: 400, message: notesError);
     }
     _validateTaskScheduling(
       dueDate: request.dueDate,
@@ -774,6 +824,7 @@ class DemoStore {
       reminderMinutesBefore: request.reminderMinutesBefore,
     );
 
+    final title = request.title.trim();
     final assignee = _resolveAssignee(group, request.assigneeId);
     final nowUtc = _now.toUtc();
     final task = TaskItem(
@@ -796,6 +847,10 @@ class DemoStore {
       updatedAt: nowUtc,
     );
     tasks.add(task);
+    final parsedDueDate = parseApiDate(task.dueDate);
+    if (parsedDueDate != null) {
+      _taskSeriesDayOfMonth[task.taskId] = parsedDueDate.day;
+    }
     return task;
   }
 
@@ -817,22 +872,30 @@ class DemoStore {
     if (existing.status == TaskStatus.done) {
       throw const ApiException(
         statusCode: 409,
-        message: 'No se puede editar una tarea hecha. Ábrela de nuevo primero.',
+        detail: 'No se puede cambiar una tarea hecha. Vuelve a abrirla antes.',
+        message: 'No se puede cambiar una tarea hecha. Vuelve a abrirla antes.',
       );
     }
 
-    final title =
-        request.title.isSet ? request.title.value!.trim() : existing.title;
-    if (title.isEmpty || title.length > 200) {
-      throw const ApiException(
-        statusCode: 400,
-        message: 'El título debe tener entre 1 y 200 caracteres.',
-      );
+    // Per docs/api.md, null for non-nullable `title` and `recurrence` means
+    // "not sent".
+    final rawTitle = (request.title.isSet && request.title.value != null)
+        ? request.title.value!
+        : existing.title;
+    final titleError = validateTaskTitle(rawTitle);
+    if (titleError != null) {
+      throw ApiException(statusCode: 400, message: titleError);
     }
+    final title = rawTitle.trim();
 
-    final notes = request.notes.isSet
-        ? _normalizeNotes(request.notes.value)
-        : existing.notes;
+    final rawNotes =
+        request.notes.isSet ? request.notes.value : existing.notes;
+    final notesError = validateTaskNotes(rawNotes);
+    if (notesError != null) {
+      throw ApiException(statusCode: 400, message: notesError);
+    }
+    final notes = _normalizeNotes(rawNotes);
+
     final assignee = request.assigneeId.isSet
         ? _resolveAssignee(group, request.assigneeId.value)
         : existing.assignee;
@@ -840,9 +903,10 @@ class DemoStore {
         request.dueDate.isSet ? request.dueDate.value : existing.dueDate;
     final dueTime =
         request.dueTime.isSet ? request.dueTime.value : existing.dueTime;
-    final recurrence = request.recurrence.isSet
-        ? request.recurrence.value!
-        : existing.recurrence;
+    final recurrence =
+        (request.recurrence.isSet && request.recurrence.value != null)
+            ? request.recurrence.value!
+            : existing.recurrence;
     final reminder = request.reminderMinutesBefore.isSet
         ? request.reminderMinutesBefore.value
         : existing.reminderMinutesBefore;
@@ -871,6 +935,20 @@ class DemoStore {
       updatedAt: _now.toUtc(),
     );
     tasks[index] = updated;
+
+    if (dueDate != existing.dueDate) {
+      final parsed = parseApiDate(dueDate);
+      if (parsed == null) {
+        _taskSeriesDayOfMonth.remove(taskId);
+      } else {
+        _taskSeriesDayOfMonth[taskId] = parsed.day;
+      }
+    }
+    if (dueDate != existing.dueDate || recurrence != existing.recurrence) {
+      // Changing dueDate or recurrence after a reopen starts a fresh series.
+      _taskNextTaskId.remove(taskId);
+    }
+
     return updated;
   }
 
@@ -884,9 +962,12 @@ class DemoStore {
       );
     }
     tasks.removeAt(index);
+    _taskSeriesDayOfMonth.remove(taskId);
+    _taskNextTaskId.remove(taskId);
   }
 
   CompleteTaskResponse completeTask(String groupId, String taskId) {
+    final group = getGroup(groupId);
     final tasks = _requireGroupTasks(groupId);
     final index = tasks.indexWhere((t) => t.taskId == taskId);
     if (index == -1) {
@@ -899,7 +980,8 @@ class DemoStore {
     if (existing.status == TaskStatus.done) {
       throw const ApiException(
         statusCode: 409,
-        message: 'Esta tarea ya está marcada como hecha.',
+        detail: 'Esta tarea ya está hecha.',
+        message: 'Esta tarea ya está hecha.',
       );
     }
 
@@ -928,26 +1010,50 @@ class DemoStore {
     tasks[index] = completed;
 
     TaskItem? nextTask;
-    final nextDueDate =
-        computeNextDueDate(existing.dueDate, existing.recurrence);
-    if (nextDueDate != null) {
-      nextTask = TaskItem(
-        taskId: _nextId('00003000'),
-        title: existing.title,
-        notes: existing.notes,
-        assignee: existing.assignee,
-        dueDate: nextDueDate,
-        dueTime: existing.dueTime,
-        recurrence: existing.recurrence,
-        reminderMinutesBefore: existing.reminderMinutesBefore,
-        status: TaskStatus.open,
-        completedAt: null,
-        completedBy: null,
-        createdBy: caller,
-        createdAt: nowUtc,
-        updatedAt: nowUtc,
+    final previousNextId = _taskNextTaskId[taskId];
+    if (previousNextId != null) {
+      // Completed again after reopening without changing the series: return the
+      // previously created next task (or null if it was deleted).
+      for (final candidate in tasks) {
+        if (candidate.taskId == previousNextId) {
+          nextTask = candidate;
+          break;
+        }
+      }
+    } else if (existing.recurrence != TaskRecurrence.none &&
+        existing.dueDate != null) {
+      final parsedDue = parseApiDate(existing.dueDate);
+      final anchorDay = _taskSeriesDayOfMonth[taskId] ?? parsedDue?.day;
+      final today = todayInTimeZone(group.timeZone, now: _now);
+      final nextDueDate = computeNextDueDate(
+        existing.dueDate,
+        existing.recurrence,
+        dayOfMonth: anchorDay,
+        today: today,
       );
-      tasks.add(nextTask);
+      if (nextDueDate != null) {
+        nextTask = TaskItem(
+          taskId: _nextId('00003000'),
+          title: existing.title,
+          notes: existing.notes,
+          assignee: existing.assignee,
+          dueDate: nextDueDate,
+          dueTime: existing.dueTime,
+          recurrence: existing.recurrence,
+          reminderMinutesBefore: existing.reminderMinutesBefore,
+          status: TaskStatus.open,
+          completedAt: null,
+          completedBy: null,
+          createdBy: existing.createdBy,
+          createdAt: nowUtc,
+          updatedAt: nowUtc,
+        );
+        tasks.add(nextTask);
+        if (anchorDay != null) {
+          _taskSeriesDayOfMonth[nextTask.taskId] = anchorDay;
+        }
+        _taskNextTaskId[taskId] = nextTask.taskId;
+      }
     }
 
     return CompleteTaskResponse(completed: completed, next: nextTask);
@@ -963,6 +1069,13 @@ class DemoStore {
       );
     }
     final existing = tasks[index];
+    if (existing.status == TaskStatus.open) {
+      throw const ApiException(
+        statusCode: 409,
+        detail: 'Esta tarea ya está pendiente.',
+        message: 'Esta tarea ya está pendiente.',
+      );
+    }
     final reopened = TaskItem(
       taskId: existing.taskId,
       title: existing.title,
@@ -981,6 +1094,70 @@ class DemoStore {
     );
     tasks[index] = reopened;
     return reopened;
+  }
+
+  String _encodeTaskCursor(TaskStatus status, TaskItem task) {
+    final at = status == TaskStatus.done
+        ? (task.completedAt ?? task.updatedAt).toUtc()
+        : task.createdAt.toUtc();
+    final raw = [
+      status == TaskStatus.done ? 'd' : 'o',
+      status == TaskStatus.open ? (task.dueDate ?? '') : '',
+      status == TaskStatus.open ? (task.dueTime ?? '') : '',
+      at.microsecondsSinceEpoch.toString(),
+      task.taskId,
+    ].join('|');
+    return base64Url.encode(utf8.encode(raw));
+  }
+
+  TaskItem _decodeTaskCursor(
+    String cursor, {
+    required TaskStatus expectedStatus,
+  }) {
+    try {
+      final decoded = utf8.decode(base64Url.decode(cursor));
+      final parts = decoded.split('|');
+      if (parts.length != 5) {
+        throw const FormatException('Invalid cursor parts');
+      }
+      final status = switch (parts[0]) {
+        'o' => TaskStatus.open,
+        'd' => TaskStatus.done,
+        _ => throw const FormatException('Invalid cursor status'),
+      };
+      if (status != expectedStatus) {
+        throw const FormatException('Cursor status mismatch');
+      }
+      final dueDate = parts[1].isEmpty ? null : parts[1];
+      final dueTime = parts[2].isEmpty ? null : parts[2];
+      final micros = int.parse(parts[3]);
+      final taskId = parts[4];
+      if (taskId.isEmpty) {
+        throw const FormatException('Missing cursor taskId');
+      }
+      final at = DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
+      return TaskItem(
+        taskId: taskId,
+        title: '',
+        notes: null,
+        assignee: null,
+        dueDate: dueDate,
+        dueTime: dueTime,
+        recurrence: TaskRecurrence.none,
+        reminderMinutesBefore: null,
+        status: status,
+        completedAt: status == TaskStatus.done ? at : null,
+        completedBy: null,
+        createdBy: const TaskUserRef(userId: '', name: null),
+        createdAt: at,
+        updatedAt: at,
+      );
+    } on FormatException {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'El cursor de paginación no es válido.',
+      );
+    }
   }
 
   List<TaskItem> _requireGroupTasks(String groupId) {
@@ -1012,31 +1189,30 @@ class DemoStore {
     required TaskRecurrence recurrence,
     required int? reminderMinutesBefore,
   }) {
-    if (dueTime != null && dueDate == null) {
-      throw const ApiException(
-        statusCode: 400,
-        message: 'Para indicar una hora hace falta elegir una fecha.',
-      );
+    final dueDateError = validateTaskDueDateString(dueDate);
+    if (dueDateError != null) {
+      throw ApiException(statusCode: 400, message: dueDateError);
     }
-    if (recurrence != TaskRecurrence.none && dueDate == null) {
-      throw const ApiException(
-        statusCode: 400,
-        message: 'Las tareas repetitivas necesitan una fecha.',
-      );
+    final dueTimeError = validateTaskDueTimeString(
+      dueDate: dueDate,
+      dueTime: dueTime,
+    );
+    if (dueTimeError != null) {
+      throw ApiException(statusCode: 400, message: dueTimeError);
     }
-    if (reminderMinutesBefore != null) {
-      if (dueTime == null) {
-        throw const ApiException(
-          statusCode: 400,
-          message: 'Para activar un recordatorio hace falta elegir una hora.',
-        );
-      }
-      if (reminderMinutesBefore < 0 || reminderMinutesBefore > 10080) {
-        throw const ApiException(
-          statusCode: 400,
-          message: 'El recordatorio debe estar entre 0 minutos y 1 semana.',
-        );
-      }
+    final recurrenceError = validateTaskRecurrence(
+      dueDate: dueDate,
+      recurrence: recurrence,
+    );
+    if (recurrenceError != null) {
+      throw ApiException(statusCode: 400, message: recurrenceError);
+    }
+    final reminderError = validateTaskReminder(
+      dueTime: dueTime,
+      reminderMinutesBefore: reminderMinutesBefore,
+    );
+    if (reminderError != null) {
+      throw ApiException(statusCode: 400, message: reminderError);
     }
   }
 }

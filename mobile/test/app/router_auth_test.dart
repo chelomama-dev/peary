@@ -486,7 +486,8 @@ void main() {
     expect(container.read(currentGroupProvider).value, isNull);
     expect(container.read(groupInvitationsProvider).value ?? const [], isEmpty);
     expect(container.read(tasksStatusFilterProvider), TaskStatus.open);
-    expect(container.read(tasksListProvider).value ?? const [], isEmpty);
+    expect(container.read(tasksAssigneeFilterProvider), isNull);
+    expect(container.read(tasksListProvider).value?.items ?? const [], isEmpty);
 
     // Switch backend to User B with delayed responses to catch any stale-frame leak.
     final userBMeCompleter = Completer<MeResponse>();

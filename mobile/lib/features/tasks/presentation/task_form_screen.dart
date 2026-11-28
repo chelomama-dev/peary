@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,6 +10,7 @@ import '../../../core/widgets/loading_view.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../data/task_dtos.dart';
+import '../data/task_validation.dart';
 import '../data/tasks_repository.dart';
 
 const List<int?> _reminderOptions = [
@@ -22,9 +24,16 @@ const List<int?> _reminderOptions = [
 ];
 
 class TaskFormScreen extends ConsumerStatefulWidget {
-  const TaskFormScreen({super.key, this.taskId});
+  const TaskFormScreen({
+    super.key,
+    this.taskId,
+    this.now,
+  });
 
   final String? taskId;
+
+  /// Optional reference time for deterministic date picker defaults in tests.
+  final DateTime? now;
 
   bool get isEditing => taskId != null;
 
@@ -54,6 +63,12 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     super.dispose();
   }
 
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void _populateFromTask(TaskItem task) {
     if (_initialized) return;
     _initialized = true;
@@ -67,19 +82,25 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     _reminderMinutesBefore = task.reminderMinutesBefore;
   }
 
-  Future<void> _pickDate() async {
-    final now = DateTime.now();
-    final initial = _dueDate ?? DateTime(now.year, now.month, now.day);
+  DateTime _clampDueDate(DateTime date) {
+    if (date.isBefore(kTaskMinDueDate)) return kTaskMinDueDate;
+    if (date.isAfter(kTaskMaxDueDate)) return kTaskMaxDueDate;
+    return date;
+  }
+
+  Future<void> _pickDate(String? groupTimeZone) async {
+    final fallbackToday = todayInTimeZone(groupTimeZone, now: widget.now);
+    final initial = _clampDueDate(_dueDate ?? fallbackToday);
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(now.year - 2),
-      lastDate: DateTime(now.year + 10),
+      firstDate: kTaskMinDueDate,
+      lastDate: kTaskMaxDueDate,
       locale: const Locale('es', 'ES'),
     );
     if (picked != null) {
       setState(() {
-        _dueDate = picked;
+        _dueDate = DateTime(picked.year, picked.month, picked.day);
       });
     }
   }
@@ -113,7 +134,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     });
   }
 
-  Future<void> _save() async {
+  Future<void> _save({required String? effectiveAssigneeId}) async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final title = _titleController.text.trim();
@@ -121,8 +142,8 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     final notes = rawNotes.isEmpty ? null : rawNotes;
     final dueDateStr = _dueDate != null ? formatApiDate(_dueDate!) : null;
     final dueTimeStr = _dueTime != null ? formatApiTime(_dueTime!) : null;
-    final recurrence = dueDateStr == null ? TaskRecurrence.none : _recurrence;
-    final reminder = dueTimeStr == null ? null : _reminderMinutesBefore;
+    final recurrence = _recurrence;
+    final reminder = _reminderMinutesBefore;
 
     setState(() => _saving = true);
     try {
@@ -131,7 +152,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
               CreateTaskRequest(
                 title: title,
                 notes: notes,
-                assigneeId: _assigneeId,
+                assigneeId: effectiveAssigneeId,
                 dueDate: dueDateStr,
                 dueTime: dueTimeStr,
                 recurrence: recurrence,
@@ -151,8 +172,8 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
         notes: notes != original.notes
             ? PatchField.value(notes)
             : const PatchField.absent(),
-        assigneeId: _assigneeId != original.assignee?.userId
-            ? PatchField.value(_assigneeId)
+        assigneeId: effectiveAssigneeId != original.assignee?.userId
+            ? PatchField.value(effectiveAssigneeId)
             : const PatchField.absent(),
         dueDate: dueDateStr != original.dueDate
             ? PatchField.value(dueDateStr)
@@ -178,9 +199,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
       context.pop();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
-      );
+      _showSnackBar(userErrorMessage(error));
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -198,14 +217,10 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
       setState(() {
         _originalTask = reopened;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tarea reabierta. Ya puedes editarla.')),
-      );
+      _showSnackBar('Tarea reabierta. Ya puedes editarla.');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
-      );
+      _showSnackBar(userErrorMessage(error));
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -244,9 +259,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
       context.pop();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
-      );
+      _showSnackBar(userErrorMessage(error));
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -276,7 +289,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
           _populateFromTask(task);
           return _buildFormScaffold(
             context,
-            members: groupAsync.value?.members ?? const [],
+            groupAsync: groupAsync,
             existingTask: _originalTask ?? task,
           );
         },
@@ -285,23 +298,41 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
 
     return _buildFormScaffold(
       context,
-      members: groupAsync.value?.members ?? const [],
+      groupAsync: groupAsync,
       existingTask: null,
     );
   }
 
   Widget _buildFormScaffold(
     BuildContext context, {
-    required List<GroupMember> members,
+    required AsyncValue<GroupDetail?> groupAsync,
     required TaskItem? existingTask,
   }) {
+    final theme = Theme.of(context);
+    final group = groupAsync.value;
+    final members = group?.members ?? const <GroupMember>[];
+    final groupLoaded = groupAsync.hasValue && group != null;
+    final groupLoading = groupAsync.isLoading && !groupAsync.hasValue;
+    final groupTimeZone = group?.timeZone;
+
     final isDone = existingTask?.isDone ?? false;
     final readOnly = _saving || isDone;
 
     final memberIds = members.map((m) => m.userId).toSet();
-    final hasValidAssignee =
+    final hasValidMemberAssignee =
         _assigneeId == null || memberIds.contains(_assigneeId);
-    final selectedAssigneeValue = hasValidAssignee ? _assigneeId : null;
+    final showFallbackAssignee = existingTask?.assignee != null &&
+        _assigneeId == existingTask!.assignee!.userId &&
+        !memberIds.contains(_assigneeId) &&
+        (isDone || !groupLoaded);
+
+    // Keep the loaded task's assignee intact while group members are still
+    // loading so saving does not accidentally unassign the task.
+    final effectiveAssigneeId =
+        groupLoaded && !isDone && !hasValidMemberAssignee ? null : _assigneeId;
+    final dropdownAssigneeValue = showFallbackAssignee
+        ? existingTask.assignee!.userId
+        : (hasValidMemberAssignee ? _assigneeId : null);
 
     final reminderValues = <int?>[
       ..._reminderOptions,
@@ -324,12 +355,14 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             if (isDone && existingTask != null) ...[
               Card(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                color: theme.colorScheme.surfaceContainerHighest,
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -337,12 +370,12 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                     children: [
                       Text(
                         'Esta tarea está marcada como hecha.',
-                        style: Theme.of(context).textTheme.titleSmall,
+                        style: theme.textTheme.titleSmall,
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Para editarla, ábrela de nuevo primero.',
-                        style: Theme.of(context).textTheme.bodySmall,
+                        style: theme.textTheme.bodySmall,
                       ),
                       const SizedBox(height: 10),
                       FilledButton.tonalIcon(
@@ -360,28 +393,21 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
             TextFormField(
               controller: _titleController,
               enabled: !readOnly,
-              maxLength: 200,
+              maxLength: kTaskTitleMaxLength,
+              maxLengthEnforcement: MaxLengthEnforcement.none,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
                 labelText: 'Título',
                 hintText: 'Ej. Dentista de Pablo',
               ),
-              validator: (value) {
-                final trimmed = value?.trim() ?? '';
-                if (trimmed.isEmpty) {
-                  return 'Escribe un título para la tarea.';
-                }
-                if (trimmed.length > 200) {
-                  return 'Máximo 200 caracteres.';
-                }
-                return null;
-              },
+              validator: validateTaskTitle,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _notesController,
               enabled: !readOnly,
-              maxLength: 2000,
+              maxLength: kTaskNotesMaxLength,
+              maxLengthEnforcement: MaxLengthEnforcement.none,
               maxLines: 3,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
@@ -389,19 +415,25 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                 hintText: 'Ej. Llevar la tarjeta sanitaria',
                 alignLabelWithHint: true,
               ),
+              validator: validateTaskNotes,
             ),
             const SizedBox(height: 12),
             InputDecorator(
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Asignado a',
-                prefixIcon: Icon(Icons.person_outline),
+                prefixIcon: const Icon(Icons.person_outline),
+                helperText: groupLoading
+                    ? 'Cargando miembros del grupo…'
+                    : (groupAsync.hasError && !groupAsync.hasValue
+                        ? 'No se pudieron cargar los miembros del grupo.'
+                        : null),
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String?>(
                   isExpanded: true,
                   isDense: true,
-                  value: selectedAssigneeValue,
-                  onChanged: readOnly
+                  value: dropdownAssigneeValue,
+                  onChanged: (readOnly || groupLoading)
                       ? null
                       : (value) => setState(() => _assigneeId = value),
                   items: [
@@ -409,6 +441,12 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                       value: null,
                       child: Text('Cualquiera'),
                     ),
+                    if (showFallbackAssignee)
+                      DropdownMenuItem<String?>(
+                        value: existingTask.assignee!.userId,
+                        enabled: false,
+                        child: Text(existingTask.assignee!.displayName),
+                      ),
                     for (final member in members)
                       DropdownMenuItem<String?>(
                         value: member.userId,
@@ -419,104 +457,168 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event_outlined),
-              title: const Text('Fecha'),
-              subtitle: Text(
-                _dueDate != null ? formatFullDate(_dueDate!) : 'Sin fecha',
+            FormField<DateTime?>(
+              validator: (_) => validateTaskDueDate(_dueDate),
+              builder: (field) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.event_outlined),
+                    title: const Text('Fecha'),
+                    subtitle: Text(
+                      _dueDate != null
+                          ? formatFullDate(_dueDate!)
+                          : 'Sin fecha',
+                    ),
+                    trailing: _dueDate != null && !readOnly
+                        ? IconButton(
+                            tooltip: 'Quitar fecha',
+                            icon: const Icon(Icons.close),
+                            onPressed: _clearDate,
+                          )
+                        : const Icon(Icons.chevron_right),
+                    onTap: readOnly ? null : () => _pickDate(groupTimeZone),
+                  ),
+                  if (field.hasError)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 40, bottom: 8),
+                      child: Text(
+                        field.errorText!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              trailing: _dueDate != null && !readOnly
-                  ? IconButton(
-                      tooltip: 'Quitar fecha',
-                      icon: const Icon(Icons.close),
-                      onPressed: _clearDate,
-                    )
-                  : const Icon(Icons.chevron_right),
-              onTap: readOnly ? null : _pickDate,
             ),
             const Divider(height: 1),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              enabled: _dueDate != null && !readOnly,
-              leading: const Icon(Icons.access_time),
-              title: const Text('Hora'),
-              subtitle: Text(
-                _dueTime != null
-                    ? formatApiTime(_dueTime!)
-                    : (_dueDate == null
-                        ? 'Elige una fecha primero'
-                        : 'Todo el día'),
+            FormField<TimeOfDay?>(
+              validator: (_) => validateTaskDueTime(
+                dueDate: _dueDate,
+                dueTime: _dueTime,
               ),
-              trailing: _dueTime != null && !readOnly
-                  ? IconButton(
-                      tooltip: 'Quitar hora',
-                      icon: const Icon(Icons.close),
-                      onPressed: _clearTime,
-                    )
-                  : const Icon(Icons.chevron_right),
-              onTap: (_dueDate == null || readOnly) ? null : _pickTime,
-            ),
-            const SizedBox(height: 16),
-            InputDecorator(
-              decoration: InputDecoration(
-                labelText: 'Repetición',
-                prefixIcon: const Icon(Icons.repeat),
-                helperText: _dueDate == null
-                    ? 'Elige una fecha para repetir la tarea.'
-                    : null,
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<TaskRecurrence>(
-                  isExpanded: true,
-                  isDense: true,
-                  value: _dueDate == null ? TaskRecurrence.none : _recurrence,
-                  onChanged: (_dueDate == null || readOnly)
-                      ? null
-                      : (value) {
-                          if (value != null) {
-                            setState(() => _recurrence = value);
-                          }
-                        },
-                  items: [
-                    for (final item in TaskRecurrence.values)
-                      DropdownMenuItem(
-                        value: item,
-                        child: Text(item.labelEs),
+              builder: (field) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    enabled: _dueDate != null && !readOnly,
+                    leading: const Icon(Icons.access_time),
+                    title: const Text('Hora'),
+                    subtitle: Text(
+                      _dueTime != null
+                          ? formatApiTime(_dueTime!)
+                          : (_dueDate == null
+                              ? 'Elige una fecha primero'
+                              : 'Todo el día'),
+                    ),
+                    trailing: _dueTime != null && !readOnly
+                        ? IconButton(
+                            tooltip: 'Quitar hora',
+                            icon: const Icon(Icons.close),
+                            onPressed: _clearTime,
+                          )
+                        : const Icon(Icons.chevron_right),
+                    onTap: (_dueDate == null || readOnly) ? null : _pickTime,
+                  ),
+                  if (field.hasError)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 40, bottom: 8),
+                      child: Text(
+                        field.errorText!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
                       ),
-                  ],
+                    ),
+                ],
+              ),
+            ),
+            if (groupTimeZone != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Zona horaria del grupo: $groupTimeZone',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            FormField<TaskRecurrence>(
+              validator: (_) => validateTaskRecurrence(
+                dueDate: _dueDate,
+                recurrence: _recurrence,
+              ),
+              builder: (field) => InputDecorator(
+                decoration: InputDecoration(
+                  labelText: 'Repetición',
+                  prefixIcon: const Icon(Icons.repeat),
+                  helperText: _dueDate == null
+                      ? 'Elige una fecha para repetir la tarea.'
+                      : null,
+                  errorText: field.errorText,
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<TaskRecurrence>(
+                    isExpanded: true,
+                    isDense: true,
+                    value: _recurrence,
+                    onChanged: (_dueDate == null || readOnly)
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              setState(() => _recurrence = value);
+                            }
+                          },
+                    items: [
+                      for (final item in TaskRecurrence.values)
+                        DropdownMenuItem(
+                          value: item,
+                          child: Text(item.labelEs),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
             const SizedBox(height: 16),
-            InputDecorator(
-              decoration: InputDecoration(
-                labelText: 'Recordatorio',
-                prefixIcon: const Icon(Icons.notifications_outlined),
-                helperText: _dueTime == null
-                    ? 'Elige una hora para añadir un recordatorio.'
-                    : null,
+            FormField<int?>(
+              validator: (_) => validateTaskReminder(
+                dueTime: _dueTime,
+                reminderMinutesBefore: _reminderMinutesBefore,
               ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<int?>(
-                  isExpanded: true,
-                  isDense: true,
-                  value: _dueTime == null ? null : _reminderMinutesBefore,
-                  onChanged: (_dueTime == null || readOnly)
-                      ? null
-                      : (value) =>
-                          setState(() => _reminderMinutesBefore = value),
-                  items: [
-                    for (final minutes in reminderValues)
-                      DropdownMenuItem<int?>(
-                        value: minutes,
-                        child: Text(
-                          minutes == null
-                              ? 'Sin recordatorio'
-                              : formatReminderMinutes(minutes),
+              builder: (field) => InputDecorator(
+                decoration: InputDecoration(
+                  labelText: 'Recordatorio',
+                  prefixIcon: const Icon(Icons.notifications_outlined),
+                  helperText: _dueTime == null
+                      ? 'Elige una hora para añadir un recordatorio.'
+                      : null,
+                  errorText: field.errorText,
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int?>(
+                    isExpanded: true,
+                    isDense: true,
+                    value: _reminderMinutesBefore,
+                    onChanged: (_dueTime == null || readOnly)
+                        ? null
+                        : (value) =>
+                            setState(() => _reminderMinutesBefore = value),
+                    items: [
+                      for (final minutes in reminderValues)
+                        DropdownMenuItem<int?>(
+                          value: minutes,
+                          child: Text(
+                            minutes == null
+                                ? 'Sin recordatorio'
+                                : formatReminderMinutes(minutes),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -526,24 +628,26 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
               const SizedBox(height: 8),
               Text(
                 'Creada por ${existingTask.createdBy.displayName} el ${formatUtcTimestampLocal(existingTask.createdAt)}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               if (existingTask.completedAt != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Completada por ${existingTask.completedBy?.displayName ?? 'Desconocido'} el ${formatUtcTimestampLocal(existingTask.completedAt!)}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                  'Completada por ${existingTask.completedBy?.displayName ?? 'Sin nombre'} el ${formatUtcTimestampLocal(existingTask.completedAt!)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ],
             const SizedBox(height: 24),
             if (!isDone)
               FilledButton(
-                onPressed: _saving ? null : _save,
+                onPressed: _saving
+                    ? null
+                    : () => _save(effectiveAssigneeId: effectiveAssigneeId),
                 child: _saving
                     ? const SizedBox(
                         height: 18,
@@ -554,7 +658,8 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                         widget.isEditing ? 'Guardar cambios' : 'Crear tarea',
                       ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
