@@ -46,8 +46,9 @@ The backend follows a light **Clean Architecture** (`Domain`, `Application`, `In
 The identity side can't be created with Bicep ([ADR 0001](docs/adr/0001-authentication-with-entra-external-id.md)),
 so it is done once, by hand, in this order:
 
-1. **Create the external tenant** `peary` in the [Entra admin center](https://entra.microsoft.com) (Tenants >
-   Create > External) and note its tenant ID.
+1. **Create the external tenant** `peary` in the [Entra admin center](https://entra.microsoft.com) (Entra ID > Overview >
+   Manage tenants > Create > External; not the Azure portal, which only creates workforce tenants) and note its
+   tenant ID.
 2. **Create the user flow** `signup-signin` in that tenant (External Identities > User flows), with *Email
    one-time passcode* or *Email with password*, collecting the display name.
 3. **Run the bootstrap script**, signed in to the new tenant (needs `az` and `jq`; try it first with `--dry-run`):
