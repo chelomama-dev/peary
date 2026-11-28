@@ -163,6 +163,15 @@ public class TaskEndpointsTests(PearyApiFactory factory)
             .AssertProblemAsync(HttpStatusCode.NotFound);
         await (await stranger.Client.PostAsJsonAsync(TasksOf(group), new { title = "Intrusa" }))
             .AssertProblemAsync(HttpStatusCode.NotFound);
+        var path = $"{TasksOf(group)}/{task.TaskId}";
+        await (await stranger.Client.PatchAsJsonAsync(path, new { title = "Robada" }))
+            .AssertProblemAsync(HttpStatusCode.NotFound);
+        await (await stranger.Client.PostAsync($"{path}/complete", null)).AssertProblemAsync(HttpStatusCode.NotFound);
+        await (await stranger.Client.PostAsync($"{path}/reopen", null)).AssertProblemAsync(HttpStatusCode.NotFound);
+        await (await stranger.Client.DeleteAsync(path)).AssertProblemAsync(HttpStatusCode.NotFound);
+
+        var unchanged = await ana.GetTaskAsync(group, task.TaskId);
+        Assert.Equal(("Privada", "open"), (unchanged.Title, unchanged.Status));
     }
 
     // Change, delete -----------------------------------------------------------------------------------------------
@@ -223,6 +232,55 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         var response = await ana.Client.PatchAsync($"{TasksOf(group)}/{task.TaskId}", Json(body));
 
         await response.AssertValidationErrorAsync(field);
+    }
+
+    [Fact]
+    public async Task Change_ClearingTheDateOfARepeatingTask_Returns400OnTheRecurrence()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var task = await ana.CreateTaskAsync(group, new { title = "Pastilla", dueDate = "2099-11-28", recurrence = "daily" });
+
+        var response = await ana.Client.PatchAsync($"{TasksOf(group)}/{task.TaskId}", Json("""{ "dueDate": null }"""));
+
+        await AssertOnlyErrorOnAsync(response, "recurrence");
+        Assert.Equal(task, await ana.GetTaskAsync(group, task.TaskId));
+    }
+
+    [Fact]
+    public async Task Change_ClearingTheTimeOfATaskWithAReminder_Returns400OnTheReminder()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var task = await ana.CreateTaskAsync(
+            group, new { title = "Dentista", dueDate = "2099-11-28", dueTime = "09:00", reminderMinutesBefore = 10 });
+
+        var response = await ana.Client.PatchAsync($"{TasksOf(group)}/{task.TaskId}", Json("""{ "dueTime": null }"""));
+
+        await AssertOnlyErrorOnAsync(response, "reminderMinutesBefore");
+        Assert.Equal(task, await ana.GetTaskAsync(group, task.TaskId));
+    }
+
+    [Fact]
+    public async Task Change_ClearingTheDependentFieldsTogether_Works()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var task = await ana.CreateTaskAsync(group, new
+        {
+            title = "Pastilla",
+            dueDate = "2099-11-28",
+            dueTime = "09:00",
+            recurrence = "daily",
+            reminderMinutesBefore = 10,
+        });
+
+        var response = await ana.Client.PatchAsync(
+            $"{TasksOf(group)}/{task.TaskId}",
+            Json("""{ "dueDate": null, "dueTime": null, "recurrence": "none", "reminderMinutesBefore": null }"""));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var changed = (await response.Content.ReadFromJsonAsync<TaskResponse>())!;
+        Assert.Equal(
+            ((string?)null, (string?)null, "none", (int?)null),
+            (changed.DueDate, changed.DueTime, changed.Recurrence, changed.ReminderMinutesBefore));
     }
 
     [Fact]
@@ -356,6 +414,75 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     }
 
     [Fact]
+    public async Task Complete_AgainAfterReopeningAndStoppingTheRepeat_HasNoNext()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var task = await ana.CreateTaskAsync(group, new { title = "Regar", dueDate = "2099-11-28", recurrence = "weekly" });
+        var first = await ana.CompleteTaskAsync(group, task.TaskId);
+        var path = $"{TasksOf(group)}/{task.TaskId}";
+        (await ana.Client.PostAsync($"{path}/reopen", null)).EnsureSuccessStatusCode();
+        (await ana.Client.PatchAsJsonAsync(path, new { recurrence = "none" })).EnsureSuccessStatusCode();
+
+        var again = await ana.CompleteTaskAsync(group, task.TaskId);
+
+        Assert.Null(again.Next);
+        // The next task of the first completion stays, as it was
+        Assert.Equal([first.Next!.TaskId], (await ana.ListTasksAsync(group)).Items.Select(t => t.TaskId));
+    }
+
+    [Fact]
+    public async Task Complete_AgainAfterTheNextWasDeleted_HasNoNext_AndCreatesNone()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var task = await ana.CreateTaskAsync(group, new { title = "Regar", dueDate = "2099-11-28", recurrence = "weekly" });
+        var first = await ana.CompleteTaskAsync(group, task.TaskId);
+        (await ana.Client.PostAsync($"{TasksOf(group)}/{task.TaskId}/reopen", null)).EnsureSuccessStatusCode();
+        (await ana.Client.DeleteAsync($"{TasksOf(group)}/{first.Next!.TaskId}")).EnsureSuccessStatusCode();
+
+        var again = await ana.CompleteTaskAsync(group, task.TaskId);
+
+        Assert.Null(again.Next);
+        Assert.Empty((await ana.ListTasksAsync(group)).Items);
+        Assert.Equal(1, await factory.WithDbAsync(db => db.Tasks.CountAsync(t => t.GroupId == group.GroupId)));
+    }
+
+    [Theory]
+    [InlineData("""{ "dueDate": "2099-12-05" }""", "2099-12-12")]
+    [InlineData("""{ "recurrence": "daily" }""", "2099-11-29")]
+    public async Task Complete_AgainAfterReopeningAndChangingTheSeries_CreatesAFreshNext(string change, string nextDueDate)
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var task = await ana.CreateTaskAsync(group, new { title = "Regar", dueDate = "2099-11-28", recurrence = "weekly" });
+        var first = await ana.CompleteTaskAsync(group, task.TaskId);
+        var path = $"{TasksOf(group)}/{task.TaskId}";
+        (await ana.Client.PostAsync($"{path}/reopen", null)).EnsureSuccessStatusCode();
+        (await ana.Client.PatchAsync(path, Json(change))).EnsureSuccessStatusCode();
+
+        var again = await ana.CompleteTaskAsync(group, task.TaskId);
+
+        Assert.NotNull(again.Next);
+        Assert.NotEqual(first.Next!.TaskId, again.Next.TaskId);
+        Assert.Equal(nextDueDate, again.Next.DueDate);
+    }
+
+    [Fact]
+    public async Task Complete_ATaskDueAtTheStartOfTheRange_SchedulesTheNextFromToday()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var task = await ana.CreateTaskAsync(group, new { title = "Antigua", dueDate = "2000-01-01", recurrence = "monthly" });
+
+        var before = GroupTimeZone.Today("Europe/Madrid", DateTime.UtcNow);
+        var next = (await ana.CompleteTaskAsync(group, task.TaskId)).Next!;
+        var after = GroupTimeZone.Today("Europe/Madrid", DateTime.UtcNow);
+
+        // The 1st of the month after today (or today, on a 1st)
+        var expected = new[] { before, after }
+            .Select(d => d.Day == 1 ? d : new DateOnly(d.Year, d.Month, 1).AddMonths(1))
+            .Select(d => d.ToString("yyyy-MM-dd"));
+        Assert.Contains(next.DueDate, expected);
+    }
+
+    [Fact]
     public async Task Complete_TheSameTaskTwiceAtOnce_CreatesOneNextTask()
     {
         var (ana, luis, group) = await NewFamilyAsync();
@@ -364,8 +491,9 @@ public class TaskEndpointsTests(PearyApiFactory factory)
 
         var responses = await Task.WhenAll(ana.Client.PostAsync(path, null), luis.Client.PostAsync(path, null));
 
-        Assert.Contains(responses, r => r.StatusCode == HttpStatusCode.OK);
-        Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }));
+        // Whichever order they run in: the second finds it done, or loses the race on the save and then finds it done
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
         var open = await ana.ListTasksAsync(group);
         Assert.Single(open.Items);
     }
@@ -423,6 +551,66 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         Assert.Equal(7, all.Items.Count);
         Assert.Equal(all.Items.Select(t => t.TaskId), paged);
         Assert.Equal(4, pages);
+    }
+
+    [Fact]
+    public async Task List_Pages_ExactlyFull_EndWithoutACursor()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        for (var i = 0; i < 4; i++)
+        {
+            await ana.CreateTaskAsync(group, new { title = $"Tarea {i}" });
+        }
+
+        var first = await ana.ListTasksAsync(group, "limit=2");
+        var second = await ana.ListTasksAsync(group, $"limit=2&cursor={first.NextCursor}");
+
+        Assert.NotNull(first.NextCursor);
+        Assert.Equal(2, second.Items.Count);
+        Assert.Null(second.NextCursor);
+        Assert.Equal(4, first.Items.Concat(second.Items).Select(t => t.TaskId).Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("open")]
+    [InlineData("done")]
+    public async Task List_TasksSortedTheSame_ArePagedByIdWithoutGapsOrRepeats(string status)
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        for (var i = 0; i < 5; i++)
+        {
+            var task = await ana.CreateTaskAsync(group, new { title = $"Tarea {i}", dueDate = "2099-01-01", dueTime = "10:00" });
+            if (status == "done")
+            {
+                await ana.CompleteTaskAsync(group, task.TaskId);
+            }
+        }
+
+        // Same date and time, and the same creation and completion instant: only the ID tells them apart
+        var at = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc);
+        await factory.WithDbAsync(db => db.Tasks.Where(t => t.GroupId == group.GroupId)
+            .ExecuteUpdateAsync(u =>
+            {
+                u.SetProperty(t => t.CreatedAt, at);
+                if (status == "done")
+                {
+                    u.SetProperty(t => t.CompletedAt, at);
+                }
+            }));
+        var all = await ana.ListTasksAsync(group, $"status={status}");
+
+        var paged = new List<Guid>();
+        string? cursor = null;
+        do
+        {
+            var page = await ana.ListTasksAsync(group, $"status={status}&limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
+            paged.AddRange(page.Items.Select(t => t.TaskId));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        Assert.Equal(5, all.Items.Count);
+        Assert.Equal(all.Items.Select(t => t.TaskId), paged);
     }
 
     [Fact]
@@ -554,6 +742,12 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     }
 
     // Helpers ------------------------------------------------------------------------------------------------------
+
+    private static async Task AssertOnlyErrorOnAsync(HttpResponseMessage response, string field)
+    {
+        var problem = await response.AssertProblemAsync(HttpStatusCode.BadRequest);
+        Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(e => e.Name));
+    }
 
     private static string TasksOf(GroupResponse group) => $"/api/groups/{group.GroupId}/tasks";
 

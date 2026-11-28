@@ -6,6 +6,7 @@ using Peary.Api.Tests.Infrastructure;
 using Peary.Application.Common;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
+using Peary.Application.Tasks;
 using Peary.Domain.Groups;
 using Peary.Domain.Users;
 using Peary.Infrastructure.Persistence;
@@ -55,6 +56,35 @@ public class ConcurrencyTests(PearyApiFactory factory)
         await Assert.ThrowsAsync<SaveConflictException>(second.SaveAsync);
         var group = await luis.Client.GetFromJsonAsync<GroupResponse>($"/api/groups/{groupId}");
         Assert.Equal(luis.Id, Assert.Single(group!.Members).UserId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AssigningATaskToSomeoneWhileTheyLeave_TheSecondSaveConflicts(bool assignSavesFirst)
+    {
+        var (ana, luis, groupId) = await GroupWithTwoAdminsAsync();
+        var created = await ana.Client.PostAsJsonAsync($"/api/groups/{groupId}/tasks", new { title = "Regar" });
+        var taskId = (await created.Content.ReadFromJsonAsync<TaskResponse>())!.TaskId;
+        await using var assign = new Request(factory);
+        await using var leave = new Request(factory);
+
+        // As ChangeTaskHandler does: the group tracked (it checked Luis is a member), then the task assigned
+        var seenByAssign = await assign.LoadGroupAsync(groupId);
+        Assert.True(seenByAssign.IsMember(luis.Id));
+        var task = await assign.Db.Tasks.SingleAsync(t => t.Id == taskId);
+        task.Change(task.Details with { AssigneeId = luis.Id }, DateTime.UtcNow);
+        // As RemoveMemberHandler does: Luis has no tasks yet, so there's nothing of his to unassign
+        var seenByLeave = await leave.LoadGroupAsync(groupId);
+        Assert.False(seenByLeave.RemoveMember(luis.Id));
+        Assert.Empty(await leave.Db.Tasks.Where(t => t.AssigneeId == luis.Id).ToListAsync());
+
+        var (first, second) = assignSavesFirst ? (assign, leave) : (leave, assign);
+        await first.SaveAsync();
+
+        // Without the group's version saved with the assignment (PearyDbContext.TouchGroupsWithChangedMembers), both
+        // would save and the task would be left assigned to someone who isn't in the group
+        await Assert.ThrowsAsync<SaveConflictException>(second.SaveAsync);
     }
 
     [Fact]
