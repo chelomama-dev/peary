@@ -278,7 +278,7 @@ the feature doesn't need.
 | `title` | 1 to 200 characters |
 | `notes` | *nullable*, up to 2000 characters |
 | `assignee` | *nullable*: `null` means anyone in the group can do it. Must be a member of the group |
-| `dueDate` | *nullable*: a task with no date is "whenever" |
+| `dueDate` | *nullable*: a task with no date is "whenever". Between `2000-01-01` and `2100-12-31` |
 | `dueTime` | *nullable*: only with `dueDate`. Without it, the task is for the whole day |
 | `recurrence` | `none`, `daily`, `weekly` or `monthly`. Anything but `none` needs `dueDate` |
 | `reminderMinutesBefore` | *nullable*, 0 to 10080 (a week). Needs `dueTime`. The assignee gets a push at that time; if there's no assignee, every member does |
@@ -337,6 +337,9 @@ header. If it's assigned to someone else, they get a push notification.
 
 - `GET /api/groups/{groupId}/tasks/{taskId}` → `200 OK` with the task.
 - `PATCH /api/groups/{groupId}/tasks/{taskId}` with any of the fields of *create* → `200 OK` with the task.
+  `null` clears a nullable field; for `title` and `recurrence`, which aren't nullable, it means "not sent".
+  The rules of *create* apply to the result: clearing `dueDate` while the task keeps a `dueTime` is a `400` on
+  `dueTime`, nothing is cleared for you.
   Changing `assigneeId` to someone else notifies them. A done task can't be changed (`409`): reopen it first.
 - `DELETE /api/groups/{groupId}/tasks/{taskId}` → `204 No Content`.
 
@@ -344,8 +347,10 @@ header. If it's assigned to someone else, they get a push notification.
 
 `POST /api/groups/{groupId}/tasks/{taskId}/complete`
 
-Marks it `done` by the caller. If it repeats, a new open task is created with the same fields and the next
-`dueDate` (a day, a week or a month later; a monthly task on the 31st falls on the last day of shorter months).
+Marks it `done` by the caller. If it repeats, a new open task is created with the same fields (including
+`createdBy`) and the next `dueDate` (a day, a week or a month later; a monthly task on the 31st falls on the last
+day of shorter months). If that date is already past in the group's time zone (the task was completed late), it
+keeps moving one period at a time until it's today or later, so the new task is never overdue when it's created.
 
 `200 OK`
 
@@ -357,6 +362,9 @@ Marks it `done` by the caller. If it repeats, a new open task is created with th
 ```
 
 `next` is *nullable*: `null` if the task doesn't repeat. Completing a task that is already done is `409`.
+Completing it again after reopening it doesn't create a second next task: `next` is the one the first completion
+created (`null` if that one was deleted). If two members complete it at the same time, one gets `200` and the
+other `409`.
 
 ### Reopen a task
 
@@ -383,3 +391,5 @@ The title and body come already written in Spanish ("Lucía te ha asignado: Reco
 - 2026-11-28: `email` of the user and of members is nullable; order and filtering of `/me` invitations; re-inviting
   after expiry is `201`; answered invitations are deleted; devices move between users; `null` in the group PATCH
   (questions from the backend's first PR).
+- 2026-11-28: completing a recurring task late skips past dates; completing again after reopening reuses the
+  first next task; `null` in the task PATCH; `dueDate` range (questions from the tasks PR).
