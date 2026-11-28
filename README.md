@@ -41,6 +41,30 @@ flowchart LR
 The backend follows a light **Clean Architecture** (`Domain`, `Application`, `Infrastructure`, `Api`). Locally,
 **Aspire** starts everything with one command.
 
+## First-time setup (owner)
+
+The identity side can't be created with Bicep ([ADR 0001](docs/adr/0001-authentication-with-entra-external-id.md)),
+so it is done once, by hand, in this order:
+
+1. **Create the external tenant** `peary` in the [Entra admin center](https://entra.microsoft.com) (Tenants >
+   Create > External) and note its tenant ID.
+2. **Create the user flow** `signup-signin` in that tenant (External Identities > User flows), with *Email
+   one-time passcode* or *Email with password*, collecting the display name.
+3. **Run the bootstrap script**, signed in to the new tenant (needs `az` and `jq`; try it first with `--dry-run`):
+
+   ```bash
+   az login --tenant <tenant id> --allow-no-subscriptions
+   infra/scripts/bootstrap-entra-apps.sh --tenant-id <tenant id> \
+       --android-signature-hash <debug hash> [--android-signature-hash <release hash>]
+   ```
+
+   It creates or updates `peary-api` and `peary-android`, grants admin consent and links both apps to the user
+   flow when it can (otherwise it prints the step to do in the portal). `--help` shows how to get the debug
+   signature hash with `keytool`.
+4. **Save the outputs locally**, never in the repo: the `Entra:Authority` and `Entra:Audience` values with
+   `dotnet user-secrets` for `src/Peary.Api` (the script prints the commands), and the printed JSON as the
+   git-ignored `mobile/config/azure.json` for the app.
+
 ## How it's built
 
 Two AI agents, Claude Code and Gemini CLI, build it in parallel under the owner's direction: the rules they share
