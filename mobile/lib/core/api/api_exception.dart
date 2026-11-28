@@ -154,13 +154,14 @@ class ApiException implements Exception {
 ///
 /// Per `docs/api.md`, 409 Conflict responses carry a user-facing Spanish
 /// `detail`; for other HTTP errors, non-localized ProblemDetails `detail`
-/// strings fall back to a generic Spanish message.
+/// or `errors` validation strings fall back to a generic Spanish message.
 String userErrorMessage(Object error) {
   if (error is ApiException) {
     if (error.isConflict) {
       return error.detail ?? error.message;
     }
-    if (error.statusCode != null && error.detail != null) {
+    if (error.statusCode != null &&
+        (error.detail != null || error.validationErrors != null)) {
       return ApiException.defaultMessageForStatus(error.statusCode);
     }
     return error.message;

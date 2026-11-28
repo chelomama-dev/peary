@@ -207,6 +207,21 @@ void main() {
       );
     });
 
+    test('returns generic Spanish message for 400 with errors and no detail', () {
+      final ex = ApiException.fromProblemDetails(
+        {
+          'title': 'One or more validation errors occurred.',
+          'status': 400,
+          'errors': {
+            'name': ['The Name field is required.'],
+          },
+        },
+        statusCode: 400,
+      );
+
+      expect(userErrorMessage(ex), 'Los datos enviados no son válidos.');
+    });
+
     test('returns generic Spanish message for non-ApiException errors', () {
       expect(
         userErrorMessage(StateError('boom')),

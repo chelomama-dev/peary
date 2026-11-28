@@ -5,19 +5,42 @@ import 'package:peary/core/timezone/device_time_zone.dart';
 void main() {
   group('PlatformDeviceTimeZoneReader', () {
     test('returns trimmed IANA time zone when available', () async {
-      final reader = PlatformDeviceTimeZoneReader(
-        readTimeZone: () async => '  Europe/Madrid  ',
-      );
-
-      expect(await reader.getLocalTimeZone(), 'Europe/Madrid');
+      for (final raw in [
+        '  Europe/Madrid  ',
+        'UTC',
+        'America/Argentina/Buenos_Aires',
+        'America/Port-au-Prince',
+        'Etc/GMT+2',
+      ]) {
+        final reader = PlatformDeviceTimeZoneReader(
+          readTimeZone: () async => raw,
+        );
+        expect(await reader.getLocalTimeZone(), raw.trim());
+      }
     });
 
-    test('falls back to UTC when time zone is empty', () async {
-      final reader = PlatformDeviceTimeZoneReader(
-        readTimeZone: () async => '   ',
-      );
-
-      expect(await reader.getLocalTimeZone(), kFallbackTimeZone);
+    test('falls back to UTC for empty or non-IANA time zone IDs', () async {
+      for (final raw in [
+        '   ',
+        'GMT+01:00',
+        'GMT-05:00',
+        'UTC+02:00',
+        'CET',
+        'GMT',
+        'Etc/Unknown',
+        'Europe/',
+        '/Madrid',
+        'Europe/Mad rid',
+      ]) {
+        final reader = PlatformDeviceTimeZoneReader(
+          readTimeZone: () async => raw,
+        );
+        expect(
+          await reader.getLocalTimeZone(),
+          kFallbackTimeZone,
+          reason: 'Expected "$raw" to fall back to UTC',
+        );
+      }
     });
 
     test('falls back to UTC when platform plugin is missing or fails', () async {
