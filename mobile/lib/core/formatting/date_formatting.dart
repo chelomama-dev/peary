@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:timezone/data/latest.dart' as tz_data;
+import 'package:timezone/data/latest_10y.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 const String kSpanishLocale = 'es_ES';
@@ -10,7 +10,12 @@ final RegExp _apiTimePattern = RegExp(r'^\d{2}:\d{2}$');
 
 bool _timeZonesInitialized = false;
 
-void _ensureTimeZonesInitialized() {
+/// Initializes the embedded IANA time-zone database (idempotent).
+///
+/// Called once in `main()` before `runApp` so the first frame does not pay the
+/// initialization cost on the UI thread; also called lazily as a fallback in
+/// unit tests that invoke [todayInTimeZone] directly.
+void initializeAppTimeZones() {
   if (!_timeZonesInitialized) {
     tz_data.initializeTimeZones();
     _timeZonesInitialized = true;
@@ -25,7 +30,7 @@ void _ensureTimeZonesInitialized() {
 DateTime todayInTimeZone(String? timeZone, {DateTime? now}) {
   final instant = now ?? DateTime.now();
   if (timeZone != null && timeZone.isNotEmpty) {
-    _ensureTimeZonesInitialized();
+    initializeAppTimeZones();
     try {
       final location = tz.getLocation(timeZone);
       final zoned = tz.TZDateTime.from(instant.toUtc(), location);
@@ -36,6 +41,40 @@ DateTime todayInTimeZone(String? timeZone, {DateTime? now}) {
   }
   final local = instant.toLocal();
   return DateTime(local.year, local.month, local.day);
+}
+
+/// Returns the duration from [now] (defaults to `DateTime.now()`) until the
+/// start of the next calendar day (`00:00`) in the given IANA [timeZone].
+///
+/// Falls back to the device's local time zone if [timeZone] is null, empty, or
+/// unrecognized.
+Duration durationUntilNextMidnight(String? timeZone, {DateTime? now}) {
+  final instant = now ?? DateTime.now();
+  if (timeZone != null && timeZone.isNotEmpty) {
+    initializeAppTimeZones();
+    try {
+      final location = tz.getLocation(timeZone);
+      final zonedNow = tz.TZDateTime.from(instant.toUtc(), location);
+      final nextMidnight = tz.TZDateTime(
+        location,
+        zonedNow.year,
+        zonedNow.month,
+        zonedNow.day + 1,
+      );
+      final diff = nextMidnight.difference(zonedNow);
+      return diff > Duration.zero ? diff : const Duration(seconds: 1);
+    } on tz.LocationNotFoundException {
+      // Fall back to the device's local time zone below.
+    }
+  }
+  final localNow = instant.toLocal();
+  final nextLocalMidnight = DateTime(
+    localNow.year,
+    localNow.month,
+    localNow.day + 1,
+  );
+  final diff = nextLocalMidnight.difference(localNow);
+  return diff > Duration.zero ? diff : const Duration(seconds: 1);
 }
 
 /// Parses an API date (`"yyyy-MM-dd"`, in the group's time zone) into a

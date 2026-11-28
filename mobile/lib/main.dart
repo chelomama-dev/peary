@@ -7,6 +7,7 @@ import 'core/formatting/date_formatting.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  initializeAppTimeZones();
   await initializeDateFormatting(kSpanishLocale);
   runApp(
     ProviderScope(
