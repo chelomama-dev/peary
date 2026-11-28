@@ -117,6 +117,29 @@ void main() {
       expect(group.members, hasLength(2));
     });
 
+    test('getGroup parses a member with null name and null email', () async {
+      final json = _sampleGroupJson();
+      json['members'] = <Map<String, dynamic>>[
+        ...(json['members'] as List<Map<String, dynamic>>),
+        {
+          'userId': '9d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a',
+          'name': null,
+          'email': null,
+          'role': 'member',
+          'joinedAt': '2026-11-27T11:00:00Z',
+        },
+      ];
+      final adapter = _FakeHttpAdapter((_) => _jsonResponse(json));
+      final repo = _buildRepo(adapter);
+
+      final group = await repo.getGroup(groupId);
+
+      expect(group.members, hasLength(3));
+      expect(group.members.last.name, isNull);
+      expect(group.members.last.email, isNull);
+      expect(group.members.last.displayName, 'Sin nombre');
+    });
+
     test('createGroup sends POST /api/groups with name and timeZone (201)',
         () async {
       final adapter = _FakeHttpAdapter(

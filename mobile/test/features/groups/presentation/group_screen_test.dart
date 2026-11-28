@@ -198,6 +198,85 @@ void main() {
     expect(find.textContaining('Invitado por Alguien'), findsOneWidget);
   });
 
+  testWidgets(
+      'shows Sin nombre and omits null email subtitles for members with nullable name/email',
+      (tester) async {
+    const me = MeResponse(
+      userId: 'user-1',
+      name: 'Roberto',
+      email: null,
+      groups: [
+        GroupSummary(
+          groupId: 'grp-casa',
+          name: 'Casa',
+          role: GroupRole.admin,
+          memberCount: 3,
+        ),
+      ],
+      invitations: [],
+    );
+
+    final group = GroupDetail(
+      groupId: 'grp-casa',
+      name: 'Casa',
+      timeZone: 'Europe/Madrid',
+      myRole: GroupRole.admin,
+      createdAt: DateTime.utc(2026, 11, 25, 10, 0),
+      members: [
+        GroupMember(
+          userId: 'user-1',
+          name: 'Roberto',
+          email: null,
+          role: GroupRole.admin,
+          joinedAt: DateTime.utc(2026, 11, 25, 10, 0),
+        ),
+        GroupMember(
+          userId: 'user-2',
+          name: null,
+          email: 'lucia@example.com',
+          role: GroupRole.member,
+          joinedAt: DateTime.utc(2026, 11, 26, 10, 0),
+        ),
+        GroupMember(
+          userId: 'user-3',
+          name: null,
+          email: null,
+          role: GroupRole.member,
+          joinedAt: DateTime.utc(2026, 11, 27, 10, 0),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          meRepositoryProvider.overrideWithValue(_StubMeRepository(me)),
+          groupsRepositoryProvider
+              .overrideWithValue(_StubGroupsRepository(group)),
+          invitationsRepositoryProvider
+              .overrideWithValue(const _StubInvitationsRepository()),
+        ],
+        child: const MaterialApp(
+          locale: Locale('es', 'ES'),
+          supportedLocales: [Locale('es', 'ES')],
+          localizationsDelegates: [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: GroupScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Roberto (tú)'), findsOneWidget);
+    expect(find.text('lucia@example.com'), findsOneWidget);
+    expect(find.text('Sin nombre'), findsOneWidget);
+    expect(find.textContaining('null'), findsNothing);
+  });
+
   testWidgets('admin can rename group via dialog', (tester) async {
     final store = DemoStore(now: DateTime(2026, 11, 25, 12, 0));
 

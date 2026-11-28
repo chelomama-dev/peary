@@ -113,6 +113,39 @@ void main() {
     expect(find.text('No tienes invitaciones pendientes'), findsOneWidget);
   });
 
+  testWidgets('empty state handles null user email without showing null',
+      (tester) async {
+    final repo = _ConfigurableMeRepository(
+      onGetMe: () async => const MeResponse(
+        userId: 'u1',
+        name: 'Roberto',
+        email: null,
+        groups: [],
+        invitations: [],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          meRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: _wrapWithApp(const PendingInvitationsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No tienes invitaciones pendientes'), findsOneWidget);
+    expect(
+      find.text(
+        'Cuando alguien te invite a un grupo con tu correo electrónico, aparecerá aquí.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('null'), findsNothing);
+  });
+
   testWidgets('accepting invitation refreshes me and switches selected group',
       (tester) async {
     final store = DemoStore(now: DateTime(2026, 11, 25, 12, 0));

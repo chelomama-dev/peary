@@ -575,11 +575,15 @@ class _MemberTile extends StatelessWidget {
     final initial = member.displayName.characters.first.toUpperCase();
     final title =
         isCurrentUser ? '${member.displayName} (tú)' : member.displayName;
-    final hasSeparateName =
-        member.name != null && member.name!.trim().isNotEmpty;
+    final trimmedEmail = member.email?.trim();
+    final hasSeparateEmail =
+        member.name != null &&
+        member.name!.trim().isNotEmpty &&
+        trimmedEmail != null &&
+        trimmedEmail.isNotEmpty;
     final joinedText = 'Desde el ${formatUtcDateLocal(member.joinedAt)}';
     final subtitleText =
-        hasSeparateName ? '${member.email}\n$joinedText' : joinedText;
+        hasSeparateEmail ? '$trimmedEmail\n$joinedText' : joinedText;
 
     return ListTile(
       leading: CircleAvatar(
@@ -587,7 +591,7 @@ class _MemberTile extends StatelessWidget {
       ),
       title: Text(title),
       subtitle: Text(subtitleText),
-      isThreeLine: hasSeparateName,
+      isThreeLine: hasSeparateEmail,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

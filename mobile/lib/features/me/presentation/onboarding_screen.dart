@@ -117,7 +117,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             padding: const EdgeInsets.all(20),
             children: [
               Text(
-                'Hola, ${me.displayName}',
+                (me.name?.trim().isNotEmpty ?? false) ||
+                        (me.email?.trim().isNotEmpty ?? false)
+                    ? 'Hola, ${me.displayName}'
+                    : 'Hola',
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),

@@ -317,8 +317,12 @@ class DemoStore {
   }
 
   MeResponse getMe() {
-    final summaries = _groups.values
+    final nowUtc = _now.toUtc();
+    final memberGroups = _groups.values
         .where((g) => g.members.any((m) => m.userId == currentUserId))
+        .toList();
+    final memberGroupIds = memberGroups.map((g) => g.groupId).toSet();
+    final summaries = memberGroups
         .map(
           (g) => GroupSummary(
             groupId: g.groupId,
@@ -330,12 +334,21 @@ class DemoStore {
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
+    final openInvitations = _invitations
+        .where(
+          (inv) =>
+              inv.expiresAt.isAfter(nowUtc) &&
+              !memberGroupIds.contains(inv.group.groupId),
+        )
+        .toList()
+      ..sort((a, b) => b.expiresAt.compareTo(a.expiresAt));
+
     return MeResponse(
       userId: currentUserId,
       name: currentUserName,
       email: currentUserEmail,
       groups: summaries,
-      invitations: List.unmodifiable(_invitations),
+      invitations: List.unmodifiable(openInvitations),
     );
   }
 
@@ -581,7 +594,7 @@ class DemoStore {
     }
 
     final email = request.email.trim().toLowerCase();
-    if (group.members.any((m) => m.email.toLowerCase() == email)) {
+    if (group.members.any((m) => m.email?.toLowerCase() == email)) {
       throw const ApiException(
         statusCode: 409,
         detail: 'Esa persona ya es miembro del grupo.',
@@ -607,6 +620,9 @@ class DemoStore {
       return CreateInvitationResult(invitation: renewed, isRenewed: true);
     }
 
+    list.removeWhere(
+      (inv) => inv.email.toLowerCase() == email && !inv.expiresAt.isAfter(nowUtc),
+    );
     final created = GroupInvitation(
       invitationId: _nextId('00004000'),
       email: email,

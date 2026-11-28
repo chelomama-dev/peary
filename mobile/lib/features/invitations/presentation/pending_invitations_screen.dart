@@ -103,6 +103,10 @@ class _PendingInvitationsScreenState
         ),
         data: (me) {
           if (me.invitations.isEmpty) {
+            final email = me.email?.trim();
+            final emptyMessage = email != null && email.isNotEmpty
+                ? 'Cuando alguien te invite a un grupo con tu correo ($email), aparecerá aquí.'
+                : 'Cuando alguien te invite a un grupo con tu correo electrónico, aparecerá aquí.';
             return RefreshIndicator(
               onRefresh: _refresh,
               child: LayoutBuilder(
@@ -116,8 +120,7 @@ class _PendingInvitationsScreenState
                       child: EmptyView(
                         icon: Icons.mail_outline,
                         title: 'No tienes invitaciones pendientes',
-                        message:
-                            'Cuando alguien te invite a un grupo con tu correo (${me.email}), aparecerá aquí.',
+                        message: emptyMessage,
                       ),
                     ),
                   );

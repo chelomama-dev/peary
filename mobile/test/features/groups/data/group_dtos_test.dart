@@ -44,6 +44,40 @@ void main() {
       expect(group.members[1].role, GroupRole.member);
     });
 
+    test('parses nullable email on GroupMember and falls back to Sin nombre', () {
+      final namedWithoutEmail = GroupMember.fromJson({
+        'userId': 'u-1',
+        'name': 'Roberto',
+        'email': null,
+        'role': 'admin',
+        'joinedAt': '2026-11-25T17:46:00Z',
+      });
+      final unnamedAndNoEmail = GroupMember.fromJson({
+        'userId': 'u-2',
+        'name': null,
+        'email': null,
+        'role': 'member',
+        'joinedAt': '2026-11-26T09:12:00Z',
+      });
+      final blankBoth = GroupMember.fromJson({
+        'userId': 'u-3',
+        'name': '   ',
+        'email': '   ',
+        'role': 'member',
+        'joinedAt': '2026-11-26T09:12:00Z',
+      });
+
+      expect(namedWithoutEmail.email, isNull);
+      expect(namedWithoutEmail.displayName, 'Roberto');
+
+      expect(unnamedAndNoEmail.name, isNull);
+      expect(unnamedAndNoEmail.email, isNull);
+      expect(unnamedAndNoEmail.displayName, 'Sin nombre');
+      expect(unnamedAndNoEmail.toJson()['email'], isNull);
+
+      expect(blankBoth.displayName, 'Sin nombre');
+    });
+
     test('serializes CreateGroupRequest matching docs/api.md', () {
       const request = CreateGroupRequest(
         name: 'Casa',

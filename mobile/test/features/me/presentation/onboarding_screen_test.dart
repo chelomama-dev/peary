@@ -117,6 +117,40 @@ void main() {
     expect(find.textContaining('Invitado por Lucía'), findsOneWidget);
   });
 
+  testWidgets('renders greeting cleanly when user name and email are null',
+      (tester) async {
+    const me = MeResponse(
+      userId: 'user-1',
+      name: null,
+      email: null,
+      groups: [],
+      invitations: [],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          meRepositoryProvider.overrideWithValue(_StubMeRepository(me)),
+        ],
+        child: const MaterialApp(
+          locale: Locale('es', 'ES'),
+          supportedLocales: [Locale('es', 'ES')],
+          localizationsDelegates: [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: OnboardingScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hola'), findsOneWidget);
+    expect(find.textContaining('null'), findsNothing);
+  });
+
   testWidgets('creating a group from onboarding sends phone IANA time zone and enters app',
       (tester) async {
     final store = DemoStore(

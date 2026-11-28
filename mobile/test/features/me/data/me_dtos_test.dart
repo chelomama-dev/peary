@@ -70,6 +70,31 @@ void main() {
       expect(me.displayName, 'ana@example.com');
     });
 
+    test('handles nullable email on MeResponse with and without name', () {
+      final namedWithoutEmail = MeResponse.fromJson({
+        'userId': 'user-1',
+        'name': 'Roberto',
+        'email': null,
+        'groups': <Map<String, dynamic>>[],
+        'invitations': <Map<String, dynamic>>[],
+      });
+      final unnamedWithoutEmail = MeResponse.fromJson({
+        'userId': 'user-2',
+        'name': null,
+        'email': null,
+        'groups': <Map<String, dynamic>>[],
+        'invitations': <Map<String, dynamic>>[],
+      });
+
+      expect(namedWithoutEmail.email, isNull);
+      expect(namedWithoutEmail.displayName, 'Roberto');
+      expect(namedWithoutEmail.toJson()['email'], isNull);
+
+      expect(unnamedWithoutEmail.name, isNull);
+      expect(unnamedWithoutEmail.email, isNull);
+      expect(unnamedWithoutEmail.displayName, 'Sin nombre');
+    });
+
     test('handles nullable invitedBy falling back to Alguien', () {
       final nullInviter = PendingInvitation.fromJson({
         'invitationId': 'inv-1',
