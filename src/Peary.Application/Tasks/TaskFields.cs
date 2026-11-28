@@ -19,13 +19,18 @@ internal sealed record TaskFields(
 {
     private static readonly TaskDetails Empty = new(string.Empty, null, null, null, null, TaskRecurrence.None, null);
 
+    /// <summary>It sets an assignee (not only clears it): checking them needs the group's members.</summary>
+    public bool AssignsSomeone => AssigneeId is { IsSet: true, Value: not null };
+
     /// <summary>
     /// The task's details once these fields are applied on top of <paramref name="current"/> (null for a new task),
     /// checked as a whole: e.g. clearing the date of a task with a time is an error on <c>dueTime</c>.
     /// </summary>
-    /// <param name="group">The task's group: a new assignee must be one of its members.</param>
+    /// <param name="group">
+    /// The task's group: a new assignee must be one of its members. Only needed when <see cref="AssignsSomeone"/>.
+    /// </param>
     /// <exception cref="ValidationException">With every error at once, by contract field name.</exception>
-    public TaskDetails Resolve(TaskDetails? current, Group group)
+    public TaskDetails Resolve(TaskDetails? current, Group? group)
     {
         var validation = new Validation();
         var details = current ?? Empty;
@@ -56,6 +61,11 @@ internal sealed record TaskFields(
             assigneeId = null;
             if (AssigneeId.Value is not null)
             {
+                if (group is null)
+                {
+                    throw new InvalidOperationException("Assigning someone needs the group, to check they're a member.");
+                }
+
                 var valid = Guid.TryParse(AssigneeId.Value, out var parsed) && group.IsMember(parsed);
                 validation.Check(valid, "assigneeId", "The assignee must be a member of the group.");
                 assigneeId = valid ? parsed : null;

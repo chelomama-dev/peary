@@ -150,6 +150,70 @@ public class TaskItemTests
     }
 
     [Fact]
+    public void Change_AfterReopening_ToNotRepeat_ForgetsTheNextTask()
+    {
+        var task = TaskItem.Create(
+            GroupId, Details(dueDate: new DateOnly(2026, 11, 26), recurrence: TaskRecurrence.Daily), Ana, Now);
+        task.Complete(Ana, Now, Today);
+        task.Reopen(Now);
+
+        task.Change(task.Details with { Recurrence = TaskRecurrence.None }, Now);
+
+        Assert.Null(task.NextTaskId);
+        Assert.False(task.CompletionCreatesNext);
+        Assert.Null(task.Complete(Ana, Now, today: null));
+    }
+
+    [Fact]
+    public void Change_AfterReopening_TheDueDateOrRecurrence_StartsAFreshSeries()
+    {
+        var byDate = TaskItem.Create(
+            GroupId, Details(dueDate: new DateOnly(2026, 11, 26), recurrence: TaskRecurrence.Daily), Ana, Now);
+        var oldNext = byDate.Complete(Ana, Now, Today)!;
+        byDate.Reopen(Now);
+        byDate.Change(byDate.Details with { DueDate = new DateOnly(2026, 12, 10) }, Now);
+
+        var byRecurrence = TaskItem.Create(
+            GroupId, Details(dueDate: new DateOnly(2026, 11, 26), recurrence: TaskRecurrence.Daily), Ana, Now);
+        byRecurrence.Complete(Ana, Now, Today);
+        byRecurrence.Reopen(Now);
+        byRecurrence.Change(byRecurrence.Details with { Recurrence = TaskRecurrence.Weekly }, Now);
+
+        var freshByDate = byDate.Complete(Ana, Now, Today);
+        var freshByRecurrence = byRecurrence.Complete(Ana, Now, Today);
+
+        Assert.NotNull(freshByDate);
+        Assert.NotEqual(oldNext.Id, freshByDate.Id);
+        Assert.Equal(new DateOnly(2026, 12, 11), freshByDate.DueDate);
+        Assert.Equal(new DateOnly(2026, 12, 3), freshByRecurrence?.DueDate);
+    }
+
+    [Fact]
+    public void Change_AfterReopening_SomethingElse_KeepsTheNextTask()
+    {
+        var task = TaskItem.Create(
+            GroupId, Details(dueDate: new DateOnly(2026, 11, 26), recurrence: TaskRecurrence.Daily), Ana, Now);
+        var next = task.Complete(Ana, Now, Today)!;
+        task.Reopen(Now);
+
+        task.Change(task.Details with { Title = "Otra cosa", Notes = "Notas", DueTime = new TimeOnly(9, 0) }, Now);
+
+        Assert.Equal(next.Id, task.NextTaskId);
+        Assert.Null(task.Complete(Ana, Now, today: null));
+    }
+
+    [Fact]
+    public void Complete_CreatingTheNext_NeedsToday()
+    {
+        var task = TaskItem.Create(
+            GroupId, Details(dueDate: new DateOnly(2026, 11, 26), recurrence: TaskRecurrence.Daily), Ana, Now);
+
+        Assert.True(task.CompletionCreatesNext);
+        Assert.Throws<ArgumentNullException>(() => task.Complete(Ana, Now, today: null));
+        Assert.False(task.IsDone);
+    }
+
+    [Fact]
     public void Complete_TwiceOrReopen_AnOpenTask_IsABusinessRuleError()
     {
         var task = TaskItem.Create(GroupId, Details(), Ana, Now);

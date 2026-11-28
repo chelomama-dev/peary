@@ -85,7 +85,8 @@ public sealed class TaskItem
 
     /// <summary>
     /// The task the first completion of a repeating task created, so completing it again after reopening it doesn't
-    /// create a second one.
+    /// create a second one. Cleared when the series changes (its due date or recurrence): the next completion then
+    /// creates a fresh next task, or none if it doesn't repeat anymore.
     /// </summary>
     public Guid? NextTaskId { get; private set; }
 
@@ -96,6 +97,9 @@ public sealed class TaskItem
     public DateTime UpdatedAt { get; private set; }
 
     public bool IsDone => Status == TaskItemStatus.Done;
+
+    /// <summary>Whether completing it now creates the next task of its series (see <see cref="Complete"/>).</summary>
+    public bool CompletionCreatesNext => !IsDone && Recurrence != TaskRecurrence.None && NextTaskId is null;
 
     /// <exception cref="ArgumentException">The details break a rule of <see cref="TaskDetails"/>.</exception>
     public static TaskItem Create(Guid groupId, TaskDetails details, Guid createdById, DateTime now)
@@ -112,9 +116,16 @@ public sealed class TaskItem
         EnsureOpen();
 
         var dueDateBefore = DueDate;
+        var recurrenceBefore = Recurrence;
         Apply(details);
         // A new date starts the series again from its day; same date keeps the day the series started on
         DayOfMonth = DueDate is null ? null : DueDate == dueDateBefore ? DayOfMonth : DueDate.Value.Day;
+        if (DueDate != dueDateBefore || Recurrence != recurrenceBefore)
+        {
+            // Reopened and changed: the next task the first completion created belongs to the old series
+            NextTaskId = null;
+        }
+
         UpdatedAt = now;
     }
 
@@ -133,13 +144,23 @@ public sealed class TaskItem
     /// Marks it done by <paramref name="userId"/>. If it repeats and this is its first completion, returns the next
     /// task of the series: the same details, open, with the next due date.
     /// </summary>
-    /// <param name="today">Today in the group's time zone, so the next task isn't already overdue.</param>
+    /// <param name="today">
+    /// Today in the group's time zone, so the next task isn't already overdue. Needed only when
+    /// <see cref="CompletionCreatesNext"/>.
+    /// </param>
     /// <exception cref="DomainException">It is already done.</exception>
-    public TaskItem? Complete(Guid userId, DateTime now, DateOnly today)
+    /// <exception cref="ArgumentNullException">It creates the next task and <paramref name="today"/> is null.</exception>
+    public TaskItem? Complete(Guid userId, DateTime now, DateOnly? today)
     {
         if (IsDone)
         {
             throw new DomainException("Esta tarea ya está hecha.");
+        }
+
+        var createsNext = CompletionCreatesNext;
+        if (createsNext && today is null)
+        {
+            throw new ArgumentNullException(nameof(today), "Completing it creates the next task: today is needed.");
         }
 
         Status = TaskItemStatus.Done;
@@ -147,7 +168,7 @@ public sealed class TaskItem
         CompletedById = userId;
         UpdatedAt = now;
 
-        if (Recurrence == TaskRecurrence.None || NextTaskId is not null)
+        if (!createsNext)
         {
             return null;
         }
@@ -155,7 +176,7 @@ public sealed class TaskItem
         var next = new TaskItem(Guid.CreateVersion7(), GroupId, CreatedById, now);
         next.Apply(Details with
         {
-            DueDate = TaskSchedule.NextDueDate(Recurrence, DueDate!.Value, DayOfMonth!.Value, today),
+            DueDate = TaskSchedule.NextDueDate(Recurrence, DueDate!.Value, DayOfMonth!.Value, today!.Value),
         });
         next.DayOfMonth = DayOfMonth;
         NextTaskId = next.Id;

@@ -182,6 +182,114 @@ public class TaskHandlerTests
     }
 
     [Fact]
+    public async Task Complete_AgainAfterReopeningAndStoppingTheRepeat_HasNoNext()
+    {
+        await EnterGroupAsync();
+        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
+        await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        await NewReopenHandler().HandleAsync(task.Id, CancellationToken.None);
+        await NewChangeHandler().HandleAsync(
+            task.Id,
+            new ChangeTaskRequest(default, default, default, default, default, "none", default),
+            CancellationToken.None);
+
+        var again = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+
+        Assert.Null(again.Next);
+        Assert.Equal(2, _store.Tasks.Count);
+    }
+
+    [Fact]
+    public async Task Complete_AgainAfterTheNextWasDeleted_HasNoNext_AndCreatesNone()
+    {
+        await EnterGroupAsync();
+        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
+        var first = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        await NewReopenHandler().HandleAsync(task.Id, CancellationToken.None);
+        await new DeleteTaskHandler(_context, _store, _store).HandleAsync(first.Next!.TaskId, CancellationToken.None);
+
+        var again = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+
+        Assert.Null(again.Next);
+        Assert.Equal([task.Id], _store.Tasks.Select(t => t.Id));
+    }
+
+    [Theory]
+    [InlineData("dueDate", "2026-12-08")]
+    [InlineData("recurrence", "daily")]
+    public async Task Complete_AgainAfterReopeningAndChangingTheSeries_CreatesAFreshNext(string field, string value)
+    {
+        await EnterGroupAsync();
+        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
+        var first = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        await NewReopenHandler().HandleAsync(task.Id, CancellationToken.None);
+        await NewChangeHandler().HandleAsync(
+            task.Id,
+            field == "dueDate"
+                ? new ChangeTaskRequest(default, default, default, value, default, default, default)
+                : new ChangeTaskRequest(default, default, default, default, default, value, default),
+            CancellationToken.None);
+
+        var again = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+
+        Assert.NotNull(again.Next);
+        Assert.NotEqual(first.Next!.TaskId, again.Next.TaskId);
+        Assert.Equal(field == "dueDate" ? "2026-12-15" : "2026-12-02", again.Next.DueDate);
+        Assert.Equal(3, _store.Tasks.Count);
+    }
+
+    [Theory]
+    [InlineData("1999-12-31")]
+    [InlineData("2101-01-01")]
+    [InlineData("0001-01-01")]
+    [InlineData("9999-12-31")]
+    public async Task Create_OrChange_WithADueDateOutOfRange_IsAValidationErrorOnTheDate(string dueDate)
+    {
+        await EnterGroupAsync();
+        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
+
+        var create = await Assert.ThrowsAsync<ValidationException>(() => NewCreateHandler().HandleAsync(
+            new CreateTaskRequest("Tarea", null, null, dueDate, "10:00", "daily", 5), CancellationToken.None));
+        var change = await Assert.ThrowsAsync<ValidationException>(() => NewChangeHandler().HandleAsync(
+            task.Id,
+            new ChangeTaskRequest(default, default, default, dueDate, default, default, default),
+            CancellationToken.None));
+
+        Assert.Equal(["dueDate"], create.Errors.Keys);
+        Assert.Equal(["dueDate"], change.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Create_AtTheEdgesOfTheDueDateRange_Works()
+    {
+        await EnterGroupAsync();
+
+        var first = await NewCreateHandler().HandleAsync(
+            new CreateTaskRequest("Tarea", null, null, "2000-01-01", null, null, null), CancellationToken.None);
+        var last = await NewCreateHandler().HandleAsync(
+            new CreateTaskRequest("Tarea", null, null, "2100-12-31", null, null, null), CancellationToken.None);
+
+        Assert.Equal(("2000-01-01", "2100-12-31"), (first.DueDate, last.DueDate));
+    }
+
+    [Fact]
+    public async Task Change_AndComplete_WithoutAssigningOrANextTask_DoNotNeedTheGroup()
+    {
+        await EnterGroupAsync();
+        var task = AddTask(new TaskDetails("Tarea", null, _luis, null, null, TaskRecurrence.None, null));
+        _store.Groups.Clear();
+
+        var changed = await NewChangeHandler().HandleAsync(
+            task.Id,
+            new ChangeTaskRequest("Otra", default, new Optional<string?>(null), default, default, default, default),
+            CancellationToken.None);
+        var completed = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+
+        Assert.Equal(("Otra", null), (changed.Title, changed.Assignee));
+        Assert.Equal("done", completed.Completed.Status);
+    }
+
+    [Fact]
     public async Task List_WithBadParameters_ReportsEachOne()
     {
         await EnterGroupAsync();
@@ -280,6 +388,8 @@ public class TaskHandlerTests
     private ChangeTaskHandler NewChangeHandler() => new(_context, _store, _store, Responses, _notifier, _store, _time);
 
     private CompleteTaskHandler NewCompleteHandler() => new(_context, _store, _store, Responses, _store, _time);
+
+    private ReopenTaskHandler NewReopenHandler() => new(_context, _store, Responses, _store, _time);
 
     private sealed class RecordingNotifier : ITaskNotifier
     {

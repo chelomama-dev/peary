@@ -167,16 +167,7 @@ public sealed class ChangeTaskHandler(
         // Before validating: whatever was sent, a done task can't change
         task.EnsureOpen();
 
-        // Tracked only when the assignee changes: then the group's version is saved too (see CreateTaskHandler)
         var assigneeBefore = task.AssigneeId;
-        var group = request.AssigneeId.IsSet
-            ? await groups.GetAsync(context.GroupId, cancellationToken)
-            : await groups.ReadAsync(context.GroupId, cancellationToken);
-        if (group is null)
-        {
-            throw new NotFoundException($"Group {context.GroupId} was not found.");
-        }
-
         var fields = new TaskFields(
             request.Title,
             request.Notes,
@@ -185,6 +176,16 @@ public sealed class ChangeTaskHandler(
             request.DueTime,
             request.Recurrence,
             request.ReminderMinutesBefore);
+
+        // The group only to assign someone: to check they're a member, and tracked so its version is saved too and
+        // the assignment can't race with them leaving (PearyDbContext). Unassigning or any other change needs neither
+        Group? group = null;
+        if (fields.AssignsSomeone)
+        {
+            group = await groups.GetAsync(context.GroupId, cancellationToken)
+                ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
+        }
+
         task.Change(fields.Resolve(task.Details, group), time.UtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -226,12 +227,20 @@ public sealed class CompleteTaskHandler(
     {
         var task = await tasks.GetAsync(context.GroupId, taskId, cancellationToken)
             ?? throw GetTaskHandler.TaskNotFound(taskId);
-        var group = await groups.ReadAsync(context.GroupId, cancellationToken)
-            ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
-
         var now = time.UtcNow();
-        var nextBefore = task.NextTaskId;
-        var next = task.Complete(context.UserId, now, GroupTimeZone.Today(group.TimeZone, now));
+
+        // The group only for its time zone, when a next task is created. No need to track it against members
+        // leaving (PearyDbContext): the next task copies this one's assignee, and their leaving unassigns this task
+        // too, so the two saves conflict on this task's version whichever goes first
+        DateOnly? today = null;
+        if (task.CompletionCreatesNext)
+        {
+            var group = await groups.ReadAsync(context.GroupId, cancellationToken)
+                ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
+            today = GroupTimeZone.Today(group.TimeZone, now);
+        }
+
+        var next = task.Complete(context.UserId, now, today);
         if (next is not null)
         {
             tasks.Add(next);
@@ -239,8 +248,9 @@ public sealed class CompleteTaskHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Completed again after a reopen: the next task is the one the first completion created, if it's still there
-        if (next is null && nextBefore is { } existing)
+        // Completed again after a reopen: the next task is the one the first completion created, if it's still there.
+        // Changing the series in between clears it (TaskItem.NextTaskId), so it's never one of an old series
+        if (next is null && task.NextTaskId is { } existing)
         {
             next = await tasks.ReadAsync(context.GroupId, existing, cancellationToken);
         }
