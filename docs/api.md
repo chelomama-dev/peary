@@ -278,7 +278,7 @@ the feature doesn't need.
 | `title` | 1 to 200 characters |
 | `notes` | *nullable*, up to 2000 characters |
 | `assignee` | *nullable*: `null` means anyone in the group can do it. Must be a member of the group |
-| `dueDate` | *nullable*: a task with no date is "whenever" |
+| `dueDate` | *nullable*: a task with no date is "whenever". Between `2000-01-01` and `2100-12-31` |
 | `dueTime` | *nullable*: only with `dueDate`. Without it, the task is for the whole day |
 | `recurrence` | `none`, `daily`, `weekly` or `monthly`. Anything but `none` needs `dueDate` |
 | `reminderMinutesBefore` | *nullable*, 0 to 10080 (a week). Needs `dueTime`. The assignee gets a push at that time; if there's no assignee, every member does |
@@ -392,4 +392,4 @@ The title and body come already written in Spanish ("Lucía te ha asignado: Reco
   after expiry is `201`; answered invitations are deleted; devices move between users; `null` in the group PATCH
   (questions from the backend's first PR).
 - 2026-11-28: completing a recurring task late skips past dates; completing again after reopening reuses the
-  first next task; `null` in the task PATCH (questions from the tasks PR).
+  first next task; `null` in the task PATCH; `dueDate` range (questions from the tasks PR).
