@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Local Entra settings (infra/scripts/bootstrap-entra-apps.sh prints them) live in user secrets, never here -->
+    <UserSecretsId>59c734bf-af31-47a8-8e33-571911f481ee</UserSecretsId>
   </PropertyGroup>
 
   <!-- Container image built by the SDK (dotnet publish /t:PublishContainer), no Dockerfile.

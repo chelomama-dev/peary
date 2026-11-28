@@ -298,7 +298,6 @@ API (src/Peary.Api), in user secrets for local runs:
   Entra:Authority = $authority
   Entra:Audience  = $api_app_id
 
-  dotnet user-secrets init --project src/Peary.Api   # once, if the project has no UserSecretsId yet
   dotnet user-secrets set "Entra:Authority" "$authority" --project src/Peary.Api
   dotnet user-secrets set "Entra:Audience" "$api_app_id" --project src/Peary.Api
 
