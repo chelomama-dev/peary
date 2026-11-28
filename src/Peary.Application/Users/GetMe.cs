@@ -57,7 +57,7 @@ public sealed class GetMeHandler(
 
         var groupsById = (await groups.GetManyAsync([.. open.Select(i => i.GroupId).Distinct()], cancellationToken))
             .ToDictionary(g => g.Id);
-        var inviters = (await users.GetManyAsync([.. open.Select(i => i.InvitedById).Distinct()], cancellationToken))
+        var inviters = (await users.GetManyAsync([.. open.Select(i => i.InvitedById).OfType<Guid>().Distinct()], cancellationToken))
             .ToDictionary(u => u.Id);
 
         return
@@ -68,7 +68,7 @@ public sealed class GetMeHandler(
                 .Select(i => new MyInvitationResponse(
                     i.Id,
                     new InvitationGroupResponse(i.GroupId, groupsById[i.GroupId].Name),
-                    inviters.GetValueOrDefault(i.InvitedById)?.Name,
+                    i.InvitedById is { } by ? inviters.GetValueOrDefault(by)?.Name : null,
                     i.ExpiresAt)),
         ];
     }

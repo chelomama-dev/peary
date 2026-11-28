@@ -11,7 +11,7 @@ public sealed class Invitation
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
-    private Invitation(Guid id, Guid groupId, string email, Guid invitedById, DateTime createdAt, DateTime expiresAt)
+    private Invitation(Guid id, Guid groupId, string email, Guid? invitedById, DateTime createdAt, DateTime expiresAt)
     {
         Id = id;
         GroupId = groupId;
@@ -28,8 +28,11 @@ public sealed class Invitation
     /// <summary>Trimmed and lowercased.</summary>
     public string Email { get; private set; }
 
-    /// <summary>The admin who sent it, or renewed it last.</summary>
-    public Guid InvitedById { get; private set; }
+    /// <summary>
+    /// The admin who sent it, or renewed it last. Null once that user's account is deleted: the invitation stays
+    /// valid, it just no longer says who sent it.
+    /// </summary>
+    public Guid? InvitedById { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
 
