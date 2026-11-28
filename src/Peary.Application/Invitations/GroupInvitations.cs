@@ -32,7 +32,7 @@ public sealed class ListInvitationsHandler(
 
 /// <summary>
 /// <c>POST /api/groups/{groupId}/invitations</c> (admin). Renews the open invitation for the same address if
-/// there is one; 409 if the address already belongs to a member. No email is sent (ADR 0002).
+/// there is one, replaces an expired one; 409 if the address already belongs to a member. No email is sent (ADR 0002).
 /// </summary>
 public sealed class InviteHandler(
     GroupContext context,
@@ -67,14 +67,20 @@ public sealed class InviteHandler(
 
         var invitation = await invitations.FindByEmailAsync(context.GroupId, email, cancellationToken);
         var created = invitation is null || invitation.IsExpired(now);
-        if (invitation is null)
+        if (created)
         {
+            // An expired one is replaced in the same save (one invitation per address and group)
+            if (invitation is not null)
+            {
+                invitations.Remove(invitation);
+            }
+
             invitation = Invitation.Create(context.GroupId, email, me.Id, now);
             invitations.Add(invitation);
         }
         else
         {
-            invitation.Renew(me.Id, now);
+            invitation!.Renew(me.Id, now);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

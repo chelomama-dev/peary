@@ -55,13 +55,15 @@ public sealed class Invitation
     public bool IsFor(string? email) => EmailAddress.Normalize(email) == Email;
 
     /// <summary>
-    /// Inviting the same address again: 7 more days from now. An expired one starts over, as if it were new.
+    /// Inviting the same address again while this one is open: 7 more days from now. An expired one isn't renewed
+    /// but replaced by a new invitation, with a new ID (docs/api.md).
     /// </summary>
+    /// <exception cref="InvalidOperationException">It has expired.</exception>
     public void Renew(Guid invitedById, DateTime now)
     {
         if (IsExpired(now))
         {
-            CreatedAt = now;
+            throw new InvalidOperationException($"Invitation {Id} has expired: replace it instead of renewing it.");
         }
 
         InvitedById = invitedById;

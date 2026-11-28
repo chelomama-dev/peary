@@ -42,14 +42,11 @@ public class InvitationTests
     }
 
     [Fact]
-    public void Renew_AfterExpiry_StartsOver()
+    public void Renew_AfterExpiry_IsNotAllowed()
     {
         var invitation = Invitation.Create(Guid.NewGuid(), "lucia@example.com", Guid.NewGuid(), Now);
 
-        invitation.Renew(Guid.NewGuid(), Now.AddDays(30));
-
-        Assert.Equal(Now.AddDays(30), invitation.CreatedAt);
-        Assert.Equal(Now.AddDays(37), invitation.ExpiresAt);
+        Assert.Throws<InvalidOperationException>(() => invitation.Renew(Guid.NewGuid(), Now.AddDays(7)));
     }
 
     [Theory]

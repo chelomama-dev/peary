@@ -172,17 +172,19 @@ public class HandlerTests
     }
 
     [Fact]
-    public async Task Invite_AgainAfterExpiry_CountsAsCreated()
+    public async Task Invite_AgainAfterExpiry_ReplacesItWithANewOne()
     {
         await EnterNewGroupAsync(Guid.NewGuid(), GroupRole.Member, callerIsCreator: true);
         var handler = NewInviteHandler();
-        await handler.HandleAsync(new InviteRequest("lucia@example.com"), CancellationToken.None);
+        var first = await handler.HandleAsync(new InviteRequest("lucia@example.com"), CancellationToken.None);
 
         _time.UtcNow = Now.AddDays(8);
         var again = await handler.HandleAsync(new InviteRequest("lucia@example.com"), CancellationToken.None);
 
         Assert.True(again.Created);
         Assert.Equal(Now.AddDays(8), again.Invitation.CreatedAt);
+        Assert.NotEqual(first.Invitation.InvitationId, again.Invitation.InvitationId);
+        Assert.Equal(again.Invitation.InvitationId, Assert.Single(_store.Invitations).Id);
     }
 
     [Fact]
