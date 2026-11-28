@@ -21,13 +21,26 @@ internal sealed class GroupMembershipFilter(bool adminOnly) : IEndpointFilter
     }
 }
 
+/// <summary>
+/// Apply them to the <c>/api/groups/{groupId}</c> route group (<see cref="RouteGroupBuilder"/>) so every endpoint
+/// under it is covered, or to a single endpoint (<see cref="RouteHandlerBuilder"/>). The membership is looked up once
+/// per request, so <c>ForAdmins()</c> inside a <c>ForMembers()</c> group only adds the role check.
+/// </summary>
 internal static class GroupMembershipFilterExtensions
 {
-    /// <summary>Any member of the group.</summary>
+    /// <summary>Any member of the group; anyone else gets 404.</summary>
+    public static RouteGroupBuilder ForMembers(this RouteGroupBuilder builder) =>
+        builder.AddEndpointFilter(new GroupMembershipFilter(adminOnly: false));
+
+    /// <summary>Admins of the group only; other members get 403, anyone else 404.</summary>
+    public static RouteGroupBuilder ForAdmins(this RouteGroupBuilder builder) =>
+        builder.AddEndpointFilter(new GroupMembershipFilter(adminOnly: true));
+
+    /// <inheritdoc cref="ForMembers(RouteGroupBuilder)"/>
     public static RouteHandlerBuilder ForMembers(this RouteHandlerBuilder builder) =>
         builder.AddEndpointFilter(new GroupMembershipFilter(adminOnly: false));
 
-    /// <summary>Admins of the group only; other members get 403.</summary>
+    /// <inheritdoc cref="ForAdmins(RouteGroupBuilder)"/>
     public static RouteHandlerBuilder ForAdmins(this RouteHandlerBuilder builder) =>
         builder.AddEndpointFilter(new GroupMembershipFilter(adminOnly: true));
 }

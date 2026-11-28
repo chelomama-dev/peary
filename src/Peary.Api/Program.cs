@@ -46,10 +46,13 @@ app.UseAuthorization();
 app.MapDefaultEndpoints();
 
 // Every API endpoint: a request that loses a race on a save runs again once, then answers 409 (ConflictRetry)
-var api = app.MapGroup("").AddEndpointFilter<ConflictRetryFilter>();
+var api = app.MapGroup("/api").AddEndpointFilter<ConflictRetryFilter>();
+// Every group-scoped endpoint is mapped under this group, so none can skip the membership check (ADR 0002)
+var group = api.MapGroup("/groups/{groupId:guid}").ForMembers();
+
 api.MapMeEndpoints();
-api.MapGroupEndpoints();
-api.MapInvitationEndpoints();
+api.MapGroupEndpoints(group);
+api.MapInvitationEndpoints(group);
 
 if (app.Environment.IsDevelopment())
 {
