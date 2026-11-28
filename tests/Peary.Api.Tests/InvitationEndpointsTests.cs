@@ -181,4 +181,77 @@ public class InvitationEndpointsTests(PearyApiFactory factory)
         var list = await ana.Client.GetFromJsonAsync<InvitationListResponse>($"/api/groups/{piso.GroupId}/invitations");
         Assert.Single(list!.Items);
     }
+
+    [Fact]
+    public async Task ListInviteOrCancel_AsAPlainMember_Returns403()
+    {
+        var ana = factory.CreateUser();
+        var luis = factory.CreateUser("Luis");
+        var group = await ana.CreateGroupAsync();
+        await luis.JoinAsync(ana, group.GroupId);
+        var invitation = await ana.InviteAsync(group.GroupId, $"x-{Guid.NewGuid():N}@example.com");
+        var path = $"/api/groups/{group.GroupId}/invitations";
+
+        var list = await luis.Client.GetAsync(path);
+        var invite = await luis.Client.PostAsJsonAsync(path, new { email = $"y-{Guid.NewGuid():N}@example.com" });
+        var cancel = await luis.Client.DeleteAsync($"{path}/{invitation.InvitationId}");
+
+        await list.AssertProblemAsync(HttpStatusCode.Forbidden);
+        await invite.AssertProblemAsync(HttpStatusCode.Forbidden);
+        await cancel.AssertProblemAsync(HttpStatusCode.Forbidden);
+        var open = await ana.Client.GetFromJsonAsync<InvitationListResponse>(path);
+        Assert.Equal(invitation.InvitationId, Assert.Single(open!.Items).InvitationId);
+    }
+
+    [Fact]
+    public async Task AnExpiredInvitation_IsHidden_CantBeAnswered_AndInvitingAgainReplacesIt()
+    {
+        var ana = factory.CreateUser();
+        var lucia = factory.CreateUser("Lucía");
+        var group = await ana.CreateGroupAsync();
+        var expired = await ana.InviteAsync(group.GroupId, lucia.Email);
+        await factory.ExpireInvitationAsync(expired.InvitationId, TimeSpan.FromMinutes(1));
+
+        var list = await ana.Client.GetFromJsonAsync<InvitationListResponse>($"/api/groups/{group.GroupId}/invitations");
+        var me = await lucia.GetMeAsync();
+        var accept = await lucia.Client.PostAsync($"/api/invitations/{expired.InvitationId}/accept", null);
+        var decline = await lucia.Client.PostAsync($"/api/invitations/{expired.InvitationId}/decline", null);
+
+        Assert.Empty(list!.Items);
+        Assert.Empty(me.Invitations);
+        await accept.AssertProblemAsync(HttpStatusCode.NotFound);
+        await decline.AssertProblemAsync(HttpStatusCode.NotFound);
+
+        var again = await ana.Client.PostAsJsonAsync(
+            $"/api/groups/{group.GroupId}/invitations", new { email = lucia.Email });
+
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+        var renewed = await again.Content.ReadFromJsonAsync<InvitationResponse>();
+        Assert.NotEqual(expired.InvitationId, renewed!.InvitationId);
+        Assert.True(renewed.CreatedAt > expired.CreatedAt - Peary.Domain.Invitations.Invitation.Lifetime);
+        Assert.True(renewed.CreatedAt > DateTime.UtcNow.AddMinutes(-5));
+        Assert.Equal(renewed.InvitationId, Assert.Single((await lucia.GetMeAsync()).Invitations).InvitationId);
+        // The old ID stays dead: only the new invitation can be accepted
+        var oldAccept = await lucia.Client.PostAsync($"/api/invitations/{expired.InvitationId}/accept", null);
+        await oldAccept.AssertProblemAsync(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task InvitedBy_IsNull_WhenTheInviterHasNoName()
+    {
+        var nameless = factory.CreateUser(name: null);
+        var lucia = factory.CreateUser("Lucía");
+        var group = await nameless.CreateGroupAsync();
+
+        var invite = await nameless.Client.PostAsJsonAsync(
+            $"/api/groups/{group.GroupId}/invitations", new { email = lucia.Email });
+        var list = await nameless.Client.GetFromJsonAsync<JsonElement>($"/api/groups/{group.GroupId}/invitations");
+        var me = await lucia.Client.GetFromJsonAsync<JsonElement>("/api/me");
+
+        // Present and null, not left out (docs/api.md: nullable fields are always there)
+        Assert.Equal(JsonValueKind.Null, (await invite.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("invitedBy").ValueKind);
+        Assert.Equal(JsonValueKind.Null, list.GetProperty("items")[0].GetProperty("invitedBy").ValueKind);
+        Assert.Equal(JsonValueKind.Null, me.GetProperty("invitations")[0].GetProperty("invitedBy").ValueKind);
+    }
 }
+

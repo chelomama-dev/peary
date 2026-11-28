@@ -23,8 +23,11 @@ public static class TestTokens
         {
             ["oid"] = settings.ObjectId.ToString(),
             ["sub"] = settings.ObjectId.ToString(),
-            ["name"] = settings.Name,
         };
+        if (settings.Name is not null)
+        {
+            claims["name"] = settings.Name;
+        }
         if (settings.Email is not null)
         {
             claims["email"] = settings.Email;
@@ -54,6 +57,6 @@ public sealed record TokenSettings(string Issuer, string Audience)
     public DateTime Expires { get; init; } = DateTime.UtcNow.AddHours(1);
     public SecurityKey Key { get; init; } = TestTokens.SigningKey;
     public Guid ObjectId { get; init; } = Guid.NewGuid();
-    public string Name { get; init; } = "Test User";
+    public string? Name { get; init; } = "Test User";
     public string? Email { get; init; } = "test.user@example.com";
 }

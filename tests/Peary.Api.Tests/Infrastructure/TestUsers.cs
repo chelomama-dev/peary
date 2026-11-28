@@ -15,7 +15,7 @@ public static class TestUserExtensions
     {
         var id = Guid.NewGuid();
         email ??= $"user-{id:N}@example.com";
-        var token = PearyApiFactory.ValidToken() with { ObjectId = id, Name = name!, Email = email };
+        var token = PearyApiFactory.ValidToken() with { ObjectId = id, Name = name, Email = email };
         return new TestUser(id, name, email, factory.CreateClient(TestTokens.Create(token)));
     }
 

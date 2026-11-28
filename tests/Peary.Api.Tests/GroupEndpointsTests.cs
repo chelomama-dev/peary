@@ -141,6 +141,42 @@ public class GroupEndpointsTests(PearyApiFactory factory)
     }
 
     [Fact]
+    public async Task ChangeGroup_WithNullFields_LeavesThemAsTheyAre()
+    {
+        var ana = factory.CreateUser();
+        var group = await ana.CreateGroupAsync("Casa", "Europe/Madrid");
+
+        var response = await ana.Client.PatchAsJsonAsync(
+            $"/api/groups/{group.GroupId}", new { name = (string?)null, timeZone = (string?)null });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var unchanged = await response.Content.ReadFromJsonAsync<GroupResponse>();
+        Assert.Equal(("Casa", "Europe/Madrid"), (unchanged!.Name, unchanged.TimeZone));
+    }
+
+    [Fact]
+    public async Task GetGroup_AMemberWithoutNameOrEmail_HasThemAsNull()
+    {
+        var ana = factory.CreateUser();
+        var group = await ana.CreateGroupAsync();
+        var id = Guid.NewGuid();
+        var anonymousEmail = $"anon-{id:N}@example.com";
+        // Joins with an email in the token, which later comes without name or email claims
+        await new TestUser(id, null, anonymousEmail, factory.CreateClient(TestTokens.Create(
+            PearyApiFactory.ValidToken() with { ObjectId = id, Name = null, Email = anonymousEmail })))
+            .JoinAsync(ana, group.GroupId);
+        await factory.CreateClient(TestTokens.Create(
+            PearyApiFactory.ValidToken() with { ObjectId = id, Name = null, Email = null })).GetAsync("/api/me");
+
+        var json = await ana.Client.GetFromJsonAsync<JsonElement>($"/api/groups/{group.GroupId}");
+
+        var member = json.GetProperty("members")[1];
+        Assert.Equal(id, member.GetProperty("userId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, member.GetProperty("name").ValueKind);
+        Assert.Equal(JsonValueKind.Null, member.GetProperty("email").ValueKind);
+    }
+
+    [Fact]
     public async Task ChangeGroup_WithInvalidFields_Returns400()
     {
         var ana = factory.CreateUser();

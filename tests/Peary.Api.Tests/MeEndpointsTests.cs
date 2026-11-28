@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Peary.Api.Tests.Infrastructure;
 
 namespace Peary.Api.Tests;
@@ -104,6 +105,90 @@ public class MeEndpointsTests(PearyApiFactory factory)
             $"/api/me/devices/{Guid.NewGuid()}", new { platform = "windows-phone", pushToken = "" });
 
         await response.AssertValidationErrorAsync("platform", "pushToken");
+    }
+
+    [Fact]
+    public async Task GetMe_LeavesOutInvitationsToGroupsIAlreadyBelongTo()
+    {
+        // Ana joined Casa with her old address; an invitation to her new one is still open
+        var luis = factory.CreateUser("Luis");
+        var id = Guid.NewGuid();
+        var oldEmail = $"ana-old-{id:N}@example.com";
+        var newEmail = $"ana-new-{id:N}@example.com";
+        var casa = await luis.CreateGroupAsync("Casa");
+        var piso = await luis.CreateGroupAsync("Piso");
+        var withOldEmail = new TestUser(id, "Ana", oldEmail, ClientFor(id, "Ana", oldEmail));
+        await withOldEmail.JoinAsync(luis, casa.GroupId);
+        await luis.InviteAsync(casa.GroupId, newEmail);
+        var toPiso = await luis.InviteAsync(piso.GroupId, newEmail);
+
+        var me = await ClientFor(id, "Ana", newEmail).GetFromJsonAsync<JsonElement>("/api/me");
+
+        var invitation = Assert.Single(me.GetProperty("invitations").EnumerateArray());
+        Assert.Equal(toPiso.InvitationId, invitation.GetProperty("invitationId").GetGuid());
+    }
+
+    [Fact]
+    public async Task GetMe_ListsInvitationsNewestFirst()
+    {
+        var luis = factory.CreateUser("Luis");
+        var ana = factory.CreateUser("Ana");
+        var older = await luis.InviteAsync((await luis.CreateGroupAsync("Casa")).GroupId, ana.Email);
+        var newer = await luis.InviteAsync((await luis.CreateGroupAsync("Piso")).GroupId, ana.Email);
+
+        var me = await ana.GetMeAsync();
+
+        Assert.Equal([newer.InvitationId, older.InvitationId], me.Invitations.Select(i => i.InvitationId));
+    }
+
+    [Fact]
+    public async Task GetMe_WithoutNameOrEmailClaims_ReturnsThemAsNull()
+    {
+        var response = await factory.CreateClient(TestTokens.Create(PearyApiFactory.ValidToken() with
+        {
+            Name = null, Email = null,
+        })).GetAsync("/api/me");
+
+        var me = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, me.GetProperty("name").ValueKind);
+        Assert.Equal(JsonValueKind.Null, me.GetProperty("email").ValueKind);
+        Assert.Empty(me.GetProperty("invitations").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task RegisterDevice_WithAnEmptyInstallationId_Returns400()
+    {
+        var user = factory.CreateUser();
+
+        var response = await user.Client.PutAsJsonAsync(
+            $"/api/me/devices/{Guid.Empty}", new { platform = "android", pushToken = "token" });
+
+        await response.AssertValidationErrorAsync("installationId");
+    }
+
+    [Fact]
+    public async Task RegisterDevice_AlreadyRegisteredBySomeoneElse_MovesToTheCaller_AndTheyCantDeleteIt()
+    {
+        var ana = factory.CreateUser();
+        var luis = factory.CreateUser();
+        var installationId = Guid.NewGuid();
+        var path = $"/api/me/devices/{installationId}";
+        await ana.Client.PutAsJsonAsync(path, new { platform = "android", pushToken = "ana-token" });
+
+        // Luis signs in on Ana's old phone
+        var takeover = await luis.Client.PutAsJsonAsync(path, new { platform = "android", pushToken = "luis-token" });
+        // Ana signs out from a stale session: a no-op, not an error
+        var staleDelete = await ana.Client.DeleteAsync(path);
+
+        Assert.Equal(HttpStatusCode.NoContent, takeover.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, staleDelete.StatusCode);
+        var device = await factory.WithDbAsync(db => db.Devices.SingleAsync(d => d.InstallationId == installationId));
+        Assert.Equal((luis.Id, "luis-token"), (device.UserId, device.PushToken));
+
+        var luisDelete = await luis.Client.DeleteAsync(path);
+
+        Assert.Equal(HttpStatusCode.NoContent, luisDelete.StatusCode);
+        Assert.False(await factory.WithDbAsync(db => db.Devices.AnyAsync(d => d.InstallationId == installationId)));
     }
 
     private HttpClient ClientFor(Guid id, string name, string email) =>
