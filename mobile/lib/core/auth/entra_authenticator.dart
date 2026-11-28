@@ -73,7 +73,6 @@ class FlutterAppAuthOidcClient implements OidcClient {
           redirectUrl,
           discoveryUrl: discoveryUrl,
           scopes: scopes,
-          promptValues: const ['login'],
         ),
       );
       return OidcTokenResult(
@@ -323,6 +322,7 @@ class EntraAuthenticator implements Authenticator {
 
   StoredAuthSession? _cachedSession;
   bool _loaded = false;
+  int _sessionGeneration = 0;
   Future<String?>? _inFlightRefresh;
 
   @override
@@ -338,12 +338,19 @@ class EntraAuthenticator implements Authenticator {
 
     // Recover a browser sign-in result if Android recreated the activity while
     // the Custom Tab was in the foreground.
+    final generation = _sessionGeneration;
     final resumed = await _oidcClient.resumePendingAuthorization();
+    if (generation != _sessionGeneration) {
+      return false;
+    }
     if (resumed != null &&
         resumed.accessToken != null &&
         resumed.accessToken!.isNotEmpty) {
-      await _saveTokenResult(resumed);
-      return true;
+      final saved = await _saveTokenResult(
+        resumed,
+        expectedGeneration: generation,
+      );
+      return saved != null;
     }
     return false;
   }
@@ -378,7 +385,8 @@ class EntraAuthenticator implements Authenticator {
       return existingRefresh;
     }
 
-    final refreshFuture = _refreshSession(session);
+    final generation = _sessionGeneration;
+    final refreshFuture = _refreshSession(session, generation);
     _inFlightRefresh = refreshFuture;
     try {
       return await refreshFuture;
@@ -412,6 +420,8 @@ class EntraAuthenticator implements Authenticator {
 
   /// Clears locally stored tokens without opening a browser logout tab.
   Future<void> clearLocalSession() async {
+    _sessionGeneration++;
+    _inFlightRefresh = null;
     _cachedSession = null;
     _loaded = true;
     await _tokenStorage.clear();
@@ -424,7 +434,10 @@ class EntraAuthenticator implements Authenticator {
     return _cachedSession;
   }
 
-  Future<String?> _refreshSession(StoredAuthSession current) async {
+  Future<String?> _refreshSession(
+    StoredAuthSession current,
+    int generation,
+  ) async {
     try {
       final result = await _oidcClient.refreshToken(
         clientId: _config.clientId,
@@ -433,9 +446,19 @@ class EntraAuthenticator implements Authenticator {
         refreshToken: current.refreshToken!,
         scopes: _config.scopes,
       );
-      final updated = await _saveTokenResult(result, previous: current);
-      return updated.accessToken;
+      if (generation != _sessionGeneration) {
+        return null;
+      }
+      final updated = await _saveTokenResult(
+        result,
+        previous: current,
+        expectedGeneration: generation,
+      );
+      return updated?.accessToken;
     } on AuthException catch (error) {
+      if (generation != _sessionGeneration) {
+        return null;
+      }
       if (error.isSessionExpired) {
         await clearLocalSession();
         return null;
@@ -444,10 +467,15 @@ class EntraAuthenticator implements Authenticator {
     }
   }
 
-  Future<StoredAuthSession> _saveTokenResult(
+  Future<StoredAuthSession?> _saveTokenResult(
     OidcTokenResult result, {
     StoredAuthSession? previous,
+    int? expectedGeneration,
   }) async {
+    if (expectedGeneration != null &&
+        expectedGeneration != _sessionGeneration) {
+      return null;
+    }
     final accessToken = result.accessToken;
     if (accessToken == null || accessToken.isEmpty) {
       throw const AuthException(
@@ -466,7 +494,19 @@ class EntraAuthenticator implements Authenticator {
           : previous?.idToken,
       expiresAtUtc: result.accessTokenExpirationDateTime?.toUtc(),
     );
+    if (expectedGeneration == null) {
+      _sessionGeneration++;
+    }
+    final writeGeneration = _sessionGeneration;
     await _tokenStorage.write(session);
+    if ((expectedGeneration != null &&
+            expectedGeneration != _sessionGeneration) ||
+        writeGeneration != _sessionGeneration) {
+      if (_cachedSession == null) {
+        await _tokenStorage.clear();
+      }
+      return null;
+    }
     _cachedSession = session;
     _loaded = true;
     return session;

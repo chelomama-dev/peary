@@ -114,7 +114,7 @@ class _FakeOidcClient implements OidcClient {
 }
 
 void main() {
-  const entraConfig = EntraConfig(
+  final entraConfig = EntraConfig(
     tenantId: '11111111-1111-1111-1111-111111111111',
     clientId: '22222222-2222-2222-2222-222222222222',
     apiScope: 'api://33333333-3333-3333-3333-333333333333/access_as_user',
@@ -395,6 +395,120 @@ void main() {
       expect(await authenticator.isSignedIn(), isFalse);
     });
 
+    test('signOut while a refresh is in flight prevents stale tokens from being saved',
+        () async {
+      storage.session = StoredAuthSession(
+        accessToken: 'expired-access',
+        refreshToken: 'refresh-1',
+        idToken: 'id-1',
+        expiresAtUtc: currentTime.subtract(const Duration(minutes: 5)),
+      );
+
+      final refreshCompleter = Completer<OidcTokenResult>();
+      oidcClient.onRefresh = ({
+        required clientId,
+        required redirectUrl,
+        required discoveryUrl,
+        required refreshToken,
+        required scopes,
+      }) =>
+          refreshCompleter.future;
+
+      final inFlight = authenticator.getAccessToken();
+      await Future<void>.delayed(Duration.zero);
+
+      await authenticator.signOut();
+      expect(storage.session, isNull);
+      expect(await authenticator.isSignedIn(), isFalse);
+
+      refreshCompleter.complete(
+        OidcTokenResult(
+          accessToken: 'stale-refreshed-access',
+          refreshToken: 'stale-refreshed-refresh',
+          idToken: 'stale-refreshed-id',
+          accessTokenExpirationDateTime:
+              currentTime.add(const Duration(hours: 1)),
+        ),
+      );
+
+      expect(await inFlight, isNull);
+      expect(storage.writeCount, 0);
+      expect(storage.session, isNull);
+      expect(await authenticator.isSignedIn(), isFalse);
+    });
+
+    test('clearLocalSession resets in-flight refresh so a new sign-in uses its own refresh',
+        () async {
+      storage.session = StoredAuthSession(
+        accessToken: 'user-a-expired',
+        refreshToken: 'user-a-refresh',
+        idToken: 'user-a-id',
+        expiresAtUtc: currentTime.subtract(const Duration(minutes: 5)),
+      );
+
+      final userARefresh = Completer<OidcTokenResult>();
+      final userBRefresh = Completer<OidcTokenResult>();
+      oidcClient.onRefresh = ({
+        required clientId,
+        required redirectUrl,
+        required discoveryUrl,
+        required refreshToken,
+        required scopes,
+      }) {
+        if (refreshToken == 'user-a-refresh') {
+          return userARefresh.future;
+        }
+        return userBRefresh.future;
+      };
+      oidcClient.onAuthorize = ({
+        required clientId,
+        required redirectUrl,
+        required discoveryUrl,
+        required scopes,
+      }) async {
+        return OidcTokenResult(
+          accessToken: 'user-b-initial',
+          refreshToken: 'user-b-refresh',
+          idToken: 'user-b-id',
+          accessTokenExpirationDateTime:
+              currentTime.add(const Duration(hours: 1)),
+        );
+      };
+
+      final userAFuture = authenticator.getAccessToken();
+      await Future<void>.delayed(Duration.zero);
+
+      await authenticator.clearLocalSession();
+      await authenticator.signIn();
+
+      final userBFuture = authenticator.getAccessToken(forceRefresh: true);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(oidcClient.refreshCalls, 2);
+
+      userARefresh.complete(
+        OidcTokenResult(
+          accessToken: 'user-a-late-token',
+          refreshToken: 'user-a-late-refresh',
+          accessTokenExpirationDateTime:
+              currentTime.add(const Duration(hours: 1)),
+        ),
+      );
+      userBRefresh.complete(
+        OidcTokenResult(
+          accessToken: 'user-b-fresh-token',
+          refreshToken: 'user-b-fresh-refresh',
+          accessTokenExpirationDateTime:
+              currentTime.add(const Duration(hours: 1)),
+        ),
+      );
+
+      expect(await userAFuture, isNull);
+      expect(await userBFuture, 'user-b-fresh-token');
+      expect(storage.session?.accessToken, 'user-b-fresh-token');
+      expect(storage.session?.refreshToken, 'user-b-fresh-refresh');
+    });
+
     test('isSignedIn recovers pending Android authorization result', () async {
       oidcClient.onResume = () async => OidcTokenResult(
             accessToken: 'resumed-access',
@@ -463,7 +577,7 @@ void main() {
       final configuredContainer = ProviderContainer(
         overrides: [
           appConfigProvider.overrideWithValue(
-            const AppConfig(
+            AppConfig(
               apiBaseUrl: 'http://localhost:5080',
               demoMode: false,
               entra: entraConfig,
