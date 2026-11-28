@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/config.dart';
 import '../../../core/demo/demo_store.dart';
+import '../../../core/timezone/device_time_zone.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import 'me_dtos.dart';
@@ -69,7 +70,9 @@ class MeNotifier extends AsyncNotifier<MeResponse> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
+    if (!state.hasValue) {
+      state = const AsyncLoading();
+    }
     state = await AsyncValue.guard(
       () => ref.read(meRepositoryProvider).getMe(),
     );
@@ -77,11 +80,13 @@ class MeNotifier extends AsyncNotifier<MeResponse> {
 
   Future<GroupDetail> createGroup({
     required String name,
-    required String timeZone,
+    String? timeZone,
   }) async {
+    final resolvedTimeZone = timeZone ??
+        await ref.read(deviceTimeZoneReaderProvider).getLocalTimeZone();
     final created = await ref
         .read(groupsRepositoryProvider)
-        .createGroup(CreateGroupRequest(name: name, timeZone: timeZone));
+        .createGroup(CreateGroupRequest(name: name, timeZone: resolvedTimeZone));
     ref.read(selectedGroupIdProvider.notifier).select(created.groupId);
     final updatedMe = await ref.read(meRepositoryProvider).getMe();
     state = AsyncData(updatedMe);

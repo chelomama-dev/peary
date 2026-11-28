@@ -55,5 +55,26 @@ void main() {
         'timeZone': 'Europe/Madrid',
       });
     });
+
+    test('serializes UpdateGroupRequest with only changed fields', () {
+      const renameOnly = UpdateGroupRequest(name: 'Mi casa');
+      expect(renameOnly.isEmpty, isFalse);
+      expect(renameOnly.toJson(), {'name': 'Mi casa'});
+
+      const tzOnly = UpdateGroupRequest(timeZone: 'Atlantic/Canary');
+      expect(tzOnly.toJson(), {'timeZone': 'Atlantic/Canary'});
+
+      const empty = UpdateGroupRequest();
+      expect(empty.isEmpty, isTrue);
+      expect(empty.toJson(), isEmpty);
+    });
+
+    test('serializes UpdateMemberRoleRequest matching docs/api.md', () {
+      const demote = UpdateMemberRoleRequest(role: GroupRole.member);
+      expect(demote.toJson(), {'role': 'member'});
+
+      const promote = UpdateMemberRoleRequest(role: GroupRole.admin);
+      expect(promote.toJson(), {'role': 'admin'});
+    });
   });
 }

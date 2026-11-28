@@ -38,6 +38,22 @@ class _StubGroupsRepository implements GroupsRepository {
   @override
   Future<GroupDetail> createGroup(CreateGroupRequest request) =>
       throw UnimplementedError();
+
+  @override
+  Future<GroupDetail> updateGroup(String groupId, UpdateGroupRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<GroupDetail> updateMemberRole(
+    String groupId,
+    String userId,
+    UpdateMemberRoleRequest request,
+  ) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> removeMember(String groupId, String userId) =>
+      throw UnimplementedError();
 }
 
 void main() {

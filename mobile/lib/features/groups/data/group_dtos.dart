@@ -8,6 +8,11 @@ enum GroupRole {
   @JsonValue('member')
   member;
 
+  String get apiValue => switch (this) {
+        GroupRole.admin => 'admin',
+        GroupRole.member => 'member',
+      };
+
   String get labelEs => switch (this) {
         GroupRole.admin => 'Administrador',
         GroupRole.member => 'Miembro',
@@ -65,6 +70,8 @@ class GroupDetail {
   final List<GroupMember> members;
   final DateTime createdAt;
 
+  bool get isAdmin => myRole == GroupRole.admin;
+
   Map<String, dynamic> toJson() => _$GroupDetailToJson(this);
 }
 
@@ -82,4 +89,40 @@ class CreateGroupRequest {
   final String timeZone;
 
   Map<String, dynamic> toJson() => _$CreateGroupRequestToJson(this);
+}
+
+/// PATCH payload for `PATCH /api/groups/{groupId}`.
+///
+/// Only fields that change are included in [toJson].
+class UpdateGroupRequest {
+  const UpdateGroupRequest({
+    this.name,
+    this.timeZone,
+  });
+
+  final String? name;
+  final String? timeZone;
+
+  bool get isEmpty => name == null && timeZone == null;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      if (name != null) 'name': name,
+      if (timeZone != null) 'timeZone': timeZone,
+    };
+  }
+}
+
+@JsonSerializable()
+class UpdateMemberRoleRequest {
+  const UpdateMemberRoleRequest({
+    required this.role,
+  });
+
+  factory UpdateMemberRoleRequest.fromJson(Map<String, dynamic> json) =>
+      _$UpdateMemberRoleRequestFromJson(json);
+
+  final GroupRole role;
+
+  Map<String, dynamic> toJson() => _$UpdateMemberRoleRequestToJson(this);
 }
