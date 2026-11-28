@@ -49,3 +49,39 @@ PUT {{api}}/api/me/devices/3f1e2d3c-4b5a-4968-8776-655443322110
 Content-Type: application/json
 
 { "platform": "android", "pushToken": "fake-fcm-token" }
+
+###
+
+# @name createTask
+POST {{api}}/api/groups/{{groupId}}/tasks
+Content-Type: application/json
+
+{ "title": "Sacar la basura", "dueDate": "2026-12-01", "dueTime": "21:00", "recurrence": "weekly", "reminderMinutesBefore": 15 }
+
+###
+
+@taskId = {{createTask.response.body.$.taskId}}
+
+# Open tasks: by date and time, whole-day ones first, then the ones with no date
+GET {{api}}/api/groups/{{groupId}}/tasks?status=open&assignee=me&limit=20
+
+###
+
+# Only the fields sent change; null clears a nullable one
+PATCH {{api}}/api/groups/{{groupId}}/tasks/{{taskId}}
+Content-Type: application/json
+
+{ "notes": null, "dueTime": "21:30" }
+
+###
+
+# Done, and the next one of the weekly series is created
+POST {{api}}/api/groups/{{groupId}}/tasks/{{taskId}}/complete
+
+###
+
+POST {{api}}/api/groups/{{groupId}}/tasks/{{taskId}}/reopen
+
+###
+
+DELETE {{api}}/api/groups/{{groupId}}/tasks/{{taskId}}
