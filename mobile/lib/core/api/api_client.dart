@@ -44,6 +44,17 @@ Dio createDio({
   return dio;
 }
 
+/// Decoded JSON object together with its HTTP status code.
+class JsonResponse {
+  const JsonResponse({
+    required this.data,
+    required this.statusCode,
+  });
+
+  final Map<String, dynamic> data;
+  final int? statusCode;
+}
+
 /// Thin HTTP client wrapping [Dio] so every transport or ProblemDetails error
 /// surfaces consistently as an [ApiException].
 class ApiClient {
@@ -68,12 +79,23 @@ class ApiClient {
     String path, {
     Object? data,
   }) async {
+    final response = await postJsonWithResponse(path, data: data);
+    return response.data;
+  }
+
+  Future<JsonResponse> postJsonWithResponse(
+    String path, {
+    Object? data,
+  }) async {
     return _guard(() async {
       final response = await dio.post<Map<String, dynamic>>(
         path,
         data: data,
       );
-      return _requireJsonMap(response);
+      return JsonResponse(
+        data: _requireJsonMap(response),
+        statusCode: response.statusCode,
+      );
     });
   }
 

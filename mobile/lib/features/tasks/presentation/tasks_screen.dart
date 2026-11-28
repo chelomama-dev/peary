@@ -26,6 +26,14 @@ class TasksScreen extends ConsumerStatefulWidget {
 class _TasksScreenState extends ConsumerState<TasksScreen> {
   final Set<String> _busyTaskIds = {};
 
+  Future<void> _refresh() async {
+    final error = await ref.read(tasksListProvider.notifier).refresh();
+    if (!mounted || error == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(userErrorMessage(error))));
+  }
+
   Future<void> _toggleComplete(TaskItem task) async {
     if (_busyTaskIds.contains(task.taskId)) return;
     setState(() => _busyTaskIds.add(task.taskId));
@@ -65,7 +73,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
     final statusFilter = ref.watch(tasksStatusFilterProvider);
     final tasksAsync = ref.watch(tasksListProvider);
     final pendingInvitations =
-        ref.watch(meProvider).asData?.value.invitations.length ?? 0;
+        ref.watch(meProvider).value?.invitations.length ?? 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -120,8 +128,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
               data: (tasks) {
                 if (tasks.isEmpty) {
                   return RefreshIndicator(
-                    onRefresh: () =>
-                        ref.read(tasksListProvider.notifier).refresh(),
+                    onRefresh: _refresh,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         return SingleChildScrollView(
@@ -151,8 +158,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                 if (statusFilter == TaskStatus.done) {
                   final sortedDone = [...tasks]..sort(compareDoneTasks);
                   return RefreshIndicator(
-                    onRefresh: () =>
-                        ref.read(tasksListProvider.notifier).refresh(),
+                    onRefresh: _refresh,
                     child: ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -175,8 +181,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
 
                 final sections = groupOpenTasks(tasks, now: widget.now);
                 return RefreshIndicator(
-                  onRefresh: () =>
-                      ref.read(tasksListProvider.notifier).refresh(),
+                  onRefresh: _refresh,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),

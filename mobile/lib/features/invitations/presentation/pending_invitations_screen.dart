@@ -8,6 +8,7 @@ import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../me/data/me_dtos.dart';
 import '../../me/data/me_repository.dart';
+import '../data/invitation_dtos.dart';
 import 'pending_invitation_card.dart';
 
 /// Screen showing the signed-in user's pending invitations (from `GET /api/me`).
@@ -22,6 +23,14 @@ class PendingInvitationsScreen extends ConsumerStatefulWidget {
 class _PendingInvitationsScreenState
     extends ConsumerState<PendingInvitationsScreen> {
   String? _busyInvitationId;
+
+  Future<void> _refresh() async {
+    final error = await ref.read(meProvider.notifier).refresh();
+    if (!mounted || error == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(userErrorMessage(error))));
+  }
 
   Future<void> _acceptInvitation(PendingInvitation invitation) async {
     setState(() => _busyInvitationId = invitation.invitationId);
@@ -46,7 +55,7 @@ class _PendingInvitationsScreenState
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
+        SnackBar(content: Text(invitationActionErrorMessage(error))),
       );
     } finally {
       if (mounted) {
@@ -70,7 +79,7 @@ class _PendingInvitationsScreenState
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
+        SnackBar(content: Text(invitationActionErrorMessage(error))),
       );
     } finally {
       if (mounted) {
@@ -86,6 +95,7 @@ class _PendingInvitationsScreenState
     return Scaffold(
       appBar: AppBar(title: const Text('Invitaciones pendientes')),
       body: meAsync.when(
+        skipError: true,
         loading: () => const LoadingView(message: 'Cargando invitaciones…'),
         error: (error, _) => ErrorView(
           error: error,
@@ -94,7 +104,7 @@ class _PendingInvitationsScreenState
         data: (me) {
           if (me.invitations.isEmpty) {
             return RefreshIndicator(
-              onRefresh: () => ref.read(meProvider.notifier).refresh(),
+              onRefresh: _refresh,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   return SingleChildScrollView(
@@ -117,7 +127,7 @@ class _PendingInvitationsScreenState
           }
 
           return RefreshIndicator(
-            onRefresh: () => ref.read(meProvider.notifier).refresh(),
+            onRefresh: _refresh,
             child: ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),

@@ -1,6 +1,19 @@
 import 'package:json_annotation/json_annotation.dart';
 
+import '../../../core/api/api_exception.dart';
+
 part 'invitation_dtos.g.dart';
+
+/// User-facing Spanish message when accepting or declining an invitation fails.
+///
+/// Per `docs/api.md`, `404` means the invitation does not exist, expired, was
+/// cancelled, or does not belong to the caller's email.
+String invitationActionErrorMessage(Object error) {
+  if (error is ApiException && error.isNotFound) {
+    return 'Esta invitación ya no está disponible.';
+  }
+  return userErrorMessage(error);
+}
 
 final RegExp _invitationEmailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
 
@@ -78,4 +91,18 @@ class CreateInvitationRequest {
   final String email;
 
   Map<String, dynamic> toJson() => _$CreateInvitationRequestToJson(this);
+}
+
+/// Result of `POST /api/groups/{groupId}/invitations`.
+///
+/// `isRenewed` is `true` when the API returned `200 OK` (renewing an existing
+/// open invitation) and `false` when it returned `201 Created`.
+class CreateInvitationResult {
+  const CreateInvitationResult({
+    required this.invitation,
+    required this.isRenewed,
+  });
+
+  final GroupInvitation invitation;
+  final bool isRenewed;
 }

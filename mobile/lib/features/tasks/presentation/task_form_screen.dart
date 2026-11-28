@@ -276,7 +276,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
           _populateFromTask(task);
           return _buildFormScaffold(
             context,
-            members: groupAsync.asData?.value?.members ?? const [],
+            members: groupAsync.value?.members ?? const [],
             existingTask: _originalTask ?? task,
           );
         },
@@ -285,7 +285,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
 
     return _buildFormScaffold(
       context,
-      members: groupAsync.asData?.value?.members ?? const [],
+      members: groupAsync.value?.members ?? const [],
       existingTask: null,
     );
   }

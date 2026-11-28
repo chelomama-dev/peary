@@ -29,7 +29,7 @@ _RouterGateState _gateStateFor(AsyncValue<MeResponse> meState) {
   if (meState.hasError && !meState.hasValue) {
     return _RouterGateState.error;
   }
-  final me = meState.asData?.value;
+  final me = meState.value;
   if (me == null) {
     return _RouterGateState.loading;
   }
@@ -70,7 +70,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         return location == '/error' ? null : '/error';
       }
 
-      final me = meState.asData?.value;
+      final me = meState.value;
       if (me == null) {
         return location == '/loading' ? null : '/loading';
       }

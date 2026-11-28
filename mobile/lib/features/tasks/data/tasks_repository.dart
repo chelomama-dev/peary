@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/api/api_exception.dart';
 import '../../../core/config.dart';
 import '../../../core/demo/demo_store.dart';
 import '../../groups/data/groups_repository.dart';
+import '../../me/data/me_repository.dart';
 import 'task_dtos.dart';
 import 'task_grouping.dart';
 
@@ -199,28 +201,49 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
     final groupId = ref.watch(currentGroupIdProvider);
     final status = ref.watch(tasksStatusFilterProvider);
     if (groupId == null) return const [];
-    final page = await ref
-        .watch(tasksRepositoryProvider)
-        .listTasks(groupId, status: status);
-    return page.items;
+    try {
+      final page = await ref
+          .watch(tasksRepositoryProvider)
+          .listTasks(groupId, status: status);
+      return page.items;
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+        if (!ref.mounted || ref.read(currentGroupIdProvider) != groupId) {
+          return const [];
+        }
+      }
+      rethrow;
+    }
   }
 
-  Future<void> refresh() async {
+  Future<Object?> refresh() async {
     final groupId = ref.read(currentGroupIdProvider);
     final status = ref.read(tasksStatusFilterProvider);
     if (groupId == null) {
       state = const AsyncData([]);
-      return;
+      return null;
     }
-    if (state.hasError) {
+    if (state.hasError && !state.hasValue) {
       state = const AsyncLoading();
     }
-    state = await AsyncValue.guard(() async {
+    final next = await AsyncValue.guard(() async {
       final page = await ref
           .read(tasksRepositoryProvider)
           .listTasks(groupId, status: status);
       return page.items;
     });
+    if (!ref.mounted) return null;
+    if (next.hasError &&
+        next.error is ApiException &&
+        (next.error as ApiException).isNotFound) {
+      await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      if (!ref.mounted || ref.read(currentGroupIdProvider) != groupId) {
+        return null;
+      }
+    }
+    state = next;
+    return next.hasError ? next.error : null;
   }
 
   Future<CompleteTaskResponse> completeTask(String taskId) async {
@@ -228,11 +251,20 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
     if (groupId == null) {
       throw StateError('No active group');
     }
-    final response =
-        await ref.read(tasksRepositoryProvider).completeTask(groupId, taskId);
+    final CompleteTaskResponse response;
+    try {
+      response =
+          await ref.read(tasksRepositoryProvider).completeTask(groupId, taskId);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
 
-    final current = state.asData?.value;
-    if (current != null && ref.read(tasksStatusFilterProvider) == TaskStatus.open) {
+    final current = state.value;
+    if (current != null &&
+        ref.read(tasksStatusFilterProvider) == TaskStatus.open) {
       final updated = current.where((t) => t.taskId != taskId).toList();
       if (response.next != null) {
         updated.add(response.next!);
@@ -250,11 +282,20 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
     if (groupId == null) {
       throw StateError('No active group');
     }
-    final reopened =
-        await ref.read(tasksRepositoryProvider).reopenTask(groupId, taskId);
+    final TaskItem reopened;
+    try {
+      reopened =
+          await ref.read(tasksRepositoryProvider).reopenTask(groupId, taskId);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
 
-    final current = state.asData?.value;
-    if (current != null && ref.read(tasksStatusFilterProvider) == TaskStatus.done) {
+    final current = state.value;
+    if (current != null &&
+        ref.read(tasksStatusFilterProvider) == TaskStatus.done) {
       final updated = current.where((t) => t.taskId != taskId).toList();
       state = AsyncData(updated);
     } else {
@@ -268,8 +309,16 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
     if (groupId == null) {
       throw StateError('No active group');
     }
-    final created =
-        await ref.read(tasksRepositoryProvider).createTask(groupId, request);
+    final TaskItem created;
+    try {
+      created =
+          await ref.read(tasksRepositoryProvider).createTask(groupId, request);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
     await refresh();
     return created;
   }
@@ -279,9 +328,17 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
     if (groupId == null) {
       throw StateError('No active group');
     }
-    final updated = await ref
-        .read(tasksRepositoryProvider)
-        .updateTask(groupId, taskId, request);
+    final TaskItem updated;
+    try {
+      updated = await ref
+          .read(tasksRepositoryProvider)
+          .updateTask(groupId, taskId, request);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
     await refresh();
     return updated;
   }
@@ -291,7 +348,14 @@ class TasksListNotifier extends AsyncNotifier<List<TaskItem>> {
     if (groupId == null) {
       throw StateError('No active group');
     }
-    await ref.read(tasksRepositoryProvider).deleteTask(groupId, taskId);
+    try {
+      await ref.read(tasksRepositoryProvider).deleteTask(groupId, taskId);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
     await refresh();
   }
 }
@@ -307,5 +371,12 @@ final taskDetailProvider =
   if (groupId == null) {
     throw StateError('No active group');
   }
-  return ref.watch(tasksRepositoryProvider).getTask(groupId, taskId);
+  try {
+    return await ref.watch(tasksRepositoryProvider).getTask(groupId, taskId);
+  } on ApiException catch (error) {
+    if (error.isNotFound) {
+      await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+    }
+    rethrow;
+  }
 });

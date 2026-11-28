@@ -1,15 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/api/api_exception.dart';
 import '../../../core/config.dart';
 import '../../../core/demo/demo_store.dart';
 import '../../groups/data/groups_repository.dart';
+import '../../me/data/me_repository.dart';
 import 'invitation_dtos.dart';
 
 abstract interface class InvitationsRepository {
   Future<List<GroupInvitation>> listGroupInvitations(String groupId);
 
-  Future<GroupInvitation> createInvitation(
+  Future<CreateInvitationResult> createInvitation(
     String groupId,
     CreateInvitationRequest request,
   );
@@ -29,15 +31,18 @@ class HttpInvitationsRepository implements InvitationsRepository {
   }
 
   @override
-  Future<GroupInvitation> createInvitation(
+  Future<CreateInvitationResult> createInvitation(
     String groupId,
     CreateInvitationRequest request,
   ) async {
-    final json = await _client.postJson(
+    final response = await _client.postJsonWithResponse(
       '/api/groups/$groupId/invitations',
       data: request.toJson(),
     );
-    return GroupInvitation.fromJson(json);
+    return CreateInvitationResult(
+      invitation: GroupInvitation.fromJson(response.data),
+      isRenewed: response.statusCode == 200,
+    );
   }
 
   @override
@@ -58,7 +63,7 @@ class DemoInvitationsRepository implements InvitationsRepository {
       _store.listGroupInvitations(groupId);
 
   @override
-  Future<GroupInvitation> createInvitation(
+  Future<CreateInvitationResult> createInvitation(
     String groupId,
     CreateInvitationRequest request,
   ) async =>
@@ -85,38 +90,78 @@ class GroupInvitationsNotifier extends AsyncNotifier<List<GroupInvitation>> {
     if (group == null || !group.isAdmin) {
       return const [];
     }
-    return ref
-        .watch(invitationsRepositoryProvider)
-        .listGroupInvitations(group.groupId);
+    try {
+      return await ref
+          .watch(invitationsRepositoryProvider)
+          .listGroupInvitations(group.groupId);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref
+            .read(meProvider.notifier)
+            .refreshAfterGroupNotFound(group.groupId);
+        if (!ref.mounted ||
+            ref.read(currentGroupIdProvider) != group.groupId) {
+          return const [];
+        }
+      }
+      rethrow;
+    }
   }
 
-  Future<void> refresh() async {
-    final group = ref.read(currentGroupProvider).asData?.value;
+  Future<Object?> refresh() async {
+    final group = ref.read(currentGroupProvider).value;
     if (group == null || !group.isAdmin) {
       state = const AsyncData([]);
-      return;
+      return null;
     }
-    if (state.hasError) {
+    if (state.hasError && !state.hasValue) {
       state = const AsyncLoading();
     }
-    state = await AsyncValue.guard(
+    final next = await AsyncValue.guard(
       () => ref
           .read(invitationsRepositoryProvider)
           .listGroupInvitations(group.groupId),
     );
+    if (!ref.mounted) return null;
+    if (next.hasError &&
+        next.error is ApiException &&
+        (next.error as ApiException).isNotFound) {
+      await ref
+          .read(meProvider.notifier)
+          .refreshAfterGroupNotFound(group.groupId);
+      if (!ref.mounted || ref.read(currentGroupIdProvider) != group.groupId) {
+        return null;
+      }
+    }
+    state = next;
+    return next.hasError ? next.error : null;
   }
 
-  Future<GroupInvitation> invite(String email) async {
+  Future<CreateInvitationResult> invite(String email) async {
     final groupId = ref.read(currentGroupIdProvider);
     if (groupId == null) {
       throw StateError('No active group');
     }
     final normalized = email.trim().toLowerCase();
-    final created = await ref
-        .read(invitationsRepositoryProvider)
-        .createInvitation(groupId, CreateInvitationRequest(email: normalized));
-    await refresh();
-    return created;
+    final CreateInvitationResult result;
+    try {
+      result = await ref
+          .read(invitationsRepositoryProvider)
+          .createInvitation(groupId, CreateInvitationRequest(email: normalized));
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
+    final refreshError = await refresh();
+    if (refreshError != null) {
+      Error.throwWithStackTrace(
+        refreshError,
+        state.stackTrace ?? StackTrace.current,
+      );
+    }
+    return result;
   }
 
   Future<void> cancel(String invitationId) async {
@@ -124,10 +169,20 @@ class GroupInvitationsNotifier extends AsyncNotifier<List<GroupInvitation>> {
     if (groupId == null) {
       throw StateError('No active group');
     }
-    await ref
-        .read(invitationsRepositoryProvider)
-        .cancelInvitation(groupId, invitationId);
-    final current = state.asData?.value;
+    try {
+      await ref
+          .read(invitationsRepositoryProvider)
+          .cancelInvitation(groupId, invitationId);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+        if (ref.mounted && ref.read(currentGroupIdProvider) == groupId) {
+          await refresh();
+        }
+      }
+      rethrow;
+    }
+    final current = state.value;
     if (current != null) {
       state = AsyncData(
         current.where((inv) => inv.invitationId != invitationId).toList(),

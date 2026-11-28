@@ -17,20 +17,30 @@ import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 
 class _ConfigurableMeRepository implements MeRepository {
-  _ConfigurableMeRepository({required this.onGetMe});
+  _ConfigurableMeRepository({
+    required this.onGetMe,
+    this.onAcceptInvitation,
+    this.onDeclineInvitation,
+  });
 
   final Future<MeResponse> Function() onGetMe;
+  final Future<GroupDetail> Function(String invitationId)? onAcceptInvitation;
+  final Future<void> Function(String invitationId)? onDeclineInvitation;
 
   @override
   Future<MeResponse> getMe() => onGetMe();
 
   @override
   Future<GroupDetail> acceptInvitation(String invitationId) =>
-      throw UnimplementedError();
+      onAcceptInvitation != null
+          ? onAcceptInvitation!(invitationId)
+          : throw UnimplementedError();
 
   @override
   Future<void> declineInvitation(String invitationId) =>
-      throw UnimplementedError();
+      onDeclineInvitation != null
+          ? onDeclineInvitation!(invitationId)
+          : throw UnimplementedError();
 }
 
 Widget _wrapWithApp(Widget child) {
@@ -202,5 +212,78 @@ void main() {
 
     // Pops back to Tasks screen switched to the newly joined group.
     expect(find.text('Piso de la abuela'), findsOneWidget);
+  });
+
+  testWidgets('404 on accept or decline refreshes me and shows unavailable message',
+      (tester) async {
+    final pendingA = PendingInvitation(
+      invitationId: 'inv-a',
+      group: const InvitationGroup(groupId: 'g-a', name: 'Grupo caducado'),
+      invitedBy: 'Lucía',
+      expiresAt: DateTime.utc(2026, 12, 2, 10, 0),
+    );
+    final pendingB = PendingInvitation(
+      invitationId: 'inv-b',
+      group: const InvitationGroup(groupId: 'g-b', name: 'Grupo cancelado'),
+      invitedBy: 'Pablo',
+      expiresAt: DateTime.utc(2026, 12, 3, 10, 0),
+    );
+    final remaining = [pendingA, pendingB];
+
+    final repo = _ConfigurableMeRepository(
+      onGetMe: () async => MeResponse(
+        userId: 'u1',
+        name: 'Roberto',
+        email: 'roberto@example.com',
+        groups: const [],
+        invitations: List.of(remaining),
+      ),
+      onAcceptInvitation: (id) async {
+        remaining.removeWhere((i) => i.invitationId == id);
+        throw const ApiException(
+          statusCode: 404,
+          detail: 'Invitation expired.',
+          message: 'Invitation expired.',
+        );
+      },
+      onDeclineInvitation: (id) async {
+        remaining.removeWhere((i) => i.invitationId == id);
+        throw const ApiException(
+          statusCode: 404,
+          detail: 'Invitation cancelled.',
+          message: 'Invitation cancelled.',
+        );
+      },
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          meRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: _wrapWithApp(const PendingInvitationsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Accept returns 404 -> refreshes /api/me, removes invitation, shows message.
+    await tester.tap(find.widgetWithText(FilledButton, 'Aceptar').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Esta invitación ya no está disponible.'),
+      findsOneWidget,
+    );
+    expect(find.text('Grupo caducado'), findsNothing);
+    expect(find.text('Grupo cancelado'), findsOneWidget);
+
+    // Decline returns 404 -> refreshes /api/me, removes invitation, shows message.
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Rechazar').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Esta invitación ya no está disponible.'),
+      findsOneWidget,
+    );
+    expect(find.text('No tienes invitaciones pendientes'), findsOneWidget);
   });
 }

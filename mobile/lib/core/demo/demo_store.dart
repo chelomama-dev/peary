@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_exception.dart';
@@ -317,6 +318,7 @@ class DemoStore {
 
   MeResponse getMe() {
     final summaries = _groups.values
+        .where((g) => g.members.any((m) => m.userId == currentUserId))
         .map(
           (g) => GroupSummary(
             groupId: g.groupId,
@@ -339,7 +341,7 @@ class DemoStore {
 
   GroupDetail getGroup(String groupId) {
     final group = _groups[groupId];
-    if (group == null) {
+    if (group == null || !group.members.any((m) => m.userId == currentUserId)) {
       throw const ApiException(
         statusCode: 404,
         message: 'No se ha encontrado el grupo.',
@@ -347,6 +349,12 @@ class DemoStore {
     }
     return group;
   }
+
+  @visibleForTesting
+  GroupDetail? debugPeekGroup(String groupId) => _groups[groupId];
+
+  @visibleForTesting
+  List<TaskItem>? debugPeekTasks(String groupId) => _tasksByGroup[groupId];
 
   GroupDetail createGroup(CreateGroupRequest request) {
     final trimmedName = request.name.trim();
@@ -535,13 +543,6 @@ class DemoStore {
       }
     }
 
-    if (isSelf) {
-      _groups.remove(groupId);
-      _tasksByGroup.remove(groupId);
-      _groupInvitationsByGroup.remove(groupId);
-      return;
-    }
-
     final remainingMembers = [
       for (var i = 0; i < group.members.length; i++)
         if (i != index) group.members[i],
@@ -567,7 +568,7 @@ class DemoStore {
     return List.unmodifiable(items);
   }
 
-  GroupInvitation createInvitation(
+  CreateInvitationResult createInvitation(
     String groupId,
     CreateInvitationRequest request,
   ) {
@@ -603,7 +604,7 @@ class DemoStore {
         expiresAt: nowUtc.add(const Duration(days: 7)),
       );
       list[existingIndex] = renewed;
-      return renewed;
+      return CreateInvitationResult(invitation: renewed, isRenewed: true);
     }
 
     final created = GroupInvitation(
@@ -614,7 +615,7 @@ class DemoStore {
       expiresAt: nowUtc.add(const Duration(days: 7)),
     );
     list.add(created);
-    return created;
+    return CreateInvitationResult(invitation: created, isRenewed: false);
   }
 
   void cancelInvitation(String groupId, String invitationId) {
@@ -652,7 +653,7 @@ class DemoStore {
     if (index == -1) {
       throw const ApiException(
         statusCode: 404,
-        message: 'La invitación ya no está disponible.',
+        message: 'Esta invitación ya no está disponible.',
       );
     }
     final invitation = _invitations.removeAt(index);
@@ -690,7 +691,7 @@ class DemoStore {
     if (index == -1) {
       throw const ApiException(
         statusCode: 404,
-        message: 'La invitación ya no está disponible.',
+        message: 'Esta invitación ya no está disponible.',
       );
     }
     _invitations.removeAt(index);
@@ -967,12 +968,7 @@ class DemoStore {
   }
 
   List<TaskItem> _requireGroupTasks(String groupId) {
-    if (!_groups.containsKey(groupId)) {
-      throw const ApiException(
-        statusCode: 404,
-        message: 'No se ha encontrado el grupo.',
-      );
-    }
+    getGroup(groupId);
     return _tasksByGroup.putIfAbsent(groupId, () => []);
   }
 

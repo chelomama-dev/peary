@@ -166,7 +166,8 @@ void main() {
         ),
       );
 
-      // Regular member can leave Casa de la playa.
+      // Regular member can leave Casa de la playa: only Roberto is removed,
+      // his tasks become unassigned, and the group stays alive for Lucía.
       await groupsRepo.removeMember(
         DemoStore.playaGroupId,
         DemoStore.currentUserId,
@@ -174,6 +175,16 @@ void main() {
       await expectLater(
         groupsRepo.getGroup(DemoStore.playaGroupId),
         throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
+      );
+      final remainingPlaya = store.debugPeekGroup(DemoStore.playaGroupId);
+      expect(remainingPlaya, isNotNull);
+      expect(remainingPlaya!.members.map((m) => m.userId), [DemoStore.luciaUserId]);
+      final remainingPlayaTasks = store.debugPeekTasks(DemoStore.playaGroupId);
+      expect(remainingPlayaTasks, isNotEmpty);
+      expect(
+        remainingPlayaTasks!
+            .any((t) => t.assignee?.userId == DemoStore.currentUserId),
+        isFalse,
       );
 
       // Solo admin can leave a single-member group (group is deleted).
@@ -185,6 +196,7 @@ void main() {
         groupsRepo.getGroup(solo.groupId),
         throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
       );
+      expect(store.debugPeekGroup(solo.groupId), isNull);
     });
   });
 
@@ -223,26 +235,28 @@ void main() {
         DemoStore.casaGroupId,
         const CreateInvitationRequest(email: '  Carlos@Example.COM  '),
       );
-      expect(created.email, 'carlos@example.com');
-      expect(created.invitedBy, 'Roberto');
+      expect(created.isRenewed, isFalse);
+      expect(created.invitation.email, 'carlos@example.com');
+      expect(created.invitation.invitedBy, 'Roberto');
 
       // Re-inviting an already-invited email renews the same invitation.
       final renewed = await invitationsRepo.createInvitation(
         DemoStore.casaGroupId,
         const CreateInvitationRequest(email: 'carlos@example.com'),
       );
-      expect(renewed.invitationId, created.invitationId);
+      expect(renewed.isRenewed, isTrue);
+      expect(renewed.invitation.invitationId, created.invitation.invitationId);
 
       final list = await invitationsRepo.listGroupInvitations(
         DemoStore.casaGroupId,
       );
       expect(list, hasLength(2));
-      expect(list.first.invitationId, created.invitationId);
+      expect(list.first.invitationId, created.invitation.invitationId);
 
       // Cancel invitation.
       await invitationsRepo.cancelInvitation(
         DemoStore.casaGroupId,
-        created.invitationId,
+        created.invitation.invitationId,
       );
       final afterCancel = await invitationsRepo.listGroupInvitations(
         DemoStore.casaGroupId,

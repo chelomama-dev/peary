@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/api/api_exception.dart';
 import '../../../core/config.dart';
 import '../../../core/demo/demo_store.dart';
 import '../../../core/timezone/device_time_zone.dart';
@@ -69,13 +70,32 @@ class MeNotifier extends AsyncNotifier<MeResponse> {
     return ref.watch(meRepositoryProvider).getMe();
   }
 
-  Future<void> refresh() async {
+  /// Refreshes `/api/me`, keeping the previous value on error.
+  ///
+  /// Returns the error if the refresh failed, or `null` on success.
+  Future<Object?> refresh() async {
     if (!state.hasValue) {
       state = const AsyncLoading();
     }
-    state = await AsyncValue.guard(
+    final next = await AsyncValue.guard(
       () => ref.read(meRepositoryProvider).getMe(),
     );
+    if (!ref.mounted) return null;
+    state = next;
+    return next.hasError ? next.error : null;
+  }
+
+  /// Refreshes `/api/me` after a group-scoped endpoint returns 404 (ADR 0002),
+  /// clearing [selectedGroupIdProvider] when [groupId] is no longer present.
+  Future<void> refreshAfterGroupNotFound(String groupId) async {
+    await refresh();
+    if (!ref.mounted) return;
+    final me = state.value;
+    if (me != null &&
+        !me.groups.any((g) => g.groupId == groupId) &&
+        ref.read(selectedGroupIdProvider) == groupId) {
+      ref.read(selectedGroupIdProvider.notifier).select(null);
+    }
   }
 
   Future<GroupDetail> createGroup({
@@ -94,18 +114,32 @@ class MeNotifier extends AsyncNotifier<MeResponse> {
   }
 
   Future<GroupDetail> acceptInvitation(String invitationId) async {
-    final joined =
-        await ref.read(meRepositoryProvider).acceptInvitation(invitationId);
-    ref.read(selectedGroupIdProvider.notifier).select(joined.groupId);
-    final updatedMe = await ref.read(meRepositoryProvider).getMe();
-    state = AsyncData(updatedMe);
-    return joined;
+    try {
+      final joined =
+          await ref.read(meRepositoryProvider).acceptInvitation(invitationId);
+      ref.read(selectedGroupIdProvider.notifier).select(joined.groupId);
+      final updatedMe = await ref.read(meRepositoryProvider).getMe();
+      state = AsyncData(updatedMe);
+      return joined;
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await refresh();
+      }
+      rethrow;
+    }
   }
 
   Future<void> declineInvitation(String invitationId) async {
-    await ref.read(meRepositoryProvider).declineInvitation(invitationId);
-    final updatedMe = await ref.read(meRepositoryProvider).getMe();
-    state = AsyncData(updatedMe);
+    try {
+      await ref.read(meRepositoryProvider).declineInvitation(invitationId);
+      final updatedMe = await ref.read(meRepositoryProvider).getMe();
+      state = AsyncData(updatedMe);
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await refresh();
+      }
+      rethrow;
+    }
   }
 }
 

@@ -13,7 +13,7 @@ class GroupSwitcherTitle extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final me = ref.watch(meProvider).asData?.value;
+    final me = ref.watch(meProvider).value;
     final currentGroupId = ref.watch(currentGroupIdProvider);
     final groups = me?.groups ?? const <GroupSummary>[];
     final pendingInvitationCount = me?.invitations.length ?? 0;

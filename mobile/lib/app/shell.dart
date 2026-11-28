@@ -15,7 +15,7 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pendingCount =
-        ref.watch(meProvider).asData?.value.invitations.length ?? 0;
+        ref.watch(meProvider).value?.invitations.length ?? 0;
 
     return Scaffold(
       body: navigationShell,

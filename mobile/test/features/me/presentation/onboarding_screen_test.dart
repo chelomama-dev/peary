@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:peary/app/app.dart';
+import 'package:peary/core/api/api_exception.dart';
 import 'package:peary/core/config.dart';
 import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
@@ -200,4 +201,97 @@ void main() {
     expect(find.text('Piso de la abuela'), findsOneWidget);
     expect(find.text('Nueva tarea'), findsOneWidget);
   });
+
+  testWidgets('404 on accept or decline invitation in onboarding refreshes me and shows unavailable message',
+      (tester) async {
+    final invitations = <PendingInvitation>[
+      PendingInvitation(
+        invitationId: 'inv-expired',
+        group: const InvitationGroup(
+          groupId: 'grp-expired',
+          name: 'Grupo caducado',
+        ),
+        invitedBy: 'Lucía',
+        expiresAt: DateTime.utc(2026, 12, 2, 10, 0),
+      ),
+    ];
+
+    final repo = _CustomOnboardingMeRepository(
+      onGetMe: () async => MeResponse(
+        userId: 'user-1',
+        name: 'Roberto',
+        email: 'roberto@example.com',
+        groups: const [],
+        invitations: List.of(invitations),
+      ),
+      onAccept: (id) async {
+        invitations.removeWhere((i) => i.invitationId == id);
+        throw const ApiException(
+          statusCode: 404,
+          detail: 'Invitation not found.',
+          message: 'Invitation not found.',
+        );
+      },
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          meRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const MaterialApp(
+          locale: Locale('es', 'ES'),
+          supportedLocales: [Locale('es', 'ES')],
+          localizationsDelegates: [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: OnboardingScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final verticalScrollable = find.byWidgetPredicate(
+      (widget) =>
+          widget is Scrollable && widget.axisDirection == AxisDirection.down,
+    );
+    await tester.scrollUntilVisible(
+      find.text('Grupo caducado'),
+      300,
+      scrollable: verticalScrollable,
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Aceptar'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Esta invitación ya no está disponible.'),
+      findsOneWidget,
+    );
+    expect(find.text('Grupo caducado'), findsNothing);
+  });
+}
+
+class _CustomOnboardingMeRepository implements MeRepository {
+  _CustomOnboardingMeRepository({
+    required this.onGetMe,
+    required this.onAccept,
+  });
+
+  final Future<MeResponse> Function() onGetMe;
+  final Future<GroupDetail> Function(String invitationId) onAccept;
+
+  @override
+  Future<MeResponse> getMe() => onGetMe();
+
+  @override
+  Future<GroupDetail> acceptInvitation(String invitationId) =>
+      onAccept(invitationId);
+
+  @override
+  Future<void> declineInvitation(String invitationId) =>
+      throw UnimplementedError();
 }

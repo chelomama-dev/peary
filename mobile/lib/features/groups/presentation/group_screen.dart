@@ -35,11 +35,38 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
   bool _leaving = false;
 
   Future<void> _refresh() async {
-    await ref.read(meProvider.notifier).refresh();
-    await ref.read(currentGroupProvider.notifier).refresh();
-    final group = ref.read(currentGroupProvider).asData?.value;
-    if (group != null && group.isAdmin) {
-      await ref.read(groupInvitationsProvider.notifier).refresh();
+    final previousGroupId = ref.read(currentGroupIdProvider);
+    final meError = await ref.read(meProvider.notifier).refresh();
+    final nextGroupId = ref.read(currentGroupIdProvider);
+    Object? groupError;
+    Object? invitationsError;
+    if (nextGroupId != null && nextGroupId == previousGroupId) {
+      groupError = await ref.read(currentGroupProvider.notifier).refresh();
+      final group = ref.read(currentGroupProvider).value;
+      if (group != null &&
+          group.groupId == ref.read(currentGroupIdProvider) &&
+          group.isAdmin) {
+        invitationsError =
+            await ref.read(groupInvitationsProvider.notifier).refresh();
+      }
+    }
+    if (!mounted) return;
+    final error = meError ?? groupError ?? invitationsError;
+    if (error != null) {
+      _showSnackBar(userErrorMessage(error));
+    }
+  }
+
+  Future<void> _retry() async {
+    final previousGroupId = ref.read(currentGroupIdProvider);
+    final meError = await ref.read(meProvider.notifier).refresh();
+    final nextGroupId = ref.read(currentGroupIdProvider);
+    if (nextGroupId != null && nextGroupId == previousGroupId) {
+      await ref.read(currentGroupProvider.notifier).refresh();
+    }
+    if (!mounted) return;
+    if (meError != null && ref.read(meProvider).hasValue) {
+      _showSnackBar(userErrorMessage(meError));
     }
   }
 
@@ -125,7 +152,7 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
     try {
       await ref.read(currentGroupProvider.notifier).removeMember(member.userId);
       if (!mounted) return;
-      _showSnackBar('${member.displayName} ha salido del grupo.');
+      _showSnackBar('Has quitado a ${member.displayName} del grupo.');
     } catch (error) {
       if (!mounted) return;
       _showSnackBar(userErrorMessage(error));
@@ -191,10 +218,13 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
 
     if (email == null || !mounted) return;
     try {
-      final created =
+      final result =
           await ref.read(groupInvitationsProvider.notifier).invite(email);
       if (!mounted) return;
-      _showSnackBar('Invitación creada para ${created.email}.');
+      final message = result.isRenewed
+          ? 'Invitación renovada para ${result.invitation.email}.'
+          : 'Invitación enviada a ${result.invitation.email}.';
+      _showSnackBar(message);
     } catch (error) {
       if (!mounted) return;
       _showSnackBar(userErrorMessage(error));
@@ -236,16 +266,10 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
           .read(groupInvitationsProvider.notifier)
           .cancel(invitation.invitationId);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Invitación para ${invitation.email} cancelada.'),
-        ),
-      );
+      _showSnackBar('Invitación para ${invitation.email} cancelada.');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
-      );
+      _showSnackBar(userErrorMessage(error));
     } finally {
       if (mounted) {
         setState(() => _busyGroupInvitationId = null);
@@ -260,16 +284,10 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
           .read(meProvider.notifier)
           .acceptInvitation(invitation.invitationId);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Te has unido a "${invitation.group.name}".'),
-        ),
-      );
+      _showSnackBar('Te has unido a "${invitation.group.name}".');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
-      );
+      _showSnackBar(invitationActionErrorMessage(error));
     } finally {
       if (mounted) {
         setState(() => _busyInvitationId = null);
@@ -284,16 +302,10 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
           .read(meProvider.notifier)
           .declineInvitation(invitation.invitationId);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Invitación a "${invitation.group.name}" rechazada.'),
-        ),
-      );
+      _showSnackBar('Invitación a "${invitation.group.name}" rechazada.');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
-      );
+      _showSnackBar(invitationActionErrorMessage(error));
     } finally {
       if (mounted) {
         setState(() => _busyInvitationId = null);
@@ -304,9 +316,12 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
   @override
   Widget build(BuildContext context) {
     final groupAsync = ref.watch(currentGroupProvider);
-    final me = ref.watch(meProvider).asData?.value;
+    final currentGroupId = ref.watch(currentGroupIdProvider);
+    final me = ref.watch(meProvider).value;
     final invitations = me?.invitations ?? const <PendingInvitation>[];
     final theme = Theme.of(context);
+    final canKeepPreviousGroup =
+        groupAsync.value != null && groupAsync.value!.groupId == currentGroupId;
 
     return Scaffold(
       appBar: AppBar(
@@ -329,17 +344,34 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
         ],
       ),
       body: groupAsync.when(
+        skipError: canKeepPreviousGroup,
         loading: () => const LoadingView(message: 'Cargando grupo…'),
         error: (error, _) => ErrorView(
           error: error,
-          onRetry: () => ref.read(currentGroupProvider.notifier).refresh(),
+          onRetry: _retry,
         ),
         data: (group) {
           if (group == null) {
-            return const EmptyView(
-              icon: Icons.group_outlined,
-              title: 'Sin grupo seleccionado',
-              message: 'Crea un grupo o acepta una invitación para empezar.',
+            return RefreshIndicator(
+              onRefresh: _refresh,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: const EmptyView(
+                        icon: Icons.group_outlined,
+                        title: 'Sin grupo seleccionado',
+                        message:
+                            'Crea un grupo o acepta una invitación para empezar.',
+                      ),
+                    ),
+                  );
+                },
+              ),
             );
           }
 
@@ -669,8 +701,13 @@ class _GroupOpenInvitationsSection extends ConsumerWidget {
             child: ErrorView(
               title: 'No se pudieron cargar las invitaciones',
               error: error,
-              onRetry: () =>
-                  ref.read(groupInvitationsProvider.notifier).refresh(),
+              onRetry: () async {
+                final previousGroupId = ref.read(currentGroupIdProvider);
+                await ref.read(meProvider.notifier).refresh();
+                if (ref.read(currentGroupIdProvider) == previousGroupId) {
+                  await ref.read(groupInvitationsProvider.notifier).refresh();
+                }
+              },
             ),
           ),
           data: (items) {
