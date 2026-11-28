@@ -9,5 +9,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Peary.Api.Tests/Peary.Api.Tests.csproj" />
+    <Project Path="tests/Peary.UnitTests/Peary.UnitTests.csproj" />
   </Folder>
 </Solution>

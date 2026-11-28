@@ -7,10 +7,12 @@
   </PropertyGroup>
 
   <!-- Container image built by the SDK (dotnet publish /t:PublishContainer), no Dockerfile.
-       CI passes ContainerRegistry=ghcr.io and the tags; locally the image stays in the Docker daemon. -->
+       CI passes ContainerRegistry=ghcr.io and the tags; locally the image stays in the Docker daemon.
+       "extra": the plain chiseled image has no tzdata and no ICU, so groups' IANA time zones couldn't be validated
+       or converted. -->
   <PropertyGroup>
     <ContainerRepository>chelomama-dev/peary-api</ContainerRepository>
-    <ContainerFamily>noble-chiseled</ContainerFamily>
+    <ContainerFamily>noble-chiseled-extra</ContainerFamily>
   </PropertyGroup>
 
   <ItemGroup>

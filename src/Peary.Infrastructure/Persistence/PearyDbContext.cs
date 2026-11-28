@@ -1,9 +1,108 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Peary.Application.Common;
+using Peary.Domain.Devices;
+using Peary.Domain.Groups;
+using Peary.Domain.Invitations;
+using Peary.Domain.Users;
 
 namespace Peary.Infrastructure.Persistence;
 
-public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : DbContext(options)
+public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : DbContext(options), IUnitOfWork
 {
+    public DbSet<User> Users => Set<User>();
+
+    public DbSet<Group> Groups => Set<Group>();
+
+    public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
+
+    public DbSet<Invitation> Invitations => Set<Invitation>();
+
+    public DbSet<Device> Devices => Set<Device>();
+
+    async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new SaveConflictException("A row changed or disappeared since it was read.", exception);
+        }
+        catch (DbUpdateException exception) when (IsDuplicateKey(exception))
+        {
+            throw new SaveConflictException("Another request inserted the same key first.", exception);
+        }
+    }
+
+    void IUnitOfWork.DiscardChanges() => ChangeTracker.Clear();
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        TouchGroupsWithChangedMembers();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        TouchGroupsWithChangedMembers();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>
+    /// A group's rules (it always has an admin; a group with nobody left is deleted) depend on all its members, so a
+    /// membership or role change must fail if any other one happened since the group was read. Saving the group row
+    /// too makes SQL Server change its row version, and EF checks the version it read in the same statement.
+    /// </summary>
+    private void TouchGroupsWithChangedMembers()
+    {
+        var changedGroupIds = ChangeTracker.Entries<GroupMember>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Select(e => e.Entity.GroupId)
+            .ToHashSet();
+        if (changedGroupIds.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var group in ChangeTracker.Entries<Group>())
+        {
+            if (group.State == EntityState.Unchanged && changedGroupIds.Contains(group.Entity.Id))
+            {
+                group.State = EntityState.Modified;
+            }
+        }
+    }
+
+    // 2627: violation of a primary key or unique constraint; 2601: duplicate key in a unique index
+    private static bool IsDuplicateKey(DbUpdateException exception) =>
+        exception.InnerException is SqlException { Number: 2601 or 2627 };
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PearyDbContext).Assembly);
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        // Every timestamp is UTC. SQL Server's datetime2 has no kind, so mark what comes back as UTC: otherwise it
+        // would be serialized without the "Z" and read as local time by the app
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+    }
+
+    private sealed class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
+        value => ToUtc(value),
+        value => DateTime.SpecifyKind(value, DateTimeKind.Utc))
+    {
+        // An Unspecified time could be either: guessing (ToUniversalTime assumes local) would store a wrong instant
+        // without a trace, so it's a bug to fix where the value was made
+        private static DateTime ToUtc(DateTime value) => value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => throw new InvalidOperationException(
+                $"Refusing to store {value:O} with DateTimeKind.Unspecified: every timestamp must be UTC."),
+        };
+    }
 }

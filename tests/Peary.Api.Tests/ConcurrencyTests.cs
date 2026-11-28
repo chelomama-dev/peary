@@ -1,0 +1,166 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Peary.Api.Tests.Infrastructure;
+using Peary.Application.Common;
+using Peary.Application.Groups;
+using Peary.Application.Invitations;
+using Peary.Domain.Groups;
+using Peary.Domain.Users;
+using Peary.Infrastructure.Persistence;
+
+namespace Peary.Api.Tests;
+
+/// <summary>
+/// Two requests changing the same data at once. The races between saves are reproduced deterministically with two
+/// DbContexts (two requests that read before either saves); the API-level tests send requests in parallel and only
+/// assert what holds whichever order they run in, so they can't be flaky.
+/// </summary>
+[Collection(ApiCollection.Name)]
+public class ConcurrencyTests(PearyApiFactory factory)
+{
+    [Fact]
+    public async Task TwoAdminsDemotingEachOther_TheSecondSaveConflicts()
+    {
+        var (ana, luis, groupId) = await GroupWithTwoAdminsAsync();
+        await using var first = new Request(factory);
+        await using var second = new Request(factory);
+        var seenByFirst = await first.LoadGroupAsync(groupId);
+        var seenBySecond = await second.LoadGroupAsync(groupId);
+
+        seenByFirst.ChangeRole(luis.Id, GroupRole.Member);
+        seenBySecond.ChangeRole(ana.Id, GroupRole.Member);
+        await first.SaveAsync();
+
+        await Assert.ThrowsAsync<SaveConflictException>(second.SaveAsync);
+        var group = await ana.Client.GetFromJsonAsync<GroupResponse>($"/api/groups/{groupId}");
+        Assert.Equal(ana.Id, Assert.Single(group!.Members, m => m.Role == "admin").UserId);
+    }
+
+    [Fact]
+    public async Task TheLastTwoMembersLeavingAtOnce_TheSecondSaveConflicts()
+    {
+        var (ana, luis, groupId) = await GroupWithTwoAdminsAsync();
+        await using var first = new Request(factory);
+        await using var second = new Request(factory);
+        var seenByFirst = await first.LoadGroupAsync(groupId);
+        var seenBySecond = await second.LoadGroupAsync(groupId);
+
+        // Each sees the other one still there, so neither thinks the group is left empty
+        Assert.False(seenByFirst.RemoveMember(ana.Id));
+        Assert.False(seenBySecond.RemoveMember(luis.Id));
+        await first.SaveAsync();
+
+        await Assert.ThrowsAsync<SaveConflictException>(second.SaveAsync);
+        var group = await luis.Client.GetFromJsonAsync<GroupResponse>($"/api/groups/{groupId}");
+        Assert.Equal(luis.Id, Assert.Single(group!.Members).UserId);
+    }
+
+    [Fact]
+    public async Task RenamingTheGroup_DoesNotConflictWithItself_AndLeavesMembershipsAlone()
+    {
+        var (ana, _, groupId) = await GroupWithTwoAdminsAsync();
+
+        var first = await ana.Client.PatchAsJsonAsync($"/api/groups/{groupId}", new { name = "Casa 1" });
+        var second = await ana.Client.PatchAsJsonAsync($"/api/groups/{groupId}", new { name = "Casa 2" });
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+    }
+
+    [Fact]
+    public async Task InsertingAKeyAnotherRequestJustInserted_Conflicts()
+    {
+        var id = Guid.NewGuid();
+        await using var first = new Request(factory);
+        await using var second = new Request(factory);
+        first.Db.Users.Add(User.Create(id, "Ana", "ana@example.com", DateTime.UtcNow));
+        second.Db.Users.Add(User.Create(id, "Ana", "ana@example.com", DateTime.UtcNow));
+        await first.SaveAsync();
+
+        await Assert.ThrowsAsync<SaveConflictException>(second.SaveAsync);
+    }
+
+    [Fact]
+    public async Task ParallelFirstCallsToMe_AllSucceed()
+    {
+        var ana = factory.CreateUser();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => ana.Client.GetAsync("/api/me")));
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+    }
+
+    [Fact]
+    public async Task ParallelRegistrationsOfTheSamePhone_AllSucceed()
+    {
+        var ana = factory.CreateUser();
+        var path = $"/api/me/devices/{Guid.NewGuid()}";
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(i =>
+            ana.Client.PutAsJsonAsync(path, new { platform = "android", pushToken = $"token-{i}" })));
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
+    }
+
+    [Fact]
+    public async Task ADoubleTapOnInvite_LeavesOneInvitation()
+    {
+        var ana = factory.CreateUser();
+        var group = await ana.CreateGroupAsync();
+        var email = $"lucia-{Guid.NewGuid():N}@example.com";
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            ana.Client.PostAsJsonAsync($"/api/groups/{group.GroupId}/invitations", new { email })));
+
+        Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.Created, HttpStatusCode.OK }));
+        var list = await ana.Client.GetFromJsonAsync<InvitationListResponse>(
+            $"/api/groups/{group.GroupId}/invitations");
+        Assert.Single(list!.Items);
+    }
+
+    [Fact]
+    public async Task ADoubleTapOnAccept_JoinsOnce()
+    {
+        var ana = factory.CreateUser();
+        var lucia = factory.CreateUser("Lucía");
+        var group = await ana.CreateGroupAsync();
+        var invitation = await ana.InviteAsync(group.GroupId, lucia.Email);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            lucia.Client.PostAsync($"/api/invitations/{invitation.InvitationId}/accept", null)));
+
+        // The first one joins; the others find the invitation already answered, which is a 404 (docs/api.md)
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound }));
+        var joined = await lucia.Client.GetFromJsonAsync<GroupResponse>($"/api/groups/{group.GroupId}");
+        Assert.Equal(2, joined!.Members.Count);
+    }
+
+    private async Task<(TestUser Ana, TestUser Luis, Guid GroupId)> GroupWithTwoAdminsAsync()
+    {
+        var ana = factory.CreateUser("Ana");
+        var luis = factory.CreateUser("Luis");
+        var group = await ana.CreateGroupAsync();
+        await luis.JoinAsync(ana, group.GroupId);
+        var promote = await ana.Client.PatchAsJsonAsync(
+            $"/api/groups/{group.GroupId}/members/{luis.Id}", new { role = "admin" });
+        promote.EnsureSuccessStatusCode();
+        return (ana, luis, group.GroupId);
+    }
+
+    /// <summary>What one request sees and saves: its own scope and DbContext.</summary>
+    private sealed class Request(PearyApiFactory factory) : IAsyncDisposable
+    {
+        private readonly AsyncServiceScope _scope = factory.Services.CreateAsyncScope();
+
+        public PearyDbContext Db => _scope.ServiceProvider.GetRequiredService<PearyDbContext>();
+
+        public Task<Group> LoadGroupAsync(Guid groupId) => Db.Groups.SingleAsync(g => g.Id == groupId);
+
+        public Task SaveAsync() => _scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(default);
+
+        public ValueTask DisposeAsync() => _scope.DisposeAsync();
+    }
+}

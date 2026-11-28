@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Peary.Api.Common;
+using Peary.Api.Endpoints;
 using Peary.Application;
 using Peary.Infrastructure;
 using Peary.Infrastructure.Persistence;
@@ -14,7 +15,7 @@ builder.Services.AddApplication();
 builder.Services.AddProblemDetails();
 // .NET 10: validates DataAnnotations on endpoint parameters and returns a 400 ValidationProblem
 builder.Services.AddValidation();
-builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+builder.Services.AddExceptionHandler<ProblemExceptionHandler>();
 
 // Entra External ID tokens on every endpoint by default; a made-up user in local development (see Authentication)
 builder.AddPearyAuthentication();
@@ -43,6 +44,15 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapDefaultEndpoints();
+
+// Every API endpoint: a request that loses a race on a save runs again once, then answers 409 (ConflictRetry)
+var api = app.MapGroup("/api").AddEndpointFilter<ConflictRetryFilter>();
+// Every group-scoped endpoint is mapped under this group, so none can skip the membership check (ADR 0002)
+var group = api.MapGroup("/groups/{groupId:guid}").ForMembers();
+
+api.MapMeEndpoints();
+api.MapGroupEndpoints(group);
+api.MapInvitationEndpoints(group);
 
 if (app.Environment.IsDevelopment())
 {
