@@ -42,12 +42,47 @@ class _StubMeRepository implements MeRepository {
       throw UnimplementedError();
 }
 
+class _StubGroupsRepository implements GroupsRepository {
+  _StubGroupsRepository(this._group);
+
+  final GroupDetail _group;
+
+  @override
+  Future<GroupDetail> getGroup(String groupId) async => _group;
+
+  @override
+  Future<GroupDetail> createGroup(CreateGroupRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> removeMember(String groupId, String userId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<GroupDetail> updateGroup(String groupId, UpdateGroupRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<GroupDetail> updateMemberRole(
+    String groupId,
+    String userId,
+    UpdateMemberRoleRequest request,
+  ) =>
+      throw UnimplementedError();
+}
+
 class _ConfigurableTasksRepository implements TasksRepository {
   _ConfigurableTasksRepository({
     required this.onListTasks,
+    this.onCompleteTask,
   });
 
-  final Future<TasksPage> Function(TaskStatus status) onListTasks;
+  final Future<TasksPage> Function({
+    required TaskStatus status,
+    String? assignee,
+    String? cursor,
+  }) onListTasks;
+  final Future<CompleteTaskResponse> Function(String taskId)? onCompleteTask;
 
   @override
   Future<TasksPage> listTasks(
@@ -57,11 +92,11 @@ class _ConfigurableTasksRepository implements TasksRepository {
     String? cursor,
     int limit = 50,
   }) =>
-      onListTasks(status);
+      onListTasks(status: status, assignee: assignee, cursor: cursor);
 
   @override
   Future<CompleteTaskResponse> completeTask(String groupId, String taskId) =>
-      throw UnimplementedError();
+      onCompleteTask!(taskId);
 
   @override
   Future<TaskItem> createTask(String groupId, CreateTaskRequest request) =>
@@ -88,14 +123,80 @@ class _ConfigurableTasksRepository implements TasksRepository {
       throw UnimplementedError();
 }
 
+GroupDetail _sampleGroup() => GroupDetail(
+      groupId: DemoStore.casaGroupId,
+      name: 'Casa',
+      timeZone: 'Europe/Madrid',
+      myRole: GroupRole.admin,
+      createdAt: DateTime.utc(2026, 11, 1, 10, 0),
+      members: [
+        GroupMember(
+          userId: DemoStore.currentUserId,
+          name: 'Roberto',
+          email: 'roberto@example.com',
+          role: GroupRole.admin,
+          joinedAt: DateTime.utc(2026, 11, 1, 10, 0),
+        ),
+        GroupMember(
+          userId: DemoStore.luciaUserId,
+          name: 'Lucía',
+          email: 'lucia@example.com',
+          role: GroupRole.member,
+          joinedAt: DateTime.utc(2026, 11, 2, 10, 0),
+        ),
+        GroupMember(
+          userId: DemoStore.pabloUserId,
+          name: null,
+          email: 'pablo@example.com',
+          role: GroupRole.member,
+          joinedAt: DateTime.utc(2026, 11, 3, 10, 0),
+        ),
+      ],
+    );
+
+TaskItem _sampleTask({
+  required String id,
+  required String title,
+  String? dueDate,
+  String? dueTime,
+  TaskRecurrence recurrence = TaskRecurrence.none,
+  TaskStatus status = TaskStatus.open,
+  DateTime? completedAt,
+}) {
+  final created = DateTime.utc(2026, 11, 20, 10, 0);
+  return TaskItem(
+    taskId: id,
+    title: title,
+    notes: null,
+    assignee: null,
+    dueDate: dueDate,
+    dueTime: dueTime,
+    recurrence: recurrence,
+    reminderMinutesBefore: null,
+    status: status,
+    completedAt: completedAt,
+    completedBy: null,
+    createdBy: const TaskUserRef(
+      userId: DemoStore.currentUserId,
+      name: 'Roberto',
+    ),
+    createdAt: created,
+    updatedAt: created,
+  );
+}
+
 Widget _buildTestApp({
   required TasksRepository tasksRepository,
+  GroupDetail? group,
   DateTime? now,
 }) {
   return ProviderScope(
     retry: (retryCount, error) => null,
     overrides: [
       meRepositoryProvider.overrideWithValue(_StubMeRepository()),
+      groupsRepositoryProvider.overrideWithValue(
+        _StubGroupsRepository(group ?? _sampleGroup()),
+      ),
       currentGroupIdProvider.overrideWithValue(DemoStore.casaGroupId),
       tasksRepositoryProvider.overrideWithValue(tasksRepository),
     ],
@@ -120,7 +221,7 @@ void main() {
   testWidgets('shows loading state while tasks are loading', (tester) async {
     final completer = Completer<TasksPage>();
     final repo = _ConfigurableTasksRepository(
-      onListTasks: (_) => completer.future,
+      onListTasks: ({required status, assignee, cursor}) => completer.future,
     );
 
     await tester.pumpWidget(_buildTestApp(tasksRepository: repo));
@@ -132,7 +233,8 @@ void main() {
 
   testWidgets('shows empty state when there are no open tasks', (tester) async {
     final repo = _ConfigurableTasksRepository(
-      onListTasks: (_) async => const TasksPage(items: [], nextCursor: null),
+      onListTasks: ({required status, assignee, cursor}) async =>
+          const TasksPage(items: [], nextCursor: null),
     );
 
     await tester.pumpWidget(_buildTestApp(tasksRepository: repo));
@@ -146,7 +248,7 @@ void main() {
       (tester) async {
     var attempts = 0;
     final repo = _ConfigurableTasksRepository(
-      onListTasks: (_) async {
+      onListTasks: ({required status, assignee, cursor}) async {
         attempts++;
         if (attempts == 1) {
           throw const ApiException(
@@ -171,7 +273,8 @@ void main() {
     expect(find.text('No hay tareas pendientes'), findsOneWidget);
   });
 
-  testWidgets('shows grouped open tasks, completes repeating task, and filters Hechas',
+  testWidgets(
+      'shows grouped open tasks, completes repeating task with Siguiente SnackBar, and filters Hechas & assignees',
       (tester) async {
     final fixedNow = DateTime(2026, 11, 25, 12, 0);
     final demoStore = DemoStore(now: fixedNow);
@@ -188,10 +291,25 @@ void main() {
     expect(find.text('Revisar la presión de la caldera'), findsOneWidget);
     expect(find.text('Comprar pan y leche'), findsOneWidget);
 
-    // Scroll down to verify the "Sin fecha" section is rendered too.
-    await tester.scrollUntilVisible(find.text('Sin fecha'), 300);
-    expect(find.text('Sin fecha'), findsOneWidget);
+    // Filter by "Mías" -> shows Roberto's tasks and hides Lucía's.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Mías'));
+    await tester.pumpAndSettle();
+    expect(find.text('Revisar la presión de la caldera'), findsOneWidget);
+    expect(find.text('Dentista de Pablo'), findsNothing);
+
+    // Filter by "Sin asignar" -> shows unassigned tasks.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Sin asignar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Comprar pan y leche'), findsOneWidget);
     expect(find.text('Ordenar el trastero'), findsOneWidget);
+    expect(find.text('Revisar la presión de la caldera'), findsNothing);
+
+    // Filter by member without name falls back to email ("pablo@example.com").
+    await tester.tap(find.widgetWithText(ChoiceChip, 'pablo@example.com'));
+    await tester.pumpAndSettle();
+    expect(find.text('No hay tareas con este filtro'), findsOneWidget);
+    await tester.tap(find.text('Ver todas'));
+    await tester.pumpAndSettle();
 
     // Switch to "Hechas" filter and verify done tasks appear.
     await tester.tap(find.text('Hechas'));
@@ -213,9 +331,88 @@ void main() {
     await tester.tap(checkbox);
     await tester.pumpAndSettle();
 
-    // The recurring next occurrence ("Mañana") appears in the open list.
-    expect(find.text('Tarea completada. Próxima programada.'), findsOneWidget);
+    // SnackBar shows the next occurrence date and the new task appears in the list.
+    expect(find.text('Tarea completada. Siguiente: Mañana'), findsOneWidget);
     expect(find.text('Comprar pan y leche'), findsOneWidget);
     expect(find.text('Mañana'), findsOneWidget);
+  });
+
+  testWidgets('paginates with Cargar más and retries on load-more error',
+      (tester) async {
+    final fixedNow = DateTime(2026, 11, 25, 12, 0);
+    var failNextPage = true;
+    final repo = _ConfigurableTasksRepository(
+      onListTasks: ({required status, assignee, cursor}) async {
+        if (cursor == null) {
+          return TasksPage(
+            items: [
+              _sampleTask(id: 't1', title: 'Primera página', dueDate: '2026-11-25'),
+            ],
+            nextCursor: 'cursor-2',
+          );
+        }
+        if (failNextPage) {
+          failNextPage = false;
+          throw const ApiException(
+            statusCode: 500,
+            message: 'Error al cargar más tareas.',
+          );
+        }
+        return TasksPage(
+          items: [
+            _sampleTask(id: 't2', title: 'Segunda página', dueDate: '2026-11-26'),
+          ],
+          nextCursor: null,
+        );
+      },
+    );
+
+    await tester.pumpWidget(_buildTestApp(tasksRepository: repo, now: fixedNow));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Primera página'), findsOneWidget);
+    expect(find.text('Cargar más'), findsOneWidget);
+
+    await tester.tap(find.text('Cargar más'));
+    await tester.pumpAndSettle();
+
+    // Keeps page 1 items and shows inline retry button.
+    expect(find.text('Primera página'), findsOneWidget);
+    expect(find.text('Reintentar'), findsOneWidget);
+
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Primera página'), findsOneWidget);
+    expect(find.text('Segunda página'), findsOneWidget);
+    expect(find.text('Cargar más'), findsNothing);
+  });
+
+  testWidgets('displays API Spanish 409 detail in SnackBar on conflict',
+      (tester) async {
+    final fixedNow = DateTime(2026, 11, 25, 12, 0);
+    final repo = _ConfigurableTasksRepository(
+      onListTasks: ({required status, assignee, cursor}) async => TasksPage(
+        items: [
+          _sampleTask(id: 't1', title: 'Tarea en conflicto', dueDate: '2026-11-25'),
+        ],
+        nextCursor: null,
+      ),
+      onCompleteTask: (_) async {
+        throw const ApiException(
+          statusCode: 409,
+          detail: 'Esta tarea ya está hecha.',
+          message: 'Esta tarea ya está hecha.',
+        );
+      },
+    );
+
+    await tester.pumpWidget(_buildTestApp(tasksRepository: repo, now: fixedNow));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Esta tarea ya está hecha.'), findsOneWidget);
   });
 }
