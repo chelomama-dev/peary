@@ -34,6 +34,15 @@ public sealed class TaskItem
     public const int NotesMaxLength = 2000;
     public const int ReminderMaxMinutes = 7 * 24 * 60;
 
+    /// <summary>
+    /// The earliest due date a member can set. Anything outside <see cref="MinDueDate"/>..<see cref="MaxDueDate"/> is
+    /// a typo, and the bounds keep the dates a series computes far from the ends of <see cref="DateOnly"/>.
+    /// </summary>
+    public static readonly DateOnly MinDueDate = new(2000, 1, 1);
+
+    /// <summary>The latest due date a member can set (see <see cref="MinDueDate"/>).</summary>
+    public static readonly DateOnly MaxDueDate = new(2100, 12, 31);
+
     private TaskItem(Guid id, Guid groupId, Guid createdById, DateTime createdAt)
     {
         Id = id;

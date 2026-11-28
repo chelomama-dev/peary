@@ -69,8 +69,18 @@ internal sealed record TaskFields(
             dueDate = null;
             if (DueDate.Value is not null)
             {
-                dueDateValid = TaskContract.TryParseDate(DueDate.Value, out var parsed);
-                validation.Check(dueDateValid, "dueDate", "The due date must be a date such as '2026-11-28'.");
+                var parsedValid = TaskContract.TryParseDate(DueDate.Value, out var parsed);
+                validation.Check(parsedValid, "dueDate", "The due date must be a date such as '2026-11-28'.");
+                dueDateValid = parsedValid && parsed >= TaskItem.MinDueDate && parsed <= TaskItem.MaxDueDate;
+                if (parsedValid)
+                {
+                    validation.Check(
+                        dueDateValid,
+                        "dueDate",
+                        $"The due date must be between {TaskContract.Format(TaskItem.MinDueDate)} and "
+                        + $"{TaskContract.Format(TaskItem.MaxDueDate)}.");
+                }
+
                 dueDate = dueDateValid ? parsed : null;
             }
         }

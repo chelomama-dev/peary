@@ -73,6 +73,47 @@ public class TaskScheduleTests
         Assert.Equal(DateOnly.Parse(expected), next);
     }
 
+    [Theory]
+    [InlineData(TaskRecurrence.Daily, "2026-11-27", "2026-11-28", "2026-11-28")]
+    [InlineData(TaskRecurrence.Weekly, "2026-11-21", "2026-11-28", "2026-11-28")] // exactly a week late
+    [InlineData(TaskRecurrence.Weekly, "2026-11-20", "2026-11-28", "2026-12-04")]
+    [InlineData(TaskRecurrence.Monthly, "2026-10-28", "2026-11-28", "2026-11-28")] // exactly a month late
+    [InlineData(TaskRecurrence.Monthly, "2026-10-27", "2026-11-28", "2026-12-27")] // this month's already passed
+    [InlineData(TaskRecurrence.Monthly, "2025-01-31", "2026-02-28", "2026-02-28")]
+    [InlineData(TaskRecurrence.Monthly, "2025-01-31", "2026-03-01", "2026-03-31")]
+    [InlineData(TaskRecurrence.Monthly, "2026-12-15", "2027-01-20", "2027-02-15")] // across a year
+    public void NextDueDate_CompletedLate_LandsOnTheFirstOccurrenceFromToday(
+        TaskRecurrence recurrence, string due, string today, string expected)
+    {
+        var dueDate = DateOnly.Parse(due);
+
+        var next = TaskSchedule.NextDueDate(recurrence, dueDate, dueDate.Day, DateOnly.Parse(today));
+
+        Assert.Equal(DateOnly.Parse(expected), next);
+    }
+
+    [Theory]
+    [InlineData(TaskRecurrence.Daily, "2026-11-28")]
+    [InlineData(TaskRecurrence.Weekly, "2026-11-30")] // 0001-01-01 was a Monday, and so is every week after it
+    [InlineData(TaskRecurrence.Monthly, "2026-12-01")]
+    public void NextDueDate_FromTheFirstDateThereIs_JumpsStraightToTheFirstOccurrenceFromToday(TaskRecurrence recurrence, string expected)
+    {
+        var next = TaskSchedule.NextDueDate(recurrence, DateOnly.MinValue, 1, new DateOnly(2026, 11, 28));
+
+        Assert.Equal(DateOnly.Parse(expected), next);
+    }
+
+    [Theory]
+    [InlineData(TaskRecurrence.Daily)]
+    [InlineData(TaskRecurrence.Weekly)]
+    [InlineData(TaskRecurrence.Monthly)]
+    public void NextDueDate_PastTheLastDateThereIs_IsOutOfRange(TaskRecurrence recurrence)
+    {
+        // The API never gets here: due dates are 2000 to 2100 (TaskItem.MaxDueDate)
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => TaskSchedule.NextDueDate(recurrence, DateOnly.MaxValue, 31, LongAgo));
+    }
+
     [Fact]
     public void NextDueDate_CompletedEarly_IsStillOnePeriodLater()
     {
