@@ -1,0 +1,482 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_appauth/flutter_appauth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../config.dart';
+import 'authenticator.dart';
+
+/// Tokens returned by an interactive sign-in or silent refresh.
+class OidcTokenResult {
+  const OidcTokenResult({
+    required this.accessToken,
+    this.refreshToken,
+    this.idToken,
+    this.accessTokenExpirationDateTime,
+  });
+
+  final String? accessToken;
+  final String? refreshToken;
+  final String? idToken;
+  final DateTime? accessTokenExpirationDateTime;
+}
+
+/// Thin mockable seam around [FlutterAppAuth] so [EntraAuthenticator] can be
+/// unit-tested without platform channels.
+abstract interface class OidcClient {
+  Future<OidcTokenResult> authorizeAndExchangeCode({
+    required String clientId,
+    required String redirectUrl,
+    required String discoveryUrl,
+    required List<String> scopes,
+  });
+
+  Future<OidcTokenResult> refreshToken({
+    required String clientId,
+    required String redirectUrl,
+    required String discoveryUrl,
+    required String refreshToken,
+    required List<String> scopes,
+  });
+
+  Future<void> endSession({
+    required String idTokenHint,
+    required String postLogoutRedirectUrl,
+    required String discoveryUrl,
+  });
+
+  Future<OidcTokenResult?> resumePendingAuthorization();
+}
+
+/// Production [OidcClient] backed by `flutter_appauth` (Chrome Custom Tabs on
+/// Android, `ASWebAuthenticationSession` on iOS).
+class FlutterAppAuthOidcClient implements OidcClient {
+  const FlutterAppAuthOidcClient([
+    this._appAuth = const FlutterAppAuth(),
+  ]);
+
+  final FlutterAppAuth _appAuth;
+
+  @override
+  Future<OidcTokenResult> authorizeAndExchangeCode({
+    required String clientId,
+    required String redirectUrl,
+    required String discoveryUrl,
+    required List<String> scopes,
+  }) async {
+    try {
+      final response = await _appAuth.authorizeAndExchangeCode(
+        AuthorizationTokenRequest(
+          clientId,
+          redirectUrl,
+          discoveryUrl: discoveryUrl,
+          scopes: scopes,
+          promptValues: const ['login'],
+        ),
+      );
+      return OidcTokenResult(
+        accessToken: response.accessToken,
+        refreshToken: response.refreshToken,
+        idToken: response.idToken,
+        accessTokenExpirationDateTime: response.accessTokenExpirationDateTime,
+      );
+    } on FlutterAppAuthUserCancelledException {
+      throw const AuthCancelledException();
+    } on FlutterAppAuthPlatformException catch (error) {
+      throw _mapPlatformError(error);
+    } on PlatformException catch (error) {
+      throw _mapGenericPlatformException(error);
+    }
+  }
+
+  @override
+  Future<OidcTokenResult> refreshToken({
+    required String clientId,
+    required String redirectUrl,
+    required String discoveryUrl,
+    required String refreshToken,
+    required List<String> scopes,
+  }) async {
+    try {
+      final response = await _appAuth.token(
+        TokenRequest(
+          clientId,
+          redirectUrl,
+          discoveryUrl: discoveryUrl,
+          refreshToken: refreshToken,
+          scopes: scopes,
+        ),
+      );
+      return OidcTokenResult(
+        accessToken: response.accessToken,
+        refreshToken: response.refreshToken,
+        idToken: response.idToken,
+        accessTokenExpirationDateTime: response.accessTokenExpirationDateTime,
+      );
+    } on FlutterAppAuthPlatformException catch (error) {
+      throw _mapPlatformError(error);
+    } on PlatformException catch (error) {
+      throw _mapGenericPlatformException(error);
+    }
+  }
+
+  @override
+  Future<void> endSession({
+    required String idTokenHint,
+    required String postLogoutRedirectUrl,
+    required String discoveryUrl,
+  }) async {
+    try {
+      await _appAuth.endSession(
+        EndSessionRequest(
+          idTokenHint: idTokenHint,
+          postLogoutRedirectUrl: postLogoutRedirectUrl,
+          discoveryUrl: discoveryUrl,
+        ),
+      );
+    } on FlutterAppAuthUserCancelledException {
+      throw const AuthCancelledException();
+    } on FlutterAppAuthPlatformException catch (error) {
+      throw _mapPlatformError(error);
+    } on PlatformException catch (error) {
+      throw _mapGenericPlatformException(error);
+    }
+  }
+
+  @override
+  Future<OidcTokenResult?> resumePendingAuthorization() async {
+    try {
+      final resumed = await _appAuth.resumePendingAuthorization();
+      if (resumed is AuthorizationResumeResponseToken) {
+        final response = resumed.response;
+        return OidcTokenResult(
+          accessToken: response.accessToken,
+          refreshToken: response.refreshToken,
+          idToken: response.idToken,
+          accessTokenExpirationDateTime: response.accessTokenExpirationDateTime,
+        );
+      }
+      return null;
+    } on FlutterAppAuthUserCancelledException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  AuthException _mapPlatformError(FlutterAppAuthPlatformException error) {
+    final oauthError = error.platformErrorDetails.error?.toLowerCase();
+    final isExpiredGrant =
+        oauthError == FlutterAppAuthOAuthError.invalidGrant ||
+            oauthError == FlutterAppAuthOAuthError.unauthorizedClient ||
+            oauthError == FlutterAppAuthOAuthError.invalidClient;
+
+    if (isExpiredGrant) {
+      return const AuthException(
+        'Tu sesión ha caducado. Vuelve a iniciar sesión.',
+        isSessionExpired: true,
+      );
+    }
+    if (error.code == 'no_browser_available') {
+      return const AuthException(
+        'No se ha encontrado un navegador compatible para iniciar sesión.',
+      );
+    }
+    if (error.code == 'discovery_failed') {
+      return const AuthException(
+        'No se ha podido conectar con el servicio de inicio de sesión. Comprueba tu conexión e inténtalo de nuevo.',
+      );
+    }
+    return const AuthException(
+      'No se ha podido completar el inicio de sesión. Inténtalo de nuevo.',
+    );
+  }
+
+  AuthException _mapGenericPlatformException(PlatformException error) {
+    if (error.code == 'no_browser_available') {
+      return const AuthException(
+        'No se ha encontrado un navegador compatible para iniciar sesión.',
+      );
+    }
+    return const AuthException(
+      'No se ha podido completar el inicio de sesión. Inténtalo de nuevo.',
+    );
+  }
+}
+
+/// Persisted OIDC token bundle.
+class StoredAuthSession {
+  const StoredAuthSession({
+    required this.accessToken,
+    this.refreshToken,
+    this.idToken,
+    this.expiresAtUtc,
+  });
+
+  factory StoredAuthSession.fromJson(Map<String, dynamic> json) {
+    final accessToken = json['accessToken'];
+    if (accessToken is! String || accessToken.isEmpty) {
+      throw const FormatException('Missing accessToken in stored session.');
+    }
+    final rawExpiry = json['expiresAtUtc'];
+    return StoredAuthSession(
+      accessToken: accessToken,
+      refreshToken: json['refreshToken'] as String?,
+      idToken: json['idToken'] as String?,
+      expiresAtUtc: rawExpiry is String ? DateTime.tryParse(rawExpiry)?.toUtc() : null,
+    );
+  }
+
+  final String accessToken;
+  final String? refreshToken;
+  final String? idToken;
+  final DateTime? expiresAtUtc;
+
+  bool get hasRefreshToken =>
+      refreshToken != null && refreshToken!.isNotEmpty;
+
+  bool isAccessTokenValid(DateTime nowUtc, Duration leeway) {
+    final expiry = expiresAtUtc;
+    if (expiry == null) return true;
+    return nowUtc.add(leeway).isBefore(expiry);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'accessToken': accessToken,
+        'refreshToken': refreshToken,
+        'idToken': idToken,
+        'expiresAtUtc': expiresAtUtc?.toUtc().toIso8601String(),
+      };
+}
+
+/// Thin mockable seam around secure token persistence.
+abstract interface class TokenStorage {
+  Future<StoredAuthSession?> read();
+  Future<void> write(StoredAuthSession session);
+  Future<void> clear();
+}
+
+/// Stores [StoredAuthSession] in platform-backed encrypted storage.
+class SecureTokenStorage implements TokenStorage {
+  const SecureTokenStorage([
+    this._storage = const FlutterSecureStorage(),
+  ]);
+
+  static const String _sessionKey = 'peary_auth_session_v1';
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<StoredAuthSession?> read() async {
+    try {
+      final raw = await _storage.read(key: _sessionKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        await clear();
+        return null;
+      }
+      return StoredAuthSession.fromJson(decoded);
+    } on Object {
+      // Corrupted JSON or invalidated keystore key: clear and treat as signed out.
+      await clear();
+      return null;
+    }
+  }
+
+  @override
+  Future<void> write(StoredAuthSession session) async {
+    await _storage.write(
+      key: _sessionKey,
+      value: jsonEncode(session.toJson()),
+    );
+  }
+
+  @override
+  Future<void> clear() async {
+    try {
+      await _storage.delete(key: _sessionKey);
+    } on Object {
+      // Ignore storage deletion errors during cleanup.
+    }
+  }
+}
+
+/// [Authenticator] backed by Microsoft Entra External ID via OpenID Connect
+/// (`flutter_appauth`) and encrypted token storage (`flutter_secure_storage`).
+class EntraAuthenticator implements Authenticator {
+  EntraAuthenticator({
+    required this._config,
+    required this._oidcClient,
+    required this._tokenStorage,
+    DateTime Function()? now,
+    this._expiryLeeway = const Duration(minutes: 2),
+  }) : _now = now ?? (() => DateTime.now().toUtc());
+
+  final EntraConfig _config;
+  final OidcClient _oidcClient;
+  final TokenStorage _tokenStorage;
+  final DateTime Function() _now;
+  final Duration _expiryLeeway;
+
+  StoredAuthSession? _cachedSession;
+  bool _loaded = false;
+  Future<String?>? _inFlightRefresh;
+
+  @override
+  Future<bool> isSignedIn() async {
+    final session = await _loadSession();
+    if (session != null) {
+      if (session.hasRefreshToken ||
+          session.isAccessTokenValid(_now(), _expiryLeeway)) {
+        return true;
+      }
+      await clearLocalSession();
+    }
+
+    // Recover a browser sign-in result if Android recreated the activity while
+    // the Custom Tab was in the foreground.
+    final resumed = await _oidcClient.resumePendingAuthorization();
+    if (resumed != null &&
+        resumed.accessToken != null &&
+        resumed.accessToken!.isNotEmpty) {
+      await _saveTokenResult(resumed);
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  Future<void> signIn() async {
+    final result = await _oidcClient.authorizeAndExchangeCode(
+      clientId: _config.clientId,
+      redirectUrl: _config.redirectUri,
+      discoveryUrl: _config.discoveryUrl,
+      scopes: _config.scopes,
+    );
+    await _saveTokenResult(result);
+  }
+
+  @override
+  Future<String?> getAccessToken({bool forceRefresh = false}) async {
+    final session = await _loadSession();
+    if (session == null) return null;
+
+    if (!forceRefresh && session.isAccessTokenValid(_now(), _expiryLeeway)) {
+      return session.accessToken;
+    }
+
+    if (!session.hasRefreshToken) {
+      await clearLocalSession();
+      return null;
+    }
+
+    final existingRefresh = _inFlightRefresh;
+    if (existingRefresh != null) {
+      return existingRefresh;
+    }
+
+    final refreshFuture = _refreshSession(session);
+    _inFlightRefresh = refreshFuture;
+    try {
+      return await refreshFuture;
+    } finally {
+      if (identical(_inFlightRefresh, refreshFuture)) {
+        _inFlightRefresh = null;
+      }
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    final session = await _loadSession();
+    final idToken = session?.idToken;
+    await clearLocalSession();
+
+    if (idToken != null && idToken.isNotEmpty) {
+      try {
+        await _oidcClient.endSession(
+          idTokenHint: idToken,
+          postLogoutRedirectUrl: _config.redirectUri,
+          discoveryUrl: _config.discoveryUrl,
+        );
+      } on AuthCancelledException {
+        // Local tokens are already cleared; ignore if the user dismissed the tab.
+      } on AuthException {
+        // Local tokens are already cleared; ignore network/logout endpoint errors.
+      }
+    }
+  }
+
+  /// Clears locally stored tokens without opening a browser logout tab.
+  Future<void> clearLocalSession() async {
+    _cachedSession = null;
+    _loaded = true;
+    await _tokenStorage.clear();
+  }
+
+  Future<StoredAuthSession?> _loadSession() async {
+    if (_loaded) return _cachedSession;
+    _cachedSession = await _tokenStorage.read();
+    _loaded = true;
+    return _cachedSession;
+  }
+
+  Future<String?> _refreshSession(StoredAuthSession current) async {
+    try {
+      final result = await _oidcClient.refreshToken(
+        clientId: _config.clientId,
+        redirectUrl: _config.redirectUri,
+        discoveryUrl: _config.discoveryUrl,
+        refreshToken: current.refreshToken!,
+        scopes: _config.scopes,
+      );
+      final updated = await _saveTokenResult(result, previous: current);
+      return updated.accessToken;
+    } on AuthException catch (error) {
+      if (error.isSessionExpired) {
+        await clearLocalSession();
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<StoredAuthSession> _saveTokenResult(
+    OidcTokenResult result, {
+    StoredAuthSession? previous,
+  }) async {
+    final accessToken = result.accessToken;
+    if (accessToken == null || accessToken.isEmpty) {
+      throw const AuthException(
+        'No se ha recibido un token de acceso válido. Inténtalo de nuevo.',
+      );
+    }
+
+    final session = StoredAuthSession(
+      accessToken: accessToken,
+      refreshToken: (result.refreshToken != null &&
+              result.refreshToken!.isNotEmpty)
+          ? result.refreshToken
+          : previous?.refreshToken,
+      idToken: (result.idToken != null && result.idToken!.isNotEmpty)
+          ? result.idToken
+          : previous?.idToken,
+      expiresAtUtc: result.accessTokenExpirationDateTime?.toUtc(),
+    );
+    await _tokenStorage.write(session);
+    _cachedSession = session;
+    _loaded = true;
+    return session;
+  }
+}
+
+final oidcClientProvider = Provider<OidcClient>((ref) {
+  return const FlutterAppAuthOidcClient();
+});
+
+final tokenStorageProvider = Provider<TokenStorage>((ref) {
+  return const SecureTokenStorage();
+});

@@ -1,8 +1,33 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val dartDefines: Map<String, String> = (project.findProperty("dart-defines") as? String)
+    ?.split(",")
+    ?.mapNotNull { entry ->
+        runCatching { String(Base64.getDecoder().decode(entry)) }.getOrNull()
+    }
+    ?.mapNotNull { decoded ->
+        val separatorIndex = decoded.indexOf('=')
+        if (separatorIndex > 0) {
+            decoded.substring(0, separatorIndex) to decoded.substring(separatorIndex + 1)
+        } else {
+            null
+        }
+    }
+    ?.toMap()
+    .orEmpty()
+
+val appAuthRedirectScheme: String = dartDefines["ENTRA_REDIRECT_URI"]
+    ?.substringBefore("://")
+    ?.trim()
+    ?.lowercase()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "dev.chelomama.peary"
 
 android {
     namespace = "dev.chelomama.peary"
@@ -15,18 +40,13 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "dev.chelomama.peary"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // flutter_appauth requires API 24+.
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appAuthRedirectScheme"] = appAuthRedirectScheme
     }
 
     buildTypes {
