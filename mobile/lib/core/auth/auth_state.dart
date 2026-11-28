@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/groups/data/groups_repository.dart';
+import '../../features/invitations/data/invitations_repository.dart';
 import '../../features/me/data/me_repository.dart';
+import '../../features/tasks/data/tasks_repository.dart';
 import 'authenticator.dart';
 import 'entra_authenticator.dart';
 
@@ -66,7 +68,7 @@ class AuthController extends AsyncNotifier<AuthState> {
       return false;
     }
     if (!ref.mounted) return false;
-    ref.invalidate(meProvider);
+    ref.invalidate(meProvider, asReload: true);
     state = const AsyncData(AuthState(status: AuthStatus.signedIn));
     return true;
   }
@@ -97,14 +99,20 @@ class AuthController extends AsyncNotifier<AuthState> {
   }
 
   void _clearUserSessionState({required bool sessionExpired}) {
-    ref.read(selectedGroupIdProvider.notifier).select(null);
-    ref.read(meProvider.notifier).reset();
     state = AsyncData(
       AuthState(
         status: AuthStatus.signedOut,
         sessionExpired: sessionExpired,
       ),
     );
+    ref.read(meProvider.notifier).reset();
+    ref.invalidate(selectedGroupIdProvider);
+    ref.invalidate(currentGroupIdProvider);
+    ref.invalidate(currentGroupProvider, asReload: true);
+    ref.invalidate(groupInvitationsProvider, asReload: true);
+    ref.invalidate(tasksStatusFilterProvider);
+    ref.invalidate(tasksListProvider, asReload: true);
+    ref.invalidate(taskDetailProvider, asReload: true);
   }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,9 +12,11 @@ import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
+import 'package:peary/features/invitations/data/invitation_dtos.dart';
 import 'package:peary/features/invitations/data/invitations_repository.dart';
 import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
+import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
 
 class _ConfigurableAuthenticator implements Authenticator {
@@ -354,4 +358,348 @@ void main() {
     expect(find.text('Iniciar sesión'), findsNothing);
     expect(find.text('Configuración incompleta'), findsNothing);
   });
+
+  testWidgets(
+      'signOut invalidates every user-scoped provider so the next user never sees stale data',
+      (tester) async {
+    final now = DateTime.utc(2026, 11, 28, 12, 0);
+    final auth = _ConfigurableAuthenticator(signedIn: true);
+
+    var meLoader = () async => MeResponse(
+          userId: 'user-a',
+          name: 'Ana',
+          email: 'ana@example.com',
+          groups: const [
+            GroupSummary(
+              groupId: 'grp-a',
+              name: 'Familia Ana',
+              role: GroupRole.admin,
+              memberCount: 1,
+            ),
+          ],
+          invitations: const [],
+        );
+    var groupLoader = (String groupId) async => GroupDetail(
+          groupId: groupId,
+          name: 'Familia Ana',
+          timeZone: 'Europe/Madrid',
+          myRole: GroupRole.admin,
+          members: [
+            GroupMember(
+              userId: 'user-a',
+              name: 'Ana',
+              email: 'ana@example.com',
+              role: GroupRole.admin,
+              joinedAt: now,
+            ),
+          ],
+          createdAt: now,
+        );
+    var tasksLoader = (String groupId, TaskStatus status) async => TasksPage(
+          items: [
+            TaskItem(
+              taskId: 'task-a',
+              title: 'Tarea privada de Ana',
+              notes: null,
+              assignee: null,
+              dueDate: null,
+              dueTime: null,
+              recurrence: TaskRecurrence.none,
+              reminderMinutesBefore: null,
+              status: status,
+              completedAt: null,
+              completedBy: null,
+              createdBy: const TaskUserRef(userId: 'user-a', name: 'Ana'),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          ],
+          nextCursor: null,
+        );
+    var invitationsLoader = (String groupId) async => [
+          GroupInvitation(
+            invitationId: 'inv-a',
+            email: 'secreto-ana@example.com',
+            invitedBy: 'Ana',
+            createdAt: now,
+            expiresAt: now.add(const Duration(days: 7)),
+          ),
+        ];
+
+    late ProviderContainer container;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          authenticatorProvider.overrideWithValue(auth),
+          meRepositoryProvider.overrideWithValue(
+            _CallbackMeRepository(onGetMe: () => meLoader()),
+          ),
+          groupsRepositoryProvider.overrideWithValue(
+            _CallbackGroupsRepository(onGetGroup: (id) => groupLoader(id)),
+          ),
+          tasksRepositoryProvider.overrideWithValue(
+            _CallbackTasksRepository(
+              onListTasks: (id, status) => tasksLoader(id, status),
+              onGetTask: (id, taskId) async =>
+                  (await tasksLoader(id, TaskStatus.open)).items.first,
+            ),
+          ),
+          invitationsRepositoryProvider.overrideWithValue(
+            _CallbackInvitationsRepository(
+              onListGroupInvitations: (id) => invitationsLoader(id),
+            ),
+          ),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const PearyApp();
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Populate tasks, task detail, filter, group, and invitations for User A.
+    expect(find.text('Tarea privada de Ana'), findsOneWidget);
+    final detailA = await container.read(taskDetailProvider('task-a').future);
+    expect(detailA.title, 'Tarea privada de Ana');
+    container.read(selectedGroupIdProvider.notifier).select('grp-a');
+    container.read(tasksStatusFilterProvider.notifier).setStatus(TaskStatus.done);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Grupo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Familia Ana'), findsWidgets);
+    expect(find.text('secreto-ana@example.com'), findsOneWidget);
+
+    // Sign out User A.
+    await container.read(authStateProvider.notifier).signOut();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Iniciar sesión'), findsOneWidget);
+    expect(container.read(meProvider).isLoading, isTrue);
+    expect(container.read(selectedGroupIdProvider), isNull);
+    expect(container.read(currentGroupIdProvider), isNull);
+    expect(container.read(currentGroupProvider).value, isNull);
+    expect(container.read(groupInvitationsProvider).value ?? const [], isEmpty);
+    expect(container.read(tasksStatusFilterProvider), TaskStatus.open);
+    expect(container.read(tasksListProvider).value ?? const [], isEmpty);
+
+    // Switch backend to User B with delayed responses to catch any stale-frame leak.
+    final userBMeCompleter = Completer<MeResponse>();
+    final userBGroupCompleter = Completer<GroupDetail>();
+    final userBTasksCompleter = Completer<TasksPage>();
+    final userBInvitationsCompleter = Completer<List<GroupInvitation>>();
+
+    meLoader = () => userBMeCompleter.future;
+    groupLoader = (_) => userBGroupCompleter.future;
+    tasksLoader = (_, _) => userBTasksCompleter.future;
+    invitationsLoader = (_) => userBInvitationsCompleter.future;
+
+    await tester.tap(find.text('Iniciar sesión'));
+    // While User B's /api/me is loading, router must stay on /loading and never flash User A.
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Cargando tu espacio…'), findsOneWidget);
+    expect(find.text('Tarea privada de Ana'), findsNothing);
+    expect(find.text('Familia Ana'), findsNothing);
+    expect(find.text('secreto-ana@example.com'), findsNothing);
+
+    userBMeCompleter.complete(
+      const MeResponse(
+        userId: 'user-b',
+        name: 'Bruno',
+        email: 'bruno@example.com',
+        groups: [
+          GroupSummary(
+            groupId: 'grp-b',
+            name: 'Casa Bruno',
+            role: GroupRole.admin,
+            memberCount: 1,
+          ),
+        ],
+        invitations: [],
+      ),
+    );
+    // Pump frames while User B's tasks and group are still loading.
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Tarea privada de Ana'), findsNothing);
+    expect(find.text('Familia Ana'), findsNothing);
+    expect(find.text('secreto-ana@example.com'), findsNothing);
+
+    userBGroupCompleter.complete(
+      GroupDetail(
+        groupId: 'grp-b',
+        name: 'Casa Bruno',
+        timeZone: 'Europe/Madrid',
+        myRole: GroupRole.admin,
+        members: [
+          GroupMember(
+            userId: 'user-b',
+            name: 'Bruno',
+            email: 'bruno@example.com',
+            role: GroupRole.admin,
+            joinedAt: now,
+          ),
+        ],
+        createdAt: now,
+      ),
+    );
+    userBTasksCompleter.complete(
+      TasksPage(
+        items: [
+          TaskItem(
+            taskId: 'task-b',
+            title: 'Tarea de Bruno',
+            notes: null,
+            assignee: null,
+            dueDate: null,
+            dueTime: null,
+            recurrence: TaskRecurrence.none,
+            reminderMinutesBefore: null,
+            status: TaskStatus.open,
+            completedAt: null,
+            completedBy: null,
+            createdBy: const TaskUserRef(userId: 'user-b', name: 'Bruno'),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        ],
+        nextCursor: null,
+      ),
+    );
+    userBInvitationsCompleter.complete(const []);
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tarea de Bruno'), findsOneWidget);
+    expect(find.text('Tarea privada de Ana'), findsNothing);
+    expect(
+      (await container.read(taskDetailProvider('task-a').future)).title,
+      'Tarea de Bruno',
+    );
+  });
+}
+
+class _CallbackMeRepository implements MeRepository {
+  _CallbackMeRepository({required this.onGetMe});
+
+  final Future<MeResponse> Function() onGetMe;
+
+  @override
+  Future<MeResponse> getMe() => onGetMe();
+
+  @override
+  Future<GroupDetail> acceptInvitation(String invitationId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> declineInvitation(String invitationId) =>
+      throw UnimplementedError();
+}
+
+class _CallbackGroupsRepository implements GroupsRepository {
+  _CallbackGroupsRepository({required this.onGetGroup});
+
+  final Future<GroupDetail> Function(String groupId) onGetGroup;
+
+  @override
+  Future<GroupDetail> getGroup(String groupId) => onGetGroup(groupId);
+
+  @override
+  Future<GroupDetail> createGroup(CreateGroupRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<GroupDetail> updateGroup(String groupId, UpdateGroupRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<GroupDetail> updateMemberRole(
+    String groupId,
+    String userId,
+    UpdateMemberRoleRequest request,
+  ) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> removeMember(String groupId, String userId) =>
+      throw UnimplementedError();
+}
+
+class _CallbackTasksRepository implements TasksRepository {
+  _CallbackTasksRepository({
+    required this.onListTasks,
+    required this.onGetTask,
+  });
+
+  final Future<TasksPage> Function(String groupId, TaskStatus status)
+      onListTasks;
+  final Future<TaskItem> Function(String groupId, String taskId) onGetTask;
+
+  @override
+  Future<TasksPage> listTasks(
+    String groupId, {
+    TaskStatus status = TaskStatus.open,
+    String? assignee,
+    String? cursor,
+    int limit = 50,
+  }) =>
+      onListTasks(groupId, status);
+
+  @override
+  Future<TaskItem> getTask(String groupId, String taskId) =>
+      onGetTask(groupId, taskId);
+
+  @override
+  Future<TaskItem> createTask(String groupId, CreateTaskRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TaskItem> updateTask(
+    String groupId,
+    String taskId,
+    UpdateTaskRequest request,
+  ) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> deleteTask(String groupId, String taskId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CompleteTaskResponse> completeTask(String groupId, String taskId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TaskItem> reopenTask(String groupId, String taskId) =>
+      throw UnimplementedError();
+}
+
+class _CallbackInvitationsRepository implements InvitationsRepository {
+  _CallbackInvitationsRepository({required this.onListGroupInvitations});
+
+  final Future<List<GroupInvitation>> Function(String groupId)
+      onListGroupInvitations;
+
+  @override
+  Future<List<GroupInvitation>> listGroupInvitations(String groupId) =>
+      onListGroupInvitations(groupId);
+
+  @override
+  Future<CreateInvitationResult> createInvitation(
+    String groupId,
+    CreateInvitationRequest request,
+  ) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> cancelInvitation(String groupId, String invitationId) =>
+      throw UnimplementedError();
 }

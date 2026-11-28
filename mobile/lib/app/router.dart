@@ -29,6 +29,7 @@ enum _RouterGateState {
 _RouterGateState _gateStateFor({
   required AsyncValue<AuthState> authState,
   required AsyncValue<MeResponse>? meState,
+  required bool hasMeDataForSession,
 }) {
   if (authState.isLoading && !authState.hasValue) {
     return _RouterGateState.loading;
@@ -45,14 +46,16 @@ _RouterGateState _gateStateFor({
     return _RouterGateState.signIn;
   }
 
-  if (meState == null || (meState.isLoading && !meState.hasValue)) {
+  if (meState == null ||
+      meState.isReloading ||
+      (meState.isLoading && (!meState.hasValue || !hasMeDataForSession))) {
     return _RouterGateState.loading;
   }
-  if (meState.hasError && !meState.hasValue) {
+  if (meState.hasError && (!meState.hasValue || !hasMeDataForSession)) {
     return _RouterGateState.error;
   }
   final me = meState.value;
-  if (me == null) {
+  if (me == null || !hasMeDataForSession) {
     return _RouterGateState.loading;
   }
   return me.groups.isEmpty
@@ -68,16 +71,19 @@ final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
   ProviderSubscription<AsyncValue<MeResponse>>? meSubscription;
   AsyncValue<MeResponse>? latestMeState;
+  var hasMeDataForSession = false;
 
   var lastGate = _gateStateFor(
     authState: ref.read(authStateProvider),
     meState: null,
+    hasMeDataForSession: false,
   );
 
   void syncGate() {
     final nextGate = _gateStateFor(
       authState: ref.read(authStateProvider),
       meState: latestMeState,
+      hasMeDataForSession: hasMeDataForSession,
     );
     if (nextGate != lastGate) {
       lastGate = nextGate;
@@ -92,6 +98,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         meProvider,
         (_, next) {
           latestMeState = next;
+          if (!next.isLoading && !next.hasError && next.hasValue) {
+            hasMeDataForSession = true;
+          }
           syncGate();
         },
         fireImmediately: true,
@@ -100,6 +109,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       meSubscription?.close();
       meSubscription = null;
       latestMeState = null;
+      hasMeDataForSession = false;
     }
   }
 
@@ -127,6 +137,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       final gate = _gateStateFor(
         authState: authState,
         meState: isSignedIn ? ref.read(meProvider) : null,
+        hasMeDataForSession: hasMeDataForSession,
       );
       final location = state.matchedLocation;
 

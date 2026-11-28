@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
@@ -130,7 +132,11 @@ final selectedGroupIdProvider =
 /// Resolves the active group ID: uses the explicitly selected group if it
 /// still belongs to `me.groups`, otherwise falls back to the first group.
 final currentGroupIdProvider = Provider<String?>((ref) {
-  final me = ref.watch(meProvider).value;
+  final meAsync = ref.watch(meProvider);
+  if (meAsync.isReloading) {
+    return null;
+  }
+  final me = meAsync.value;
   if (me == null || me.groups.isEmpty) {
     return null;
   }
@@ -143,9 +149,13 @@ final currentGroupIdProvider = Provider<String?>((ref) {
 
 class CurrentGroupNotifier extends AsyncNotifier<GroupDetail?> {
   @override
-  Future<GroupDetail?> build() async {
+  FutureOr<GroupDetail?> build() {
     final groupId = ref.watch(currentGroupIdProvider);
     if (groupId == null) return null;
+    return _loadGroup(groupId);
+  }
+
+  Future<GroupDetail?> _loadGroup(String groupId) async {
     try {
       return await ref.watch(groupsRepositoryProvider).getGroup(groupId);
     } on ApiException catch (error) {

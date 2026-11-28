@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
@@ -85,7 +87,15 @@ final invitationsRepositoryProvider = Provider<InvitationsRepository>((ref) {
 /// Open invitations of the currently selected group (loaded only for admins).
 class GroupInvitationsNotifier extends AsyncNotifier<List<GroupInvitation>> {
   @override
-  Future<List<GroupInvitation>> build() async {
+  FutureOr<List<GroupInvitation>> build() {
+    final groupId = ref.watch(currentGroupIdProvider);
+    if (groupId == null) {
+      return const [];
+    }
+    return _loadInvitations();
+  }
+
+  Future<List<GroupInvitation>> _loadInvitations() async {
     final group = await ref.watch(currentGroupProvider.future);
     if (group == null || !group.isAdmin) {
       return const [];
