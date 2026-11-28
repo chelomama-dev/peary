@@ -33,6 +33,17 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     }
 
     private sealed class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
-        value => value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime(),
-        value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+        value => ToUtc(value),
+        value => DateTime.SpecifyKind(value, DateTimeKind.Utc))
+    {
+        // An Unspecified time could be either: guessing (ToUniversalTime assumes local) would store a wrong instant
+        // without a trace, so it's a bug to fix where the value was made
+        private static DateTime ToUtc(DateTime value) => value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => throw new InvalidOperationException(
+                $"Refusing to store {value:O} with DateTimeKind.Unspecified: every timestamp must be UTC."),
+        };
+    }
 }
