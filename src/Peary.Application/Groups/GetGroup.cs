@@ -7,7 +7,7 @@ public sealed class GetGroupHandler(GroupContext context, IGroupRepository group
 {
     public async Task<GroupResponse> HandleAsync(CancellationToken cancellationToken)
     {
-        var group = await groups.GetAsync(context.GroupId, cancellationToken)
+        var group = await groups.ReadAsync(context.GroupId, cancellationToken)
             ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
 
         return await responses.BuildAsync(group, context.UserId, cancellationToken);

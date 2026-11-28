@@ -14,7 +14,17 @@ internal sealed class UserRepository(PearyDbContext db) : IUserRepository
 
     public async Task<IReadOnlyList<User>> GetManyAsync(
         IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
-        userIds.Count == 0 ? [] : await db.Users.Where(u => userIds.Contains(u.Id)).ToListAsync(cancellationToken);
+        userIds.Count == 0
+            ? []
+            : await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, string?>> GetNamesAsync(
+        IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
+        userIds.Count == 0
+            ? new Dictionary<Guid, string?>()
+            : await db.Users.Where(u => userIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.Name })
+                .ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
 
     public void Add(User user) => db.Users.Add(user);
 }
@@ -25,12 +35,22 @@ internal sealed class GroupRepository(PearyDbContext db) : IGroupRepository
     public Task<Group?> GetAsync(Guid groupId, CancellationToken cancellationToken) =>
         db.Groups.FirstOrDefaultAsync(g => g.Id == groupId, cancellationToken);
 
-    public async Task<IReadOnlyList<Group>> GetManyAsync(
+    public Task<Group?> ReadAsync(Guid groupId, CancellationToken cancellationToken) =>
+        db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == groupId, cancellationToken);
+
+    // A projection: no members are loaded or tracked just to read a name
+    public async Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(
         IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken) =>
-        groupIds.Count == 0 ? [] : await db.Groups.Where(g => groupIds.Contains(g.Id)).ToListAsync(cancellationToken);
+        groupIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Groups.Where(g => groupIds.Contains(g.Id))
+                .Select(g => new { g.Id, g.Name })
+                .ToDictionaryAsync(g => g.Id, g => g.Name, cancellationToken);
 
     public async Task<IReadOnlyList<Group>> ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
-        await db.Groups.Where(g => g.Members.Any(m => m.UserId == userId)).ToListAsync(cancellationToken);
+        await db.Groups.AsNoTracking()
+            .Where(g => g.Members.Any(m => m.UserId == userId))
+            .ToListAsync(cancellationToken);
 
     public Task<GroupMember?> FindMembershipAsync(Guid groupId, Guid userId, CancellationToken cancellationToken) =>
         db.GroupMembers.AsNoTracking()

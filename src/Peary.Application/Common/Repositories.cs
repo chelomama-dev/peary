@@ -9,20 +9,29 @@ public interface IUserRepository
 {
     Task<User?> GetAsync(Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>These users, read-only (changes to them aren't saved); missing IDs are skipped.</summary>
     Task<IReadOnlyList<User>> GetManyAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken);
+
+    /// <summary>The name of each of these users (null if their token had none); missing IDs are skipped.</summary>
+    Task<IReadOnlyDictionary<Guid, string?>> GetNamesAsync(
+        IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken);
 
     void Add(User user);
 }
 
 public interface IGroupRepository
 {
-    /// <summary>The group with all its members.</summary>
+    /// <summary>The group with all its members, to change it.</summary>
     Task<Group?> GetAsync(Guid groupId, CancellationToken cancellationToken);
 
-    /// <summary>These groups with their members; missing IDs are skipped.</summary>
-    Task<IReadOnlyList<Group>> GetManyAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken);
+    /// <summary>The group with all its members, read-only (changes to it aren't saved).</summary>
+    Task<Group?> ReadAsync(Guid groupId, CancellationToken cancellationToken);
 
-    /// <summary>Every group the user is a member of, with their members.</summary>
+    /// <summary>The name of each of these groups; missing IDs are skipped.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetNamesAsync(
+        IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken);
+
+    /// <summary>Every group the user is a member of, with their members, read-only.</summary>
     Task<IReadOnlyList<Group>> ListForUserAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>The user's membership in the group, or null if they aren't a member or the group doesn't exist.</summary>

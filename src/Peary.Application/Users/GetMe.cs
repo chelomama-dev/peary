@@ -32,43 +32,48 @@ public sealed class GetMeHandler(
         var me = await provisioner.EnsureAsync(cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var myGroups = (await groups.ListForUserAsync(me.Id, cancellationToken))
+        var myGroups = await groups.ListForUserAsync(me.Id, cancellationToken);
+        var groupResponses = myGroups
             .OrderBy(g => g.Name, StringComparer.InvariantCultureIgnoreCase)
             .ThenBy(g => g.Id)
             .Select(g => new MyGroupResponse(
                 g.Id, g.Name, GroupRoles.ToContract(g.FindMember(me.Id)!.Role), g.Members.Count))
             .ToList();
 
-        return new MeResponse(me.Id, me.Name, me.Email, myGroups, await InvitationsFor(me, cancellationToken));
+        var myGroupIds = myGroups.Select(g => g.Id).ToHashSet();
+        return new MeResponse(
+            me.Id, me.Name, me.Email, groupResponses, await InvitationsFor(me, myGroupIds, cancellationToken));
     }
 
-    private async Task<IReadOnlyList<MyInvitationResponse>> InvitationsFor(User me, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<MyInvitationResponse>> InvitationsFor(
+        User me, HashSet<Guid> myGroupIds, CancellationToken cancellationToken)
     {
         if (me.Email is null)
         {
             return [];
         }
 
-        var open = await invitations.ListOpenForEmailAsync(me.Email, time.UtcNow(), cancellationToken);
+        // An invitation to a group the user already joined some other way is of no use to them
+        var open = (await invitations.ListOpenForEmailAsync(me.Email, time.UtcNow(), cancellationToken))
+            .Where(i => !myGroupIds.Contains(i.GroupId))
+            .ToList();
         if (open.Count == 0)
         {
             return [];
         }
 
-        var groupsById = (await groups.GetManyAsync([.. open.Select(i => i.GroupId).Distinct()], cancellationToken))
-            .ToDictionary(g => g.Id);
-        var inviters = (await users.GetManyAsync([.. open.Select(i => i.InvitedById).OfType<Guid>().Distinct()], cancellationToken))
-            .ToDictionary(u => u.Id);
+        var groupNames = await groups.GetNamesAsync([.. open.Select(i => i.GroupId).Distinct()], cancellationToken);
+        var inviterNames = await users.GetNamesAsync(
+            [.. open.Select(i => i.InvitedById).OfType<Guid>().Distinct()], cancellationToken);
 
         return
         [
             .. open
-                // An invitation to a group the user already joined some other way is of no use to them
-                .Where(i => groupsById.TryGetValue(i.GroupId, out var g) && !g.IsMember(me.Id))
+                .Where(i => groupNames.ContainsKey(i.GroupId))
                 .Select(i => new MyInvitationResponse(
                     i.Id,
-                    new InvitationGroupResponse(i.GroupId, groupsById[i.GroupId].Name),
-                    i.InvitedById is { } by ? inviters.GetValueOrDefault(by)?.Name : null,
+                    new InvitationGroupResponse(i.GroupId, groupNames[i.GroupId]),
+                    i.InvitedById is { } by ? inviterNames.GetValueOrDefault(by) : null,
                     i.ExpiresAt)),
         ];
     }

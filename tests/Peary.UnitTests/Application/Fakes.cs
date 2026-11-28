@@ -22,14 +22,23 @@ internal sealed class FakeStore : IUserRepository, IGroupRepository, IInvitation
     public Task<IReadOnlyList<User>> GetManyAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<User>>([.. Users.Where(u => userIds.Contains(u.Id))]);
 
+    Task<IReadOnlyDictionary<Guid, string?>> IUserRepository.GetNamesAsync(
+        IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, string?>>(
+            Users.Where(u => userIds.Contains(u.Id)).ToDictionary(u => u.Id, u => u.Name));
+
     public void Add(User user) => Users.Add(user);
 
     Task<Group?> IGroupRepository.GetAsync(Guid groupId, CancellationToken cancellationToken) =>
         Task.FromResult(Groups.Find(g => g.Id == groupId));
 
-    Task<IReadOnlyList<Group>> IGroupRepository.GetManyAsync(
+    public Task<Group?> ReadAsync(Guid groupId, CancellationToken cancellationToken) =>
+        Task.FromResult(Groups.Find(g => g.Id == groupId));
+
+    Task<IReadOnlyDictionary<Guid, string>> IGroupRepository.GetNamesAsync(
         IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<Group>>([.. Groups.Where(g => groupIds.Contains(g.Id))]);
+        Task.FromResult<IReadOnlyDictionary<Guid, string>>(
+            Groups.Where(g => groupIds.Contains(g.Id)).ToDictionary(g => g.Id, g => g.Name));
 
     public Task<IReadOnlyList<Group>> ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Group>>([.. Groups.Where(g => g.IsMember(userId))]);

@@ -19,13 +19,13 @@ public sealed class ListInvitationsHandler(
     public async Task<InvitationListResponse> HandleAsync(CancellationToken cancellationToken)
     {
         var open = await invitations.ListOpenAsync(context.GroupId, time.UtcNow(), cancellationToken);
-        var inviters = (await users.GetManyAsync([.. open.Select(i => i.InvitedById).OfType<Guid>().Distinct()], cancellationToken))
-            .ToDictionary(u => u.Id);
+        var inviters = await users.GetNamesAsync(
+            [.. open.Select(i => i.InvitedById).OfType<Guid>().Distinct()], cancellationToken);
 
         return new InvitationListResponse(
         [
             .. open.Select(i => new InvitationResponse(
-                i.Id, i.Email, i.InvitedById is { } by ? inviters.GetValueOrDefault(by)?.Name : null, i.CreatedAt, i.ExpiresAt)),
+                i.Id, i.Email, i.InvitedById is { } by ? inviters.GetValueOrDefault(by) : null, i.CreatedAt, i.ExpiresAt)),
         ]);
     }
 }
