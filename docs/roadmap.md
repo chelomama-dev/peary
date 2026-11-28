@@ -7,9 +7,9 @@ by a family before the next one starts.
 
 The goal: the owner's family uses it every day.
 
-- [ ] Repo, docs and contract (this file, `AGENTS.md`, ADRs, `docs/api.md`)
-- [ ] Backend solution: Clean Architecture, EF Core + SQL Server, Aspire, tests, CI
-- [ ] Flutter app skeleton: navigation, theme, demo mode, CI
+- [x] Repo, docs and contract (this file, `AGENTS.md`, ADRs, `docs/api.md`)
+- [x] Backend solution: Clean Architecture, EF Core + SQL Server, Aspire, tests, CI
+- [x] Flutter app skeleton: navigation, theme, demo mode, CI
 - [ ] Sign in with Entra External ID (API + app)
 - [ ] Groups: create, rename, leave, list members, roles (admin, member)
 - [ ] Invitations by email, accepted from the app

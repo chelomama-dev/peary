@@ -15,13 +15,18 @@ member are in `AGENTS.md`; the lanes there are the source of truth.
 |---|---|---|---|
 | Owner (human) | ask in the reply, or `AskUserQuestion` when blocked | scope, decisions, everything in **Owner only** | |
 | Claude (lead) | this session | backend `src/` `tests/`, infra `infra/`, CI `.github/`, contract and docs | planning, contract, backend, reviews, merges |
-| Gemini | T3 `delegate_task`, `target: {providerInstanceId: "antigravity", model: "gemini-4-neon"}`, `isolation: "worktree"` | the Flutter app `mobile/` | app features, app tests, a second opinion on reviews |
-| Claude subagents | `Agent` tool (`Explore`, `Plan`, `general-purpose`), `isolation: "worktree"` when they write | whatever the lead hands them, inside the lead's lanes | parallel backend slices, test writing, focused reviews, research |
+| Gemini | T3 `delegate_task`, `target: {providerInstanceId: "antigravity", model: "gemini-4-neon"}`, `isolation: "worktree"`, `runtimeMode: "full-access"` | the Flutter app `mobile/` | app features, app tests, a second opinion on reviews |
+| Claude subagents | T3 `delegate_task` with `providerInstanceId: "claudeAgent"` and `runtimeMode: "full-access"` for background work that writes (`isolation: "worktree"`); the `Agent` tool (`Explore`, `Plan`) for quick foreground research | whatever the lead hands them, inside the lead's lanes | parallel backend slices, test writing, focused reviews, research |
 
 Check the Gemini target is still offered with `orchestrator_capabilities` once per thread before the first
 `delegate_task`; if it's gone, tell the owner instead of switching provider.
 
 Gemini may use its own subagents inside its task; say so in the brief when the task is big.
+
+**Always pass `runtimeMode: "full-access"`** to every `delegate_task` (Gemini or Claude). The owner decided
+(2026-11-28) that delegates run unattended like the lead: without it the Antigravity child falls back to a
+supervised mode and keeps asking the owner for approval on every command. Also say in the brief that it works
+autonomously and must not stop to ask for permission.
 
 ## The loop for a roadmap item
 
