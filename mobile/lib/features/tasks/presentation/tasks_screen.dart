@@ -8,6 +8,7 @@ import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../groups/presentation/group_switcher.dart';
+import '../../me/data/me_repository.dart';
 import '../data/task_dtos.dart';
 import '../data/task_grouping.dart';
 import '../data/tasks_repository.dart';
@@ -63,10 +64,23 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
   Widget build(BuildContext context) {
     final statusFilter = ref.watch(tasksStatusFilterProvider);
     final tasksAsync = ref.watch(tasksListProvider);
+    final pendingInvitations =
+        ref.watch(meProvider).asData?.value.invitations.length ?? 0;
 
     return Scaffold(
       appBar: AppBar(
         title: const GroupSwitcherTitle(),
+        actions: [
+          if (pendingInvitations > 0)
+            IconButton(
+              tooltip: 'Invitaciones pendientes',
+              icon: Badge.count(
+                count: pendingInvitations,
+                child: const Icon(Icons.mail_outlined),
+              ),
+              onPressed: () => context.push('/invitations'),
+            ),
+        ],
       ),
       body: Column(
         children: [

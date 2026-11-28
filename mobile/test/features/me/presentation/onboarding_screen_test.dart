@@ -3,11 +3,25 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:peary/app/app.dart';
+import 'package:peary/core/config.dart';
+import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
+import 'package:peary/core/timezone/device_time_zone.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
+import 'package:peary/features/groups/data/groups_repository.dart';
 import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/me/presentation/onboarding_screen.dart';
+
+class _FakeTimeZoneReader implements DeviceTimeZoneReader {
+  const _FakeTimeZoneReader(this.timeZone);
+
+  final String timeZone;
+
+  @override
+  Future<String> getLocalTimeZone() async => timeZone;
+}
 
 class _StubMeRepository implements MeRepository {
   _StubMeRepository(this._me);
@@ -100,5 +114,90 @@ void main() {
     );
     expect(find.text('Casa de la playa'), findsOneWidget);
     expect(find.textContaining('Invitado por Lucía'), findsOneWidget);
+  });
+
+  testWidgets('creating a group from onboarding sends phone IANA time zone and enters app',
+      (tester) async {
+    final store = DemoStore(
+      now: DateTime(2026, 11, 25, 12, 0),
+      startWithoutGroups: true,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(apiBaseUrl: 'http://localhost:5080', demoMode: true),
+          ),
+          demoStoreProvider.overrideWithValue(store),
+          deviceTimeZoneReaderProvider.overrideWithValue(
+            const _FakeTimeZoneReader('Atlantic/Canary'),
+          ),
+        ],
+        child: const PearyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bienvenido a Peary'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), 'Mi familia');
+    await tester.tap(find.text('Crear grupo'));
+    await tester.pumpAndSettle();
+
+    final me = store.getMe();
+    expect(me.groups, hasLength(1));
+    final created = store.getGroup(me.groups.first.groupId);
+    expect(created.name, 'Mi familia');
+    expect(created.timeZone, 'Atlantic/Canary');
+
+    // Router navigated from onboarding to the tasks screen.
+    expect(find.text('Nueva tarea'), findsOneWidget);
+  });
+
+  testWidgets('accepting invitation from onboarding refreshes me and enters joined group',
+      (tester) async {
+    final store = DemoStore(
+      now: DateTime(2026, 11, 25, 12, 0),
+      startWithoutGroups: true,
+    );
+    late ProviderContainer container;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(apiBaseUrl: 'http://localhost:5080', demoMode: true),
+          ),
+          demoStoreProvider.overrideWithValue(store),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const PearyApp();
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final verticalScrollable = find.byWidgetPredicate(
+      (widget) =>
+          widget is Scrollable && widget.axisDirection == AxisDirection.down,
+    );
+    await tester.scrollUntilVisible(
+      find.text('Piso de la abuela'),
+      300,
+      scrollable: verticalScrollable,
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Aceptar'));
+    await tester.pumpAndSettle();
+
+    expect(container.read(currentGroupIdProvider), DemoStore.abuelaGroupId);
+    expect(find.text('Piso de la abuela'), findsOneWidget);
+    expect(find.text('Nueva tarea'), findsOneWidget);
   });
 }
