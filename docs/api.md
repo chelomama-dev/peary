@@ -9,19 +9,19 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 
 | Endpoint | Purpose | Implemented |
 |---|---|---|
-| `GET /api/me` | The signed-in user, their groups and pending invitations | No |
-| `PUT /api/me/devices/{installationId}` | Register this phone for push notifications | No |
-| `DELETE /api/me/devices/{installationId}` | Stop push notifications to this phone (sign out) | No |
-| `POST /api/groups` | Create a group | No |
-| `GET /api/groups/{groupId}` | A group and its members | No |
-| `PATCH /api/groups/{groupId}` | Rename a group or change its time zone (admin) | No |
-| `PATCH /api/groups/{groupId}/members/{userId}` | Change a member's role (admin) | No |
-| `DELETE /api/groups/{groupId}/members/{userId}` | Remove a member (admin) or leave the group (yourself) | No |
-| `GET /api/groups/{groupId}/invitations` | Open invitations of a group (admin) | No |
-| `POST /api/groups/{groupId}/invitations` | Invite someone by email (admin) | No |
-| `DELETE /api/groups/{groupId}/invitations/{invitationId}` | Cancel an invitation (admin) | No |
-| `POST /api/invitations/{invitationId}/accept` | Join the group you were invited to | No |
-| `POST /api/invitations/{invitationId}/decline` | Turn an invitation down | No |
+| `GET /api/me` | The signed-in user, their groups and pending invitations | Yes |
+| `PUT /api/me/devices/{installationId}` | Register this phone for push notifications | Yes |
+| `DELETE /api/me/devices/{installationId}` | Stop push notifications to this phone (sign out) | Yes |
+| `POST /api/groups` | Create a group | Yes |
+| `GET /api/groups/{groupId}` | A group and its members | Yes |
+| `PATCH /api/groups/{groupId}` | Rename a group or change its time zone (admin) | Yes |
+| `PATCH /api/groups/{groupId}/members/{userId}` | Change a member's role (admin) | Yes |
+| `DELETE /api/groups/{groupId}/members/{userId}` | Remove a member (admin) or leave the group (yourself) | Yes |
+| `GET /api/groups/{groupId}/invitations` | Open invitations of a group (admin) | Yes |
+| `POST /api/groups/{groupId}/invitations` | Invite someone by email (admin) | Yes |
+| `DELETE /api/groups/{groupId}/invitations/{invitationId}` | Cancel an invitation (admin) | Yes |
+| `POST /api/invitations/{invitationId}/accept` | Join the group you were invited to | Yes |
+| `POST /api/invitations/{invitationId}/decline` | Turn an invitation down | Yes |
 | `GET /api/groups/{groupId}/tasks` | A group's tasks, filtered | No |
 | `POST /api/groups/{groupId}/tasks` | Create a task | No |
 | `GET /api/groups/{groupId}/tasks/{taskId}` | One task | No |
