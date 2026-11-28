@@ -317,5 +317,127 @@ void main() {
       );
       expect(auth.signOutCalls, 1);
     });
+
+    test('on 401 when refresh fails with transient AuthException surfaces the error and keeps the session',
+        () async {
+      var refreshAttempts = 0;
+      var unauthorizedCalls = 0;
+
+      final auth = _ScriptedAuthenticator(
+        onGetAccessToken: ({required forceRefresh}) async {
+          if (forceRefresh) {
+            refreshAttempts++;
+            throw const AuthException(
+              'No se ha podido conectar con el servicio de inicio de sesión.',
+            );
+          }
+          return 'stale-token';
+        },
+      );
+
+      final adapter = _StubAdapter(
+        (_) => _jsonResponse(401, {'status': 401, 'title': 'Unauthorized'}),
+      );
+
+      final dio = createDio(
+        baseUrl: 'https://api.example.com',
+        authenticator: auth,
+        onUnauthorized: () async => unauthorizedCalls++,
+        httpClientAdapter: adapter,
+      );
+      final client = ApiClient(dio);
+
+      await expectLater(
+        client.getJson('/api/me'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.isUnauthorized, 'isUnauthorized', isFalse)
+              .having(
+                (e) => e.message,
+                'message',
+                'No se ha podido conectar con el servicio de inicio de sesión.',
+              ),
+        ),
+      );
+      expect(refreshAttempts, 1);
+      expect(unauthorizedCalls, 0);
+      expect(auth.signedIn, isTrue);
+      expect(auth.signOutCalls, 0);
+      expect(adapter.requests, hasLength(1));
+    });
+
+    test('on 401 when refresh throws a generic network error keeps the session and surfaces the error',
+        () async {
+      var unauthorizedCalls = 0;
+
+      final auth = _ScriptedAuthenticator(
+        onGetAccessToken: ({required forceRefresh}) async {
+          if (forceRefresh) {
+            throw StateError('transient socket failure');
+          }
+          return 'stale-token';
+        },
+      );
+
+      final adapter = _StubAdapter(
+        (_) => _jsonResponse(401, {'status': 401, 'title': 'Unauthorized'}),
+      );
+
+      final dio = createDio(
+        baseUrl: 'https://api.example.com',
+        authenticator: auth,
+        onUnauthorized: () async => unauthorizedCalls++,
+        httpClientAdapter: adapter,
+      );
+      final client = ApiClient(dio);
+
+      await expectLater(
+        client.getJson('/api/me'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.isUnauthorized, 'isUnauthorized', isFalse),
+        ),
+      );
+      expect(unauthorizedCalls, 0);
+      expect(auth.signedIn, isTrue);
+    });
+
+    test('on 401 when refresh throws AuthException(isSessionExpired: true) calls onUnauthorized',
+        () async {
+      var unauthorizedCalls = 0;
+
+      final auth = _ScriptedAuthenticator(
+        onGetAccessToken: ({required forceRefresh}) async {
+          if (forceRefresh) {
+            throw const AuthException(
+              'Tu sesión ha caducado. Vuelve a iniciar sesión.',
+              isSessionExpired: true,
+            );
+          }
+          return 'stale-token';
+        },
+      );
+
+      final adapter = _StubAdapter(
+        (_) => _jsonResponse(401, {'status': 401, 'title': 'Unauthorized'}),
+      );
+
+      final dio = createDio(
+        baseUrl: 'https://api.example.com',
+        authenticator: auth,
+        onUnauthorized: () async => unauthorizedCalls++,
+        httpClientAdapter: adapter,
+      );
+      final client = ApiClient(dio);
+
+      await expectLater(
+        client.getJson('/api/me'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.isUnauthorized, 'isUnauthorized', isTrue),
+        ),
+      );
+      expect(unauthorizedCalls, 1);
+    });
   });
 }

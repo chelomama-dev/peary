@@ -82,8 +82,39 @@ Dio createDio({
         try {
           refreshedToken =
               await authenticator.getAccessToken(forceRefresh: true);
-        } on Object {
-          refreshedToken = null;
+        } on AuthException catch (authError) {
+          if (authError.isSessionExpired) {
+            await onUnauthorized?.call();
+            handler.next(error);
+            return;
+          }
+          handler.next(
+            DioException(
+              requestOptions: error.requestOptions,
+              error: ApiException(message: authError.message),
+            ),
+          );
+          return;
+        } on AuthConfigurationException catch (configError) {
+          handler.next(
+            DioException(
+              requestOptions: error.requestOptions,
+              error: ApiException(message: configError.message),
+            ),
+          );
+          return;
+        } on DioException catch (refreshError) {
+          handler.next(refreshError);
+          return;
+        } on Object catch (refreshError, stackTrace) {
+          handler.next(
+            DioException(
+              requestOptions: error.requestOptions,
+              error: refreshError,
+              stackTrace: stackTrace,
+            ),
+          );
+          return;
         }
 
         if (refreshedToken == null || refreshedToken.isEmpty) {
