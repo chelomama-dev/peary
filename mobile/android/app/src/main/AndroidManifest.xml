@@ -4,7 +4,14 @@
         android:label="Peary"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- android:taskAffinity="" is intentionally omitted so flutter_appauth's
+             RedirectUriReceiverActivity returns Custom Tab redirects to this task
+             (see flutter_appauth README and issue #503). This relaxes Flutter's
+             default task-hijacking mitigation; accepted in ADR 0001 because
+             peary-android is a public OIDC+PKCE client (the risk is UI phishing,
+             not token theft). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

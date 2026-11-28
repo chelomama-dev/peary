@@ -39,16 +39,16 @@ with Finances Hub's app.
 Evaluated on **2026-11-28** in the order planned above:
 
 1. **`msal_auth` (`3.5.3`, published 2026-08-26)** — rejected for Entra External ID (CIAM):
-   - On Android, `msal_auth` loads its MSAL config from a static Flutter asset (`rootBundle.loadString`) and only
-     injects `client_id` and `redirect_uri` at runtime. It does not inject `authorities`, which for CIAM must
-     specify `"type": "CIAM"` and `"authority_url": "https://<tenant id>.ciamlogin.com/<tenant id>/"`. Putting the
-     tenant ID in a committed asset would violate the public-repo rule (`AGENTS.md`), and omitting the asset breaks
-     clean/CI builds.
-   - On iOS/macOS, `msal_auth` 3.5.3 only supports `AuthorityType.aad` and `AuthorityType.b2c` (`MSALAuthority` /
-     `MSALB2CAuthority`), with no `MSALCIAMAuthority` support — conflicting with ADR 0003 (packages must support
-     iOS too).
-   - It also couples redirect URIs to each APK's signing-key SHA-1 hash (`msauth://dev.chelomama.peary/<hash>`) and
-     still targets Android Gradle Plugin 8.11 while Peary's Android build uses AGP 9.1 / Gradle 9.3.
+   - On Android, `msal_auth` loads its base MSAL config from a static Flutter asset (`rootBundle.loadString`) and
+     only injects `client_id` and `redirect_uri` into it, not `authorities` (putting the tenant ID in a committed
+     asset would violate the public-repo rule in `AGENTS.md`). Its `acquireToken` method accepts a per-request
+     `authority`, so passing a CIAM authority at runtime might work on Android without committing the tenant ID,
+     though that path is unverified.
+   - What decides it is iOS and redirect handling: on iOS/macOS, `msal_auth` 3.5.3 only supports `AuthorityType.aad`
+     and `AuthorityType.b2c` (`MSALAuthority` / `MSALB2CAuthority`), with no `MSALCIAMAuthority` support —
+     conflicting with ADR 0003 (packages must support iOS too).
+   - On Android it also couples redirect URIs to each APK's signing-key SHA-1 hash
+     (`msauth://dev.chelomama.peary/<hash>`), requiring a separate redirect URI per debug/release signing key.
 2. **`flutter_appauth` (`^13.1.0`, published 2026-11-26) + `flutter_secure_storage` (`^11.2.0`, published 2026-09-16)** — **chosen**:
    - Standards-compliant OAuth 2.0 + OIDC + PKCE (RFC 8252) via Chrome Custom Tabs on Android (`net.openid:appauth`)
      and `ASWebAuthenticationSession` on iOS, never a WebView.
@@ -61,8 +61,7 @@ Evaluated on **2026-11-28** in the order planned above:
      which avoids `msauth://` scheme collisions and works identically for debug, release and future iOS builds.
    - Persists tokens (access token, refresh token, ID token, expiry) in platform-backed encrypted storage via
      `flutter_secure_storage`, behind the app's `Authenticator` interface.
-   - Compatible with AGP 9 / Gradle 9 and supports Android activity-recreation recovery
-     (`resumePendingAuthorization`).
+   - Supports Android activity-recreation recovery (`resumePendingAuthorization`).
 
 ## Consequences
 
@@ -82,6 +81,9 @@ Bad:
   only in Development, the API signs every request in as the user its `X-Dev-User-Id`, `X-Dev-User-Email` and
   `X-Dev-User-Name` headers describe (or a default one), so several family members can be simulated with no
   tenant. Outside Development the API refuses to start without the section. API tests sign their own tokens.
+- On Android, `flutter_appauth` requires removing Flutter's default `android:taskAffinity=""` on `MainActivity` so
+  Chrome Custom Tab redirects return to the app task (`flutter_appauth` README, issue #503). That drops Flutter's
+  task-hijacking mitigation; accepted for a public client with PKCE because the risk is UI phishing, not token theft.
 
 ## Alternatives considered
 
