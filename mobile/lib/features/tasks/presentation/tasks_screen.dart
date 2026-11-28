@@ -7,6 +7,8 @@ import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../groups/data/group_dtos.dart';
+import '../../groups/data/groups_repository.dart';
 import '../../groups/presentation/group_switcher.dart';
 import '../../me/data/me_repository.dart';
 import '../data/task_dtos.dart';
@@ -26,41 +28,56 @@ class TasksScreen extends ConsumerStatefulWidget {
 class _TasksScreenState extends ConsumerState<TasksScreen> {
   final Set<String> _busyTaskIds = {};
 
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _refresh() async {
     final error = await ref.read(tasksListProvider.notifier).refresh();
     if (!mounted || error == null) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(userErrorMessage(error))));
+    _showSnackBar(userErrorMessage(error));
   }
 
-  Future<void> _toggleComplete(TaskItem task) async {
+  Future<void> _loadMore() async {
+    final error = await ref.read(tasksListProvider.notifier).loadMore();
+    if (!mounted || error == null) return;
+    _showSnackBar(userErrorMessage(error));
+  }
+
+  Future<void> _toggleComplete(TaskItem task, {required DateTime today}) async {
     if (_busyTaskIds.contains(task.taskId)) return;
     setState(() => _busyTaskIds.add(task.taskId));
     try {
       if (task.isDone) {
         await ref.read(tasksListProvider.notifier).reopenTask(task.taskId);
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Tarea reabierta.')),
-        );
+        _showSnackBar('Tarea reabierta.');
       } else {
         final result = await ref
             .read(tasksListProvider.notifier)
             .completeTask(task.taskId);
         if (!mounted) return;
-        final message = result.next != null
-            ? 'Tarea completada. Próxima programada.'
-            : 'Tarea completada.';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message)),
-        );
+        final next = result.next;
+        final String message;
+        if (next != null && next.dueDate != null) {
+          final nextLabel = formatDueDateLabel(
+            next.dueDate!,
+            dueTime: next.dueTime,
+            today: today,
+          );
+          message = 'Tarea completada. Siguiente: $nextLabel';
+        } else if (next != null) {
+          message = 'Tarea completada. Siguiente programada.';
+        } else {
+          message = 'Tarea completada.';
+        }
+        _showSnackBar(message);
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
-      );
+      _showSnackBar(userErrorMessage(error));
     } finally {
       if (mounted) {
         setState(() => _busyTaskIds.remove(task.taskId));
@@ -71,9 +88,17 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
   @override
   Widget build(BuildContext context) {
     final statusFilter = ref.watch(tasksStatusFilterProvider);
+    final assigneeFilter = ref.watch(tasksAssigneeFilterProvider);
     final tasksAsync = ref.watch(tasksListProvider);
-    final pendingInvitations =
-        ref.watch(meProvider).value?.invitations.length ?? 0;
+    final me = ref.watch(meProvider).value;
+    final group = ref.watch(currentGroupProvider).value;
+    final pendingInvitations = me?.invitations.length ?? 0;
+
+    final today = todayInTimeZone(group?.timeZone, now: widget.now);
+    final otherMembers = [
+      for (final member in group?.members ?? const <GroupMember>[])
+        if (member.userId != me?.userId) member,
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -93,7 +118,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: SizedBox(
               width: double.infinity,
               child: SegmentedButton<TaskStatus>(
@@ -118,6 +143,15 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
               ),
             ),
           ),
+          _AssigneeFilterBar(
+            selectedAssignee: assigneeFilter,
+            otherMembers: otherMembers,
+            onSelected: (value) {
+              ref
+                  .read(tasksAssigneeFilterProvider.notifier)
+                  .setAssignee(value);
+            },
+          ),
           Expanded(
             child: tasksAsync.when(
               loading: () => const LoadingView(message: 'Cargando tareas…'),
@@ -125,8 +159,10 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                 error: error,
                 onRetry: () => ref.read(tasksListProvider.notifier).refresh(),
               ),
-              data: (tasks) {
+              data: (tasksState) {
+                final tasks = tasksState.items;
                 if (tasks.isEmpty) {
+                  final hasAssigneeFilter = assigneeFilter != null;
                   return RefreshIndicator(
                     onRefresh: _refresh,
                     child: LayoutBuilder(
@@ -138,15 +174,32 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                               minHeight: constraints.maxHeight,
                             ),
                             child: EmptyView(
-                              icon: statusFilter == TaskStatus.open
-                                  ? Icons.task_alt
-                                  : Icons.history,
-                              title: statusFilter == TaskStatus.open
-                                  ? 'No hay tareas pendientes'
-                                  : 'Todavía no hay tareas hechas',
-                              message: statusFilter == TaskStatus.open
-                                  ? 'Pulsa "Nueva tarea" para añadir la primera.'
-                                  : 'Cuando completes una tarea aparecerá aquí.',
+                              icon: hasAssigneeFilter
+                                  ? Icons.filter_list_off
+                                  : (statusFilter == TaskStatus.open
+                                      ? Icons.task_alt
+                                      : Icons.history),
+                              title: hasAssigneeFilter
+                                  ? 'No hay tareas con este filtro'
+                                  : (statusFilter == TaskStatus.open
+                                      ? 'No hay tareas pendientes'
+                                      : 'Todavía no hay tareas hechas'),
+                              message: hasAssigneeFilter
+                                  ? 'Prueba con otro filtro o muestra todas las tareas.'
+                                  : (statusFilter == TaskStatus.open
+                                      ? 'Pulsa "Nueva tarea" para añadir la primera.'
+                                      : 'Cuando completes una tarea aparecerá aquí.'),
+                              action: hasAssigneeFilter
+                                  ? OutlinedButton(
+                                      onPressed: () => ref
+                                          .read(
+                                            tasksAssigneeFilterProvider
+                                                .notifier,
+                                          )
+                                          .setAssignee(null),
+                                      child: const Text('Ver todas'),
+                                    )
+                                  : null,
                             ),
                           ),
                         );
@@ -156,22 +209,31 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                 }
 
                 if (statusFilter == TaskStatus.done) {
-                  final sortedDone = [...tasks]..sort(compareDoneTasks);
+                  final itemCount =
+                      tasks.length + (tasksState.hasMore ? 1 : 0);
                   return RefreshIndicator(
                     onRefresh: _refresh,
                     child: ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                      itemCount: sortedDone.length,
+                      itemCount: itemCount,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
-                        final task = sortedDone[index];
+                        if (index == tasks.length) {
+                          return _LoadMoreFooter(
+                            isLoadingMore: tasksState.isLoadingMore,
+                            error: tasksState.loadMoreError,
+                            onLoadMore: _loadMore,
+                          );
+                        }
+                        final task = tasks[index];
                         return _TaskCard(
                           task: task,
                           isOverdue: false,
                           busy: _busyTaskIds.contains(task.taskId),
-                          now: widget.now,
-                          onToggleComplete: () => _toggleComplete(task),
+                          today: today,
+                          onToggleComplete: () =>
+                              _toggleComplete(task, today: today),
                           onTap: () => context.push('/tasks/${task.taskId}'),
                         );
                       },
@@ -179,7 +241,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                   );
                 }
 
-                final sections = groupOpenTasks(tasks, now: widget.now);
+                final sections = groupOpenTasks(tasks, today: today);
                 return RefreshIndicator(
                   onRefresh: _refresh,
                   child: ListView(
@@ -194,14 +256,21 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                             task: task,
                             isOverdue: section.kind == TaskSectionKind.overdue,
                             busy: _busyTaskIds.contains(task.taskId),
-                            now: widget.now,
-                            onToggleComplete: () => _toggleComplete(task),
+                            today: today,
+                            onToggleComplete: () =>
+                                _toggleComplete(task, today: today),
                             onTap: () => context.push('/tasks/${task.taskId}'),
                           ),
                           const SizedBox(height: 8),
                         ],
                         const SizedBox(height: 8),
                       ],
+                      if (tasksState.hasMore)
+                        _LoadMoreFooter(
+                          isLoadingMore: tasksState.isLoadingMore,
+                          error: tasksState.loadMoreError,
+                          onLoadMore: _loadMore,
+                        ),
                     ],
                   ),
                 );
@@ -214,6 +283,125 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
         onPressed: () => context.push('/tasks/new'),
         icon: const Icon(Icons.add),
         label: const Text('Nueva tarea'),
+      ),
+    );
+  }
+}
+
+class _AssigneeFilterBar extends StatelessWidget {
+  const _AssigneeFilterBar({
+    required this.selectedAssignee,
+    required this.otherMembers,
+    required this.onSelected,
+  });
+
+  final String? selectedAssignee;
+  final List<GroupMember> otherMembers;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        children: [
+          ChoiceChip(
+            label: const Text('Todas'),
+            selected: selectedAssignee == null,
+            onSelected: (_) => onSelected(null),
+          ),
+          const SizedBox(width: 8),
+          ChoiceChip(
+            label: const Text('Mías'),
+            selected: selectedAssignee == 'me',
+            onSelected: (_) => onSelected('me'),
+          ),
+          const SizedBox(width: 8),
+          ChoiceChip(
+            label: const Text('Sin asignar'),
+            selected: selectedAssignee == 'unassigned',
+            onSelected: (_) => onSelected('unassigned'),
+          ),
+          for (final member in otherMembers) ...[
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(member.displayName),
+              selected: selectedAssignee == member.userId,
+              onSelected: (_) => onSelected(member.userId),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LoadMoreFooter extends StatelessWidget {
+  const _LoadMoreFooter({
+    required this.isLoadingMore,
+    required this.error,
+    required this.onLoadMore,
+  });
+
+  final bool isLoadingMore;
+  final Object? error;
+  final VoidCallback onLoadMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (isLoadingMore) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 12),
+              Text('Cargando más tareas…'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (error != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          children: [
+            Text(
+              userErrorMessage(error!),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: onLoadMore,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Center(
+        child: OutlinedButton(
+          onPressed: onLoadMore,
+          child: const Text('Cargar más'),
+        ),
       ),
     );
   }
@@ -259,7 +447,7 @@ class _TaskCard extends StatelessWidget {
     required this.task,
     required this.isOverdue,
     required this.busy,
-    required this.now,
+    required this.today,
     required this.onToggleComplete,
     required this.onTap,
   });
@@ -267,7 +455,7 @@ class _TaskCard extends StatelessWidget {
   final TaskItem task;
   final bool isOverdue;
   final bool busy;
-  final DateTime? now;
+  final DateTime today;
   final VoidCallback onToggleComplete;
   final VoidCallback onTap;
 
@@ -299,7 +487,7 @@ class _TaskCard extends StatelessWidget {
           label: formatDueDateLabel(
             task.dueDate!,
             dueTime: task.dueTime,
-            now: now,
+            today: today,
           ),
           color: isOverdue
               ? theme.colorScheme.error
