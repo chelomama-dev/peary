@@ -566,7 +566,7 @@ class _GroupHeaderCard extends StatelessWidget {
             Row(
               children: [
                 Icon(
-                  Icons.calendar_today_outlined,
+                  Icons.event_outlined,
                   size: 16,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -615,7 +615,9 @@ class _MemberTile extends StatelessWidget {
         member.name!.trim().isNotEmpty &&
         trimmedEmail != null &&
         trimmedEmail.isNotEmpty;
-    final joinedText = ' · desde el ${formatUtcDateLocal(member.joinedAt)}';
+    // Non-breaking spaces keep "desde el 30 oct 2026" on one line.
+    final joinedText =
+        ' · desde el ${formatUtcDateLocal(member.joinedAt)}'.replaceAll(' ', '\u00A0');
     final palette = PearyPalette.of(context);
     final isAdmin = member.role == GroupRole.admin;
 

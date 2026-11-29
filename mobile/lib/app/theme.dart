@@ -345,7 +345,7 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
   static const light = PearyPalette(
     members: [
       Color(0xFF1F6A8A), // lake
-      Color(0xFF8A5300), // honey
+      Color(0xFF9C2F8F), // orchid
       Color(0xFF5B4CB0), // violet
       Color(0xFF00696A), // teal
       Color(0xFFB0265A), // raspberry
@@ -370,20 +370,20 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
   static const dark = PearyPalette(
     members: [
       Color(0xFF85CFF2),
-      Color(0xFFFFBA6B),
+      Color(0xFFFFA8EE),
       Color(0xFFC8BFFF),
       Color(0xFF6FD7D7),
-      Color(0xFFFFB1C6),
+      Color(0xFFFF7FAE),
       Color(0xFFB7C4FF),
       Color(0xFFDDB8FF),
       Color(0xFFC4C7CF),
     ],
     onMembers: [
       Color(0xFF003549),
-      Color(0xFF4A2800),
+      Color(0xFF5B0057),
       Color(0xFF2C1E72),
       Color(0xFF003737),
-      Color(0xFF65002E),
+      Color(0xFF4A0021),
       Color(0xFF1D2D61),
       Color(0xFF47216A),
       Color(0xFF2D3138),

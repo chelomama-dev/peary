@@ -36,7 +36,7 @@ class ErrorView extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Icon(
-                    Icons.cloud_off_rounded,
+                    Icons.error_outline_rounded,
                     size: 40,
                     color: scheme.onErrorContainer,
                   ),
