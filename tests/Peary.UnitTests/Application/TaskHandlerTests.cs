@@ -2,6 +2,7 @@ using Peary.Application.Common;
 using Peary.Application.Groups;
 using Peary.Application.Tasks;
 using Peary.Domain.Common;
+using Peary.Domain.Events;
 using Peary.Domain.Groups;
 using Peary.Domain.Tasks;
 using Peary.Domain.Users;
@@ -327,6 +328,55 @@ public class TaskHandlerTests
     }
 
     [Theory]
+    [InlineData("2026-12-01", "2026-11-30", "to")]
+    [InlineData("2026-01-01", "2027-01-03", "to")]
+    [InlineData("01/12/2026", null, "from")]
+    [InlineData(null, "2026-13-01", "to")]
+    public async Task List_ABadRange_IsRejected(string? from, string? to, string field)
+    {
+        await EnterGroupAsync();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListTasksHandler(_context, _store, Responses)
+            .HandleAsync(new ListTasksRequest("all", null, null, null, from, to), CancellationToken.None));
+
+        Assert.Equal([field], error.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task List_All_InARange_HasOpenAndDoneTasksDueInIt()
+    {
+        await EnterGroupAsync();
+        var open = AddTask(new TaskDetails("Abierta", null, null, new DateOnly(2026, 12, 2), null, TaskRecurrence.None, null));
+        var done = AddTask(new TaskDetails("Hecha", null, null, new DateOnly(2026, 12, 3), null, TaskRecurrence.None, null));
+        done.Complete(_luis, Now, null);
+        AddTask(new TaskDetails("Sin fecha", null, null, null, null, TaskRecurrence.None, null));
+        AddTask(new TaskDetails("Enero", null, null, new DateOnly(2027, 1, 1), null, TaskRecurrence.None, null));
+
+        var list = await new ListTasksHandler(_context, _store, Responses)
+            .HandleAsync(new ListTasksRequest("all", null, null, null, "2026-12-01", "2026-12-31"), CancellationToken.None);
+
+        Assert.Equal(new[] { open.Id, done.Id }.Order(), list.Items.Select(t => t.TaskId).Order());
+    }
+
+    [Fact]
+    public void Cursor_OfTheListOfAllTasks_KeepsTheDueDateOfADoneTask()
+    {
+        var task = TaskItem.Create(
+            Guid.NewGuid(),
+            new TaskDetails("Hecha", null, null, new DateOnly(2026, 12, 3), null, TaskRecurrence.None, null),
+            _luis,
+            Now);
+        task.Complete(_luis, Now, null);
+
+        var position = TaskListPosition.Of(task, status: null);
+
+        Assert.True(TaskListPosition.TryParse(position.ToCursor(), out var parsed));
+        Assert.Equal(position, parsed);
+        Assert.Null(parsed.Status);
+        Assert.Equal(new DateOnly(2026, 12, 3), parsed.DueDate);
+    }
+
+    [Theory]
     [InlineData(" 5")]
     [InlineData("+5")]
     [InlineData("5.0")]
@@ -374,7 +424,7 @@ public class TaskHandlerTests
             Guid.NewGuid(), new TaskDetails("Otra casa", null, _luis, null, null, TaskRecurrence.None, null), _luis, Now);
         _store.Tasks.Add(elsewhere);
 
-        await new RemoveMemberHandler(_context, _store, _store, _store, _time).HandleAsync(_luis, CancellationToken.None);
+        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time).HandleAsync(_luis, CancellationToken.None);
 
         Assert.False(group.IsMember(_luis));
         Assert.Null(theirs.AssigneeId);
@@ -386,6 +436,29 @@ public class TaskHandlerTests
     }
 
     [Fact]
+    public async Task RemoveMember_TakesThemOutOfTheGroupsEvents()
+    {
+        await EnterGroupAsync();
+        var start = new DateOnly(2026, 12, 3);
+        var withBoth = CalendarEvent.Create(
+            _context.GroupId,
+            new CalendarEventDetails("Tutoría", null, null, start, null, start, null, [_luis, _caller.ObjectId], null),
+            _caller.ObjectId,
+            Now);
+        var elsewhere = CalendarEvent.Create(
+            Guid.NewGuid(),
+            new CalendarEventDetails("Otra casa", null, null, start, null, start, null, [_luis], null),
+            _luis,
+            Now);
+        _store.Events.AddRange([withBoth, elsewhere]);
+
+        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time).HandleAsync(_luis, CancellationToken.None);
+
+        Assert.Equal([_caller.ObjectId], withBoth.Participants.Select(p => p.UserId));
+        Assert.Equal([_luis], elsewhere.Participants.Select(p => p.UserId));
+    }
+
+    [Fact]
     public async Task RemoveMember_TheLastOne_DeletesTheGroupsTasks()
     {
         var group = Group.Create("Casa", "Europe/Madrid", _caller.ObjectId, Now);
@@ -393,7 +466,7 @@ public class TaskHandlerTests
         await new GroupAccess(_caller, _store, _context).EnterAsync(group.Id, false, CancellationToken.None);
         AddTask(new TaskDetails("Tarea", null, _caller.ObjectId, null, null, TaskRecurrence.None, null));
 
-        await new RemoveMemberHandler(_context, _store, _store, _store, _time)
+        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time)
             .HandleAsync(_caller.ObjectId, CancellationToken.None);
 
         Assert.Empty(_store.Groups);

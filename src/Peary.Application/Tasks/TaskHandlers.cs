@@ -28,7 +28,8 @@ public sealed record ChangeTaskRequest(
     Optional<int?> ReminderMinutesBefore);
 
 /// <summary>The query string of <c>GET /api/groups/{groupId}/tasks</c>, as sent.</summary>
-public sealed record ListTasksRequest(string? Status, string? Assignee, string? Cursor, string? Limit);
+public sealed record ListTasksRequest(
+    string? Status, string? Assignee, string? Cursor, string? Limit, string? From = null, string? To = null);
 
 /// <summary><c>GET /api/groups/{groupId}/tasks</c>: a page of the group's tasks, filtered.</summary>
 public sealed class ListTasksHandler(GroupContext context, ITaskRepository tasks, TaskResponseBuilder responses)
@@ -40,8 +41,21 @@ public sealed class ListTasksHandler(GroupContext context, ITaskRepository tasks
     {
         var validation = new Validation();
 
-        var status = request.Status is null ? TaskItemStatus.Open : TaskContract.ParseStatus(request.Status);
-        validation.Check(status is not null, "status", "The status must be 'open' or 'done'.");
+        // null: every task (status=all)
+        TaskItemStatus? status = TaskItemStatus.Open;
+        var statusValid = true;
+        if (request.Status is not null && request.Status != TaskContract.All)
+        {
+            status = TaskContract.ParseStatus(request.Status);
+            statusValid = validation.Passes(
+                status is not null, "status", "The status must be 'open', 'done' or 'all'.");
+        }
+        else if (request.Status == TaskContract.All)
+        {
+            status = null;
+        }
+
+        var (from, to) = validation.CheckRange(request.From, request.To, required: false);
 
         var assignee = TaskAssigneeFilter.Anyone;
         Guid? assigneeId = null;
@@ -79,7 +93,7 @@ public sealed class ListTasksHandler(GroupContext context, ITaskRepository tasks
         {
             // An invalid status is reported on its own: a cursor can't be checked against it
             validation.Check(
-                TaskListPosition.TryParse(request.Cursor, out after!) && (status is null || after.Status == status),
+                TaskListPosition.TryParse(request.Cursor, out after!) && (!statusValid || after.Status == status),
                 "cursor",
                 "The cursor must be the nextCursor of the previous page, with the same status.");
         }
@@ -88,9 +102,9 @@ public sealed class ListTasksHandler(GroupContext context, ITaskRepository tasks
 
         // One more than the page, to know whether there's another one
         var page = await tasks.ListAsync(
-            new TaskListQuery(context.GroupId, status!.Value, assignee, assigneeId, after, limit + 1), cancellationToken);
+            new TaskListQuery(context.GroupId, status, assignee, assigneeId, after, limit + 1, from, to), cancellationToken);
         var items = page.Take(limit).ToList();
-        var nextCursor = page.Count > limit ? TaskListPosition.Of(items[^1]).ToCursor() : null;
+        var nextCursor = page.Count > limit ? TaskListPosition.Of(items[^1], status).ToCursor() : null;
 
         return new TaskListResponse(await responses.BuildAsync(items, cancellationToken), nextCursor);
     }

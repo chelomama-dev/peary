@@ -2,8 +2,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Peary.Application.Common;
 using Peary.Application.Devices;
+using Peary.Application.Events;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
+using Peary.Application.Shifts;
 using Peary.Application.Tasks;
 using Peary.Application.Users;
 
@@ -31,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<ChangeGroupHandler>();
         services.AddScoped<ChangeMemberRoleHandler>();
         services.AddScoped<RemoveMemberHandler>();
+        services.AddScoped<ChangeMembershipHandler>();
 
         services.AddScoped<ReceivedInvitations>();
         services.AddScoped<ListInvitationsHandler>();
@@ -48,6 +51,22 @@ public static class DependencyInjection
         services.AddScoped<DeleteTaskHandler>();
         services.AddScoped<CompleteTaskHandler>();
         services.AddScoped<ReopenTaskHandler>();
+
+        services.AddScoped<ListShiftTypesHandler>();
+        services.AddScoped<CreateShiftTypeHandler>();
+        services.AddScoped<ChangeShiftTypeHandler>();
+        services.AddScoped<DeleteShiftTypeHandler>();
+        services.AddScoped<ListMyShiftsHandler>();
+        services.AddScoped<PaintShiftsHandler>();
+        services.AddScoped<ListGroupShiftsHandler>();
+
+        services.AddScoped<EventResponseBuilder>();
+        services.AddScoped<ListEventsHandler>();
+        services.AddScoped<CreateEventHandler>();
+        services.AddScoped<GetEventHandler>();
+        services.AddScoped<ChangeEventHandler>();
+        services.AddScoped<DeleteEventHandler>();
+
         // Nothing is sent until the push notifications item; TryAdd lets Infrastructure register the real one first
         services.TryAddScoped<ITaskNotifier, NoTaskNotifications>();
 

@@ -11,7 +11,8 @@ public sealed record GroupResponse(
     IReadOnlyList<MemberResponse> Members,
     DateTime CreatedAt);
 
-public sealed record MemberResponse(Guid UserId, string? Name, string? Email, string Role, DateTime JoinedAt);
+public sealed record MemberResponse(
+    Guid UserId, string? Name, string? Email, string Role, bool SharesShifts, DateTime JoinedAt);
 
 /// <summary>Builds the group object of the contract, as one of its members sees it.</summary>
 public sealed class GroupResponseBuilder(IUserRepository users)
@@ -27,7 +28,8 @@ public sealed class GroupResponseBuilder(IUserRepository users)
             .Select(m =>
             {
                 var user = people.GetValueOrDefault(m.UserId);
-                return new MemberResponse(m.UserId, user?.Name, user?.Email, GroupRoles.ToContract(m.Role), m.JoinedAt);
+                return new MemberResponse(
+                    m.UserId, user?.Name, user?.Email, GroupRoles.ToContract(m.Role), m.SharesShifts, m.JoinedAt);
             })
             .ToList();
 

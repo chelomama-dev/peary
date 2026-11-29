@@ -1,4 +1,7 @@
+using Peary.Application.Events;
 using Peary.Domain.Devices;
+using Peary.Domain.Events;
+using Peary.Domain.Shifts;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
 using Peary.Application.Tasks;
@@ -101,6 +104,69 @@ public interface ITaskRepository
     void Add(TaskItem task);
 
     void Remove(TaskItem task);
+}
+
+/// <summary>
+/// A user's own shift types. Every query takes the owner: they belong to the user, not to a group (ADR 0004), and are
+/// reached only under <c>/api/me</c>.
+/// </summary>
+public interface IShiftTypeRepository
+{
+    /// <summary>A type of this user, to change it.</summary>
+    Task<ShiftType?> GetAsync(Guid userId, Guid shiftTypeId, CancellationToken cancellationToken);
+
+    /// <summary>Every type of this user, read-only, by name.</summary>
+    Task<IReadOnlyList<ShiftType>> ListAsync(Guid userId, CancellationToken cancellationToken);
+
+    void Add(ShiftType shiftType);
+
+    /// <summary>Deletes the type and, in the same save, every shift of that type.</summary>
+    void Remove(ShiftType shiftType);
+}
+
+/// <summary>Shifts: a user's own, or a group's through the memberships that share them (ADR 0004).</summary>
+public interface IShiftRepository
+{
+    /// <summary>The user's shifts from <paramref name="from"/> to <paramref name="to"/>, read-only, by date.</summary>
+    Task<IReadOnlyList<Shift>> ListAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
+
+    /// <summary>The user's shifts on these dates, to change them.</summary>
+    Task<IReadOnlyList<Shift>> GetOnDatesAsync(
+        Guid userId, IReadOnlyCollection<DateOnly> dates, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The shifts in the range, with their types, of the members of this group who share them with it, read-only. Starts
+    /// from the group's memberships with <c>SharesShifts</c>: never reads shifts by user alone.
+    /// </summary>
+    Task<IReadOnlyList<(Shift Shift, ShiftType Type)>> ListSharedWithGroupAsync(
+        Guid groupId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
+
+    void Add(Shift shift);
+
+    void Remove(Shift shift);
+}
+
+/// <summary>Every query takes the group: events are group-scoped (ADR 0002).</summary>
+public interface IEventRepository
+{
+    /// <summary>An event of this group, to change it.</summary>
+    Task<CalendarEvent?> GetAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken);
+
+    /// <summary>An event of this group, read-only.</summary>
+    Task<CalendarEvent?> ReadAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken);
+
+    /// <summary>The group's events that overlap the days <paramref name="from"/> to <paramref name="to"/>, read-only,
+    /// in the order of <see cref="EventOrder"/>.</summary>
+    Task<IReadOnlyList<CalendarEvent>> ListAsync(
+        Guid groupId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
+
+    /// <summary>Every event of the group this user takes part in, to change them.</summary>
+    Task<IReadOnlyList<CalendarEvent>> ListWithParticipantAsync(
+        Guid groupId, Guid userId, CancellationToken cancellationToken);
+
+    void Add(CalendarEvent calendarEvent);
+
+    void Remove(CalendarEvent calendarEvent);
 }
 
 /// <summary>Saves every change the repositories track, in one transaction.</summary>
