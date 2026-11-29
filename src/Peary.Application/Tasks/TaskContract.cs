@@ -1,4 +1,4 @@
-using System.Globalization;
+using Peary.Application.Common;
 using Peary.Domain.Tasks;
 
 namespace Peary.Application.Tasks;
@@ -8,9 +8,7 @@ public static class TaskContract
 {
     public const string Open = "open";
     public const string Done = "done";
-
-    private const string DateFormat = "yyyy-MM-dd";
-    private const string TimeFormat = "HH:mm";
+    public const string All = "all";
 
     public static string ToContract(TaskRecurrence recurrence) => recurrence switch
     {
@@ -38,13 +36,11 @@ public static class TaskContract
         _ => null,
     };
 
-    public static string Format(DateOnly date) => date.ToString(DateFormat, CultureInfo.InvariantCulture);
+    public static string Format(DateOnly date) => ContractFormat.Format(date);
 
-    public static string Format(TimeOnly time) => time.ToString(TimeFormat, CultureInfo.InvariantCulture);
+    public static string Format(TimeOnly time) => ContractFormat.Format(time);
 
-    public static bool TryParseDate(string? value, out DateOnly date) =>
-        DateOnly.TryParseExact(value, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+    public static bool TryParseDate(string? value, out DateOnly date) => ContractFormat.TryParseDate(value, out date);
 
-    public static bool TryParseTime(string? value, out TimeOnly time) =>
-        TimeOnly.TryParseExact(value, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+    public static bool TryParseTime(string? value, out TimeOnly time) => ContractFormat.TryParseTime(value, out time);
 }

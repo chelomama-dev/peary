@@ -1,7 +1,9 @@
 using Peary.Application.Abstractions;
 using Peary.Application.Common;
+using Peary.Application.Events;
 using Peary.Application.Tasks;
 using Peary.Domain.Devices;
+using Peary.Domain.Events;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
 using Peary.Domain.Tasks;
@@ -11,13 +13,15 @@ namespace Peary.UnitTests.Application;
 
 /// <summary>In-memory stand-ins for the repositories: the handlers' rules, without a database.</summary>
 internal sealed class FakeStore
-    : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, ITaskRepository, IUnitOfWork
+    : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, ITaskRepository, IEventRepository,
+        IUnitOfWork
 {
     public List<User> Users { get; } = [];
     public List<Group> Groups { get; } = [];
     public List<Invitation> Invitations { get; } = [];
     public List<Device> Devices { get; } = [];
     public List<TaskItem> Tasks { get; } = [];
+    public List<CalendarEvent> Events { get; } = [];
     public int Saves { get; private set; }
 
     Task<User?> IUserRepository.GetAsync(Guid userId, CancellationToken cancellationToken) =>
@@ -58,6 +62,7 @@ internal sealed class FakeStore
         // The database cascades the delete to the group's invitations and tasks
         Invitations.RemoveAll(i => i.GroupId == group.Id);
         Tasks.RemoveAll(t => t.GroupId == group.Id);
+        Events.RemoveAll(e => e.GroupId == group.Id);
     }
 
     Task<Invitation?> IInvitationRepository.GetAsync(Guid invitationId, CancellationToken cancellationToken) =>
@@ -102,7 +107,10 @@ internal sealed class FakeStore
     public Task<IReadOnlyList<TaskItem>> ListAsync(TaskListQuery query, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<TaskItem>>(
         [
-            .. Tasks.Where(t => t.GroupId == query.GroupId && t.Status == query.Status
+            .. Tasks.Where(t => t.GroupId == query.GroupId
+                && (query.Status is null || t.Status == query.Status)
+                && (query.From is null || t.DueDate >= query.From)
+                && (query.To is null || t.DueDate <= query.To)
                 && query.Assignee switch
                 {
                     TaskAssigneeFilter.Unassigned => t.AssigneeId == null,
@@ -119,6 +127,26 @@ internal sealed class FakeStore
     public void Add(TaskItem task) => Tasks.Add(task);
 
     public void Remove(TaskItem task) => Tasks.Remove(task);
+
+    Task<CalendarEvent?> IEventRepository.GetAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken) =>
+        Task.FromResult(Events.Find(e => e.GroupId == groupId && e.Id == eventId));
+
+    Task<CalendarEvent?> IEventRepository.ReadAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken) =>
+        Task.FromResult(Events.Find(e => e.GroupId == groupId && e.Id == eventId));
+
+    Task<IReadOnlyList<CalendarEvent>> IEventRepository.ListAsync(
+        Guid groupId, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<CalendarEvent>>(
+            [.. EventOrder.Apply(Events.Where(e => e.GroupId == groupId && e.Overlaps(from, to)))]);
+
+    public Task<IReadOnlyList<CalendarEvent>> ListWithParticipantAsync(
+        Guid groupId, Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<CalendarEvent>>(
+            [.. Events.Where(e => e.GroupId == groupId && e.Participants.Any(p => p.UserId == userId))]);
+
+    public void Add(CalendarEvent calendarEvent) => Events.Add(calendarEvent);
+
+    public void Remove(CalendarEvent calendarEvent) => Events.Remove(calendarEvent);
 
     /// <summary>How many of the next saves lose a race with another request.</summary>
     public int ConflictsToThrow { get; set; }

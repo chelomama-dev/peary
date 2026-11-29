@@ -18,7 +18,7 @@ namespace Peary.Application.Common;
 /// </remarks>
 public sealed class ConflictRetry(IUnitOfWork unitOfWork, GroupContext groupContext)
 {
-    public const string Detail = "El grupo ha cambiado mientras tanto. Vuelve a intentarlo.";
+    public const string Detail = "Los datos han cambiado mientras tanto. Vuelve a intentarlo.";
 
     public async Task<T> RunAsync<T>(Func<Task<T>> operation)
     {

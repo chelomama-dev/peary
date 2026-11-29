@@ -29,6 +29,11 @@ internal static class GroupEndpoints
                 handler.HandleAsync(userId, request, ct))
             .ForAdmins();
 
+        // Each member changes only their own settings: the handler works on the caller's membership
+        ofGroup.MapPatch("/membership", (
+                ChangeMembershipRequest request, ChangeMembershipHandler handler, CancellationToken ct) =>
+            handler.HandleAsync(request, ct));
+
         // Admins remove anyone; members only themselves, which the handler checks
         ofGroup.MapDelete("/members/{userId:guid}", async (Guid userId, RemoveMemberHandler handler, CancellationToken ct) =>
         {

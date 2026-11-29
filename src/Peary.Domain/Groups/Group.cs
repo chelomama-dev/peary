@@ -78,6 +78,13 @@ public sealed class Group
         member.Role = role;
     }
 
+    /// <summary>The member's own choice of sharing their work shifts with this group (ADR 0004).</summary>
+    public void ShareShifts(Guid userId, bool share)
+    {
+        var member = FindMember(userId) ?? throw new InvalidOperationException($"User {userId} is not a member.");
+        member.SharesShifts = share;
+    }
+
     /// <summary>
     /// Takes a member out of the group. Returns true when nobody is left, and then the caller must delete the group
     /// and all its data.

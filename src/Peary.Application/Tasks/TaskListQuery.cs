@@ -14,37 +14,51 @@ public enum TaskAssigneeFilter
 }
 
 /// <summary>
-/// A page of a group's tasks with one status (docs/api.md, "List tasks"). Open tasks come by due date and time,
-/// earliest first, the whole-day ones before the timed ones on the same date, then the ones with no date; ties go by
-/// creation (and ID). Done tasks come by completion, newest first.
+/// A page of a group's tasks with one status, or all of them (docs/api.md, "List tasks"). Open tasks come by due date
+/// and time, earliest first, the whole-day ones before the timed ones on the same date, then the ones with no date;
+/// ties go by creation (and ID). Done tasks come by completion, newest first. All of them (<see cref="Status"/> null)
+/// come in the order of open tasks.
 /// </summary>
+/// <param name="Status">Null: every task, open or done.</param>
 /// <param name="AssigneeId">With <see cref="TaskAssigneeFilter.User"/>.</param>
+/// <param name="From">Only tasks due on this date or later (tasks with no date are left out).</param>
+/// <param name="To">Only tasks due on this date or earlier (tasks with no date are left out).</param>
 /// <param name="After">Continue after the task at this position (the last one of the previous page).</param>
 /// <param name="Take">How many tasks at most.</param>
 public sealed record TaskListQuery(
     Guid GroupId,
-    TaskItemStatus Status,
+    TaskItemStatus? Status,
     TaskAssigneeFilter Assignee,
     Guid? AssigneeId,
     TaskListPosition? After,
-    int Take);
+    int Take,
+    DateOnly? From = null,
+    DateOnly? To = null)
+{
+    /// <summary>Whether the list goes by completion (done tasks) rather than by due date (open ones, or all).</summary>
+    public bool ByCompletion => Status == TaskItemStatus.Done;
+}
 
 /// <summary>
-/// Where a task sits in its list: the values it is sorted by. For open tasks, <see cref="DueDate"/>,
-/// <see cref="DueTime"/> and <see cref="At"/> (its creation); for done tasks, only <see cref="At"/> (its completion).
-/// The ID breaks ties.
+/// Where a task sits in its list: the values it is sorted by. In the list of open tasks, or of all of them
+/// (<see cref="Status"/> null), <see cref="DueDate"/>, <see cref="DueTime"/> and <see cref="At"/> (its creation); in
+/// the list of done tasks, only <see cref="At"/> (its completion). The ID breaks ties.
 /// </summary>
-public sealed record TaskListPosition(TaskItemStatus Status, DateOnly? DueDate, TimeOnly? DueTime, DateTime At, Guid Id)
+public sealed record TaskListPosition(TaskItemStatus? Status, DateOnly? DueDate, TimeOnly? DueTime, DateTime At, Guid Id)
 {
-    public static TaskListPosition Of(TaskItem task) => task.IsDone
+    /// <summary>The task's position in its own status' list.</summary>
+    public static TaskListPosition Of(TaskItem task) => Of(task, task.Status);
+
+    /// <summary>The task's position in the list of <paramref name="status"/> (null: all tasks).</summary>
+    public static TaskListPosition Of(TaskItem task, TaskItemStatus? status) => status == TaskItemStatus.Done
         ? new(TaskItemStatus.Done, null, null, task.CompletedAt!.Value, task.Id)
-        : new(TaskItemStatus.Open, task.DueDate, task.DueTime, task.CreatedAt, task.Id);
+        : new(status, task.DueDate, task.DueTime, task.CreatedAt, task.Id);
 
     /// <summary>The opaque <c>nextCursor</c> of the contract.</summary>
     public string ToCursor()
     {
         var text = string.Join('|',
-            Status == TaskItemStatus.Done ? "d" : "o",
+            Status switch { TaskItemStatus.Done => "d", TaskItemStatus.Open => "o", _ => "a" },
             DueDate?.DayNumber.ToString(CultureInfo.InvariantCulture) ?? "",
             DueTime?.Ticks.ToString(CultureInfo.InvariantCulture) ?? "",
             At.Ticks.ToString(CultureInfo.InvariantCulture),
@@ -68,7 +82,7 @@ public sealed record TaskListPosition(TaskItemStatus Status, DateOnly? DueDate, 
 
         var parts = text.Split('|');
         if (parts.Length != 5
-            || parts[0] is not ("o" or "d")
+            || parts[0] is not ("o" or "d" or "a")
             || !TryParseOptional(parts[1], out var dayNumber)
             || !TryParseOptional(parts[2], out var timeTicks)
             || !long.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var atTicks)
@@ -80,15 +94,15 @@ public sealed record TaskListPosition(TaskItemStatus Status, DateOnly? DueDate, 
             return false;
         }
 
-        var status = parts[0] == "d" ? TaskItemStatus.Done : TaskItemStatus.Open;
+        TaskItemStatus? status = parts[0] switch { "d" => TaskItemStatus.Done, "o" => TaskItemStatus.Open, _ => null };
         position = new TaskListPosition(
             status,
             dayNumber is { } day ? DateOnly.FromDayNumber((int)day) : null,
             timeTicks is { } ticks ? new TimeOnly(ticks) : null,
             new DateTime(atTicks, DateTimeKind.Utc),
             id);
-        // As TaskListPosition.Of makes them: an open task's time comes with a date, a done task has neither
-        return status == TaskItemStatus.Open
+        // As TaskListPosition.Of makes them: by due date a time comes with a date; by completion there's neither
+        return status != TaskItemStatus.Done
             ? position.DueTime is null || position.DueDate is not null
             : position.DueDate is null && position.DueTime is null;
     }

@@ -8,7 +8,12 @@ namespace Peary.Application.Groups;
 /// are deleted.
 /// </summary>
 public sealed class RemoveMemberHandler(
-    GroupContext context, IGroupRepository groups, ITaskRepository tasks, IUnitOfWork unitOfWork, TimeProvider time)
+    GroupContext context,
+    IGroupRepository groups,
+    ITaskRepository tasks,
+    IEventRepository events,
+    IUnitOfWork unitOfWork,
+    TimeProvider time)
 {
     public async Task HandleAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -27,7 +32,7 @@ public sealed class RemoveMemberHandler(
         var nobodyLeft = group.RemoveMember(userId);
         if (nobodyLeft)
         {
-            // Its invitations, tasks (and later documents...) go with it: cascade delete in the database
+            // Its invitations, tasks, events (and later documents...) go with it: cascade delete in the database
             groups.Remove(group);
         }
         else
@@ -38,6 +43,13 @@ public sealed class RemoveMemberHandler(
             foreach (var task in await tasks.ListAssignedToAsync(context.GroupId, userId, cancellationToken))
             {
                 task.Unassign(now);
+            }
+
+            // They leave the participants of the group's events. Their shifts stop being shared with it on their own:
+            // the membership that shared them is gone (ADR 0004)
+            foreach (var calendarEvent in await events.ListWithParticipantAsync(context.GroupId, userId, cancellationToken))
+            {
+                calendarEvent.RemoveParticipant(userId, now);
             }
         }
 

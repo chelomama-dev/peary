@@ -48,7 +48,7 @@ public class ConflictRetryTests
             return true;
         }));
 
-        Assert.Equal("El grupo ha cambiado mientras tanto. Vuelve a intentarlo.", error.Message);
+        Assert.Equal("Los datos han cambiado mientras tanto. Vuelve a intentarlo.", error.Message);
         Assert.Equal(0, _store.Saves);
     }
 

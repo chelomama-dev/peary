@@ -51,6 +51,13 @@ internal sealed class Validation
         return this;
     }
 
+    /// <summary>As <see cref="Check"/>, returning whether it was valid, to check further rules only when it was.</summary>
+    public bool Passes(bool valid, string field, string message)
+    {
+        Check(valid, field, message);
+        return valid;
+    }
+
     public void ThrowIfInvalid()
     {
         if (_errors.Count > 0)
