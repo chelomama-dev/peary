@@ -103,9 +103,9 @@ String? validateDateRange(String from, String to) {
 /// The Spanish message for a shift-type field the API rejected with `400`
 /// (its messages are in English).
 String shiftTypeFieldErrorEs(String field) => switch (field) {
-      'name' => 'Revisa el nombre: puede que ya tengas un turno que se llama así.',
-      'code' => 'Revisa la abreviatura.',
-      'color' => 'Revisa el color.',
-      'startTime' || 'endTime' => 'Revisa el horario.',
-      _ => 'Revisa los datos del turno.',
-    };
+  'name' => 'Revisa el nombre: puede que ya tengas un turno que se llama así.',
+  'code' => 'Revisa la abreviatura.',
+  'color' => 'Revisa el color.',
+  'startTime' || 'endTime' => 'Revisa el horario.',
+  _ => 'Revisa los datos del turno.',
+};

@@ -122,8 +122,7 @@ class DemoShiftsRepository implements ShiftsRepository {
   Future<ShiftType> updateShiftType(
     String shiftTypeId,
     UpdateShiftTypeRequest request,
-  ) async =>
-      _store.updateShiftType(shiftTypeId, request);
+  ) async => _store.updateShiftType(shiftTypeId, request);
 
   @override
   Future<void> deleteShiftType(String shiftTypeId) async =>
@@ -133,8 +132,7 @@ class DemoShiftsRepository implements ShiftsRepository {
   Future<List<ShiftDay>> listMyShifts({
     required String from,
     required String to,
-  }) async =>
-      _store.listMyShifts(from, to);
+  }) async => _store.listMyShifts(from, to);
 
   @override
   Future<void> paintShifts(List<ShiftDay> days) async =>
@@ -145,8 +143,7 @@ class DemoShiftsRepository implements ShiftsRepository {
     String groupId, {
     required String from,
     required String to,
-  }) async =>
-      _store.listGroupShifts(groupId, from, to);
+  }) async => _store.listGroupShifts(groupId, from, to);
 }
 
 final shiftsRepositoryProvider = Provider<ShiftsRepository>((ref) {

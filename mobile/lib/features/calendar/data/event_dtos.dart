@@ -126,15 +126,15 @@ class UpdateEventRequest {
   bool get isEmpty => toJson().isEmpty;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        if (title != null) 'title': title,
-        if (notes.isSet) 'notes': notes.value,
-        if (location.isSet) 'location': location.value,
-        if (startDate != null) 'startDate': startDate,
-        if (startTime.isSet) 'startTime': startTime.value,
-        if (endDate != null) 'endDate': endDate,
-        if (endTime.isSet) 'endTime': endTime.value,
-        if (participantIds != null) 'participantIds': participantIds,
-        if (reminderMinutesBefore.isSet)
-          'reminderMinutesBefore': reminderMinutesBefore.value,
-      };
+    if (title != null) 'title': title,
+    if (notes.isSet) 'notes': notes.value,
+    if (location.isSet) 'location': location.value,
+    if (startDate != null) 'startDate': startDate,
+    if (startTime.isSet) 'startTime': startTime.value,
+    if (endDate != null) 'endDate': endDate,
+    if (endTime.isSet) 'endTime': endTime.value,
+    if (participantIds != null) 'participantIds': participantIds,
+    if (reminderMinutesBefore.isSet)
+      'reminderMinutesBefore': reminderMinutesBefore.value,
+  };
 }

@@ -92,8 +92,7 @@ class DemoEventsRepository implements EventsRepository {
     String groupId, {
     required String from,
     required String to,
-  }) async =>
-      _store.listEvents(groupId, from, to);
+  }) async => _store.listEvents(groupId, from, to);
 
   @override
   Future<EventItem> getEvent(String groupId, String eventId) async =>
@@ -103,16 +102,14 @@ class DemoEventsRepository implements EventsRepository {
   Future<EventItem> createEvent(
     String groupId,
     CreateEventRequest request,
-  ) async =>
-      _store.createEvent(groupId, request);
+  ) async => _store.createEvent(groupId, request);
 
   @override
   Future<EventItem> updateEvent(
     String groupId,
     String eventId,
     UpdateEventRequest request,
-  ) async =>
-      _store.updateEvent(groupId, eventId, request);
+  ) async => _store.updateEvent(groupId, eventId, request);
 
   @override
   Future<void> deleteEvent(String groupId, String eventId) async =>

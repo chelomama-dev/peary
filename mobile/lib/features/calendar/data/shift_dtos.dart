@@ -98,12 +98,12 @@ class UpdateShiftTypeRequest {
       !endTime.isSet;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        if (name != null) 'name': name,
-        if (code != null) 'code': code,
-        if (color != null) 'color': color,
-        if (startTime.isSet) 'startTime': startTime.value,
-        if (endTime.isSet) 'endTime': endTime.value,
-      };
+    if (name != null) 'name': name,
+    if (code != null) 'code': code,
+    if (color != null) 'color': color,
+    if (startTime.isSet) 'startTime': startTime.value,
+    if (endTime.isSet) 'endTime': endTime.value,
+  };
 }
 
 /// One day of a shift calendar. In `PUT /api/me/shifts` a `null`

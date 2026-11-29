@@ -46,9 +46,11 @@ String formatEventTimeOn(EventItem event, String date) {
   return 'Todo el día';
 }
 
-int _days(DateTime a, DateTime b) => DateTime.utc(b.year, b.month, b.day)
-    .difference(DateTime.utc(a.year, a.month, a.day))
-    .inDays;
+int _days(DateTime a, DateTime b) => DateTime.utc(
+  b.year,
+  b.month,
+  b.day,
+).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 /// "Lucía, Pablo" or "Todo el grupo" when the event has no participants.
 String formatParticipants(EventItem event) => event.participants.isEmpty
@@ -72,9 +74,9 @@ const List<String> kWeekdayInitials = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 
 /// Reminder choices as the event form shows them.
 String formatEventReminder(int? minutes) => switch (minutes) {
-      null => 'Sin recordatorio',
-      10 => '10 min antes',
-      60 => '1 hora antes',
-      1440 => '1 día antes',
-      final m => formatReminderMinutes(m),
-    };
+  null => 'Sin recordatorio',
+  10 => '10 min antes',
+  60 => '1 hora antes',
+  1440 => '1 día antes',
+  final m => formatReminderMinutes(m),
+};

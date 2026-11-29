@@ -149,14 +149,14 @@ Map<String, String> validateEventDraft(
 /// The Spanish message for a field the API rejected with `400`. The API's
 /// validation messages are in English, so the app writes its own.
 String eventFieldErrorEs(String field) => switch (field) {
-      'title' => 'Revisa el título.',
-      'notes' => 'Revisa las notas.',
-      'location' => 'Revisa el lugar.',
-      'startDate' => 'Revisa el día de inicio.',
-      'endDate' => 'Revisa el día en que termina.',
-      'startTime' => 'Revisa la hora de inicio.',
-      'endTime' => 'Revisa la hora de fin.',
-      'participantIds' => 'Revisa quién va.',
-      'reminderMinutesBefore' => 'Revisa el recordatorio.',
-      _ => 'Revisa los datos de la cita.',
-    };
+  'title' => 'Revisa el título.',
+  'notes' => 'Revisa las notas.',
+  'location' => 'Revisa el lugar.',
+  'startDate' => 'Revisa el día de inicio.',
+  'endDate' => 'Revisa el día en que termina.',
+  'startTime' => 'Revisa la hora de inicio.',
+  'endTime' => 'Revisa la hora de fin.',
+  'participantIds' => 'Revisa quién va.',
+  'reminderMinutesBefore' => 'Revisa el recordatorio.',
+  _ => 'Revisa los datos de la cita.',
+};
