@@ -21,8 +21,8 @@ The goal: the owner's family uses it every day.
 ## v0.2: Calendar
 
 One calendar per group with the members' work shifts, the group's appointments and the tasks that have a date
-([ADR 0004](adr/0004-shifts-belong-to-the-user.md)). It comes after v0.1's push and Azure, so reminders work and
-the family uses it on the deployed API.
+([ADR 0004](adr/0004-shifts-belong-to-the-user.md)). The owner brought it forward (2026-11-29): it is built while
+v0.1's push and Azure are still open, and its reminders reach the phone once push is done.
 
 - [ ] Shift types (name, code, colour, hours) and a paint mode to set them day by day, under `/api/me`
 - [ ] Share my shifts per group (off by default), and the group's shifts in its calendar
