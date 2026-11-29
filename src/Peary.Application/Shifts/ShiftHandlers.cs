@@ -9,8 +9,11 @@ namespace Peary.Application.Shifts;
 /// <summary>The body of the paint mode.</summary>
 public sealed record PaintShiftsRequest(IReadOnlyList<PaintDayRequest?>? Days);
 
-/// <summary>One day: its new type, or <c>null</c> (or missing) to clear it.</summary>
-public sealed record PaintDayRequest(string? Date, string? ShiftTypeId);
+/// <summary>
+/// One day: its new type, or an explicit <c>null</c> to clear it. A missing <c>shiftTypeId</c> is a 400, so a client
+/// bug can't wipe shifts by accident.
+/// </summary>
+public sealed record PaintDayRequest(string? Date, Optional<string?> ShiftTypeId);
 
 /// <summary><c>GET /api/me/shifts</c>: the caller's shifts in a range, by date.</summary>
 public sealed class ListMyShiftsHandler(ICurrentUser currentUser, IShiftRepository shifts)
@@ -42,6 +45,7 @@ public sealed class PaintShiftsHandler(
         var validation = new Validation();
         var days = request.Days ?? [];
         validation.Check(days.Count is >= 1 and <= MaxDays, "days", $"Send 1 to {MaxDays} days.");
+        validation.ThrowIfInvalid();
 
         var painted = new Dictionary<DateOnly, Guid?>();
         for (var i = 0; i < days.Count; i++)
@@ -65,9 +69,13 @@ public sealed class PaintShiftsHandler(
                 && validation.Passes(!painted.ContainsKey(date), $"{field}.date", "Each date can be sent only once.");
 
             Guid? typeId = null;
-            if (day.ShiftTypeId is not null)
+            if (!day.ShiftTypeId.IsSet)
             {
-                var typeValid = Guid.TryParse(day.ShiftTypeId, out var parsed) && myTypes.Contains(parsed);
+                validation.Check(false, $"{field}.shiftTypeId", "Send a shift type, or null to clear the day.");
+            }
+            else if (day.ShiftTypeId.Value is not null)
+            {
+                var typeValid = Guid.TryParse(day.ShiftTypeId.Value, out var parsed) && myTypes.Contains(parsed);
                 validation.Check(typeValid, $"{field}.shiftTypeId", "The shift type must be one of yours.");
                 typeId = parsed;
             }

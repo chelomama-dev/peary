@@ -237,6 +237,9 @@ public class ShiftEndpointsTests(PearyApiFactory factory)
                 },
             }))
             .AssertValidationErrorAsync("days[1].date", "days[2].date", "days[3].date");
+        // A missing shiftTypeId is not "clear the day": only an explicit null is.
+        await (await ana.Client.PutAsJsonAsync(MyShifts, new { days = new[] { new { date = "2026-12-02" } } }))
+            .AssertValidationErrorAsync("days[0].shiftTypeId");
     }
 
     [Theory]

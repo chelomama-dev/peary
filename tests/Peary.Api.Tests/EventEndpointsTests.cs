@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Peary.Api.Tests.Infrastructure;
 using Peary.Application.Events;
 using Peary.Application.Groups;
@@ -244,6 +245,22 @@ public class EventEndpointsTests(PearyApiFactory factory)
     }
 
     // Helpers -----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task TheLastMemberLeaving_DeletesTheGroupsEvents()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync();
+        await CreateEventAsync(ana, group, new { title = "Cena", startDate = "2026-12-24", participantIds = new[] { ana.Id } });
+
+        var response = await ana.Client.DeleteAsync($"/api/groups/{group.GroupId}/members/{ana.Id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var events = await factory.WithDbAsync(db => db.Events.CountAsync(e => e.GroupId == group.GroupId));
+        Assert.Equal(0, events);
+        var participants = await factory.WithDbAsync(db => db.EventParticipants.CountAsync(p => p.GroupId == group.GroupId));
+        Assert.Equal(0, participants);
+    }
 
     private static string EventsOf(GroupResponse group) => $"/api/groups/{group.GroupId}/events";
 
