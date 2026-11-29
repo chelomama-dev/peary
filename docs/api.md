@@ -29,8 +29,23 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `DELETE /api/groups/{groupId}/tasks/{taskId}` | Delete a task | Yes |
 | `POST /api/groups/{groupId}/tasks/{taskId}/complete` | Mark a task done (and schedule the next one) | Yes |
 | `POST /api/groups/{groupId}/tasks/{taskId}/reopen` | Undo a completion | Yes |
+| **v0.2: calendar** | | |
+| `GET /api/me/shift-types` | My shift types | No |
+| `POST /api/me/shift-types` | Create a shift type | No |
+| `PATCH /api/me/shift-types/{shiftTypeId}` | Change a shift type | No |
+| `DELETE /api/me/shift-types/{shiftTypeId}` | Delete a shift type and its shifts | No |
+| `GET /api/me/shifts` | My shifts in a range of dates | No |
+| `PUT /api/me/shifts` | Paint or clear my shifts on some days | No |
+| `PATCH /api/groups/{groupId}/membership` | My settings in a group (share my shifts) | No |
+| `GET /api/groups/{groupId}/shifts` | The shifts of the members who share them | No |
+| `GET /api/groups/{groupId}/events` | A group's appointments in a range of dates | No |
+| `POST /api/groups/{groupId}/events` | Create an appointment | No |
+| `GET /api/groups/{groupId}/events/{eventId}` | One appointment | No |
+| `PATCH /api/groups/{groupId}/events/{eventId}` | Change an appointment | No |
+| `DELETE /api/groups/{groupId}/events/{eventId}` | Delete an appointment | No |
 
-Attachments on tasks are part of v0.1 too; their endpoints are added here before they are built.
+Attachments on tasks are part of v0.1 too; their endpoints are added here before they are built. The calendar
+(v0.2) also adds `from`, `to` and `status=all` to the task list, and `sharesShifts` to the members of a group.
 
 ## Conventions
 
@@ -131,6 +146,76 @@ phone before), the registration moves to the caller.
 Called when signing out. `204 No Content`, also if it didn't exist or belongs to another user (then nothing
 changes).
 
+### Shift types (v0.2)
+
+Work shifts belong to the user, not to a group, and each group sees them only if the user shares them there
+([ADR 0004](adr/0004-shifts-belong-to-the-user.md)). Their dates and times are the worker's **local wall time**,
+with no time zone.
+
+```json
+{
+  "shiftTypeId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+  "name": "Mañana",
+  "code": "M",
+  "color": "#F4A261",
+  "startTime": "07:00",
+  "endTime": "15:00"
+}
+```
+
+| Field | Rules |
+|---|---|
+| `name` | 1 to 30 characters, unique among the user's types (ignoring case) |
+| `code` | 1 to 3 characters, shown in the day cell of the calendar |
+| `color` | `#RRGGBB` |
+| `startTime`, `endTime` | *nullable*, both or neither. Neither is a type with no hours ("Libre", "Vacaciones"). An `endTime` earlier than or equal to `startTime` ends the next day ("Noche", 23:00 to 07:00) |
+
+A user has at most 20 types (`409` on the 21st).
+
+- `GET /api/me/shift-types` → `200 OK` with `{ "items": [ shiftType, ... ] }`, ordered by `name`.
+- `POST /api/me/shift-types` with every field but `shiftTypeId` → `201 Created` with the type and a `Location`
+  header.
+- `PATCH /api/me/shift-types/{shiftTypeId}` with any of the fields → `200 OK` with the type. `name`, `code` and
+  `color` aren't nullable (`null` means "not sent"); to remove the hours, send both times as `null`. The days
+  already painted with it change with it.
+- `DELETE /api/me/shift-types/{shiftTypeId}` → `204 No Content`. **It also deletes every shift of that type**:
+  the app asks before.
+
+A type of another user answers `404`, like one that doesn't exist.
+
+### My shifts (v0.2)
+
+A day has at most one shift.
+
+`GET /api/me/shifts?from=2026-12-01&to=2026-12-31`
+
+`from` and `to` are required dates, both included, with at most 366 days between them (`400` otherwise).
+`200 OK`, ordered by `date`, only the days that have a shift:
+
+```json
+{
+  "items": [
+    { "date": "2026-12-01", "shiftTypeId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e" },
+    { "date": "2026-12-02", "shiftTypeId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e" }
+  ]
+}
+```
+
+`PUT /api/me/shifts`: the paint mode. Sets the shift of each day sent; `null` clears it. Days not sent don't
+change.
+
+```json
+{
+  "days": [
+    { "date": "2026-12-03", "shiftTypeId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e" },
+    { "date": "2026-12-04", "shiftTypeId": null }
+  ]
+}
+```
+
+1 to 366 days per request, each date once, between `2000-01-01` and `2100-12-31`. All or nothing: if a
+`shiftTypeId` isn't one of the caller's types, nothing changes and it's a `400` on that day. `204 No Content`.
+
 ## Groups
 
 ### The group object
@@ -147,6 +232,7 @@ changes).
       "name": "Roberto",
       "email": "roberto@example.com",
       "role": "admin",
+      "sharesShifts": false,
       "joinedAt": "2026-11-25T17:46:00Z"
     },
     {
@@ -154,6 +240,7 @@ changes).
       "name": "Lucía",
       "email": "lucia@example.com",
       "role": "member",
+      "sharesShifts": true,
       "joinedAt": "2026-11-26T09:12:00Z"
     }
   ],
@@ -163,6 +250,8 @@ changes).
 
 - `name`: 1 to 60 characters. `members[].name` and `members[].email`: *nullable* (as in `GET /api/me`). Members
   are ordered by `joinedAt`.
+- `members[].sharesShifts` (v0.2): whether that member shares their work shifts with this group. `false` by
+  default; only the member changes it ([ADR 0004](adr/0004-shifts-belong-to-the-user.md)).
 
 ### Create a group
 
@@ -202,7 +291,55 @@ An admin can remove anyone; any member can remove themselves (leave). `204 No Co
 
 - `409` if the caller is the last admin and other members remain: they must make someone else admin first.
 - If the last member leaves, the group and all its data are deleted.
-- Tasks assigned to the person who leaves become unassigned.
+- Tasks assigned to the person who leaves become unassigned, and they leave the participants of the group's
+  appointments. Their shifts stop being shared with the group.
+
+### My settings in a group (v0.2)
+
+`PATCH /api/groups/{groupId}/membership`
+
+The caller's own settings in the group; any member can change theirs, nobody can change anyone else's.
+
+```json
+{ "sharesShifts": true }
+```
+
+`200 OK` with the group object. `sharesShifts` isn't nullable: `null` means "not sent".
+
+### The group's shifts (v0.2)
+
+`GET /api/groups/{groupId}/shifts?from=2026-12-01&to=2026-12-31`
+
+The shifts of the members who share them with this group (`sharesShifts`), the caller included if they do.
+`from` and `to` as in `GET /api/me/shifts`. `200 OK`, members in the order of the group object, with only the
+types they use in the range:
+
+```json
+{
+  "members": [
+    {
+      "userId": "7c2e3d9f-6a1b-4d2f-8b8c-3e4f5a6b7c8d",
+      "name": "Lucía",
+      "shiftTypes": [
+        {
+          "shiftTypeId": "3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f",
+          "name": "Noche",
+          "code": "N",
+          "color": "#264653",
+          "startTime": "23:00",
+          "endTime": "07:00"
+        }
+      ],
+      "days": [
+        { "date": "2026-12-01", "shiftTypeId": "3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f" }
+      ]
+    }
+  ]
+}
+```
+
+`name` is *nullable*, as in the group object. A member who shares but has no shifts in the range comes with empty
+lists.
 
 ## Invitations
 
@@ -294,14 +431,16 @@ keeps their name here.
 
 | Query parameter | Values | Default |
 |---|---|---|
-| `status` | `open`, `done` | `open` |
+| `status` | `open`, `done`, `all` (v0.2) | `open` |
 | `assignee` | `me`, `unassigned`, or a `userId` | all |
+| `from`, `to` (v0.2) | dates, both included: only tasks whose `dueDate` is in the range (tasks with no date are left out). Either can go alone; with both, at most 366 days apart | no limit |
 | `cursor` | the `nextCursor` of the previous page | first page |
 | `limit` | 1 to 100 | 50 |
 
 Open tasks come by `dueDate` and `dueTime` (the earliest first, overdue included); on the same date, tasks for the
 whole day (`dueTime` `null`) come before the ones with a time, and ties go by `createdAt`. Then the ones with no
-date, by `createdAt`. Done tasks come by `completedAt`, newest first.
+date, by `createdAt`. Done tasks come by `completedAt`, newest first. With `status=all` (what the calendar uses,
+with `from` and `to`), every task comes in the order of open tasks.
 
 `200 OK`
 
@@ -373,6 +512,88 @@ other `409`.
 the `next` task a completion created. Reopening a task that is already open is `409`, like completing one that is
 already done.
 
+## Events (appointments, v0.2)
+
+Appointments belong to the group, like tasks ([ADR 0002](adr/0002-groups-are-the-tenants.md)), and use its time
+zone. Unlike a task, an appointment isn't completed: it just happens.
+
+### The event object
+
+```json
+{
+  "eventId": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  "title": "Tutoría de Pablo",
+  "notes": "Preguntar por la excursión",
+  "location": "Colegio",
+  "startDate": "2026-12-03",
+  "startTime": "17:00",
+  "endDate": "2026-12-03",
+  "endTime": "17:45",
+  "participants": [
+    { "userId": "7c2e3d9f-6a1b-4d2f-8b8c-3e4f5a6b7c8d", "name": "Lucía" }
+  ],
+  "reminderMinutesBefore": 60,
+  "createdBy": { "userId": "6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c", "name": "Roberto" },
+  "createdAt": "2026-11-29T18:10:00Z",
+  "updatedAt": "2026-11-29T18:10:00Z"
+}
+```
+
+| Field | Rules |
+|---|---|
+| `title` | 1 to 200 characters |
+| `notes` | *nullable*, up to 2000 characters |
+| `location` | *nullable*, up to 200 characters of free text (no coordinates) |
+| `startDate` | Between `2000-01-01` and `2100-12-31` |
+| `startTime`, `endTime` | *nullable*, both or neither. Neither is an event for the whole day (or days) |
+| `endDate` | Equal to `startDate` or later, at most 366 days after it. When the event has times, the end (`endDate` + `endTime`) must be after the start |
+| `participants` | Members of the group, each once, at most 20. Empty means it's for the whole group |
+| `reminderMinutesBefore` | *nullable*, 0 to 10080 (a week). Needs `startTime`. The participants get a push at that time; if there are none, every member does |
+
+`participants[]` and `createdBy` are `{ userId, name }`, with `name` *nullable*, as in tasks. Events don't repeat
+yet.
+
+### List events
+
+`GET /api/groups/{groupId}/events?from=2026-12-01&to=2026-12-31`
+
+`from` and `to` are required dates, both included, at most 366 days apart. Returns every event that overlaps the
+range (an event from 30 November to 2 December is in December's list). Ordered by `startDate`; on the same date,
+whole-day events first, then by `startTime`, and ties by `createdAt`. Not paged: `200 OK` with
+`{ "items": [ event, ... ] }`.
+
+### Create an event
+
+`POST /api/groups/{groupId}/events`
+
+```json
+{
+  "title": "Cena en casa de los abuelos",
+  "notes": null,
+  "location": null,
+  "startDate": "2026-12-24",
+  "startTime": "21:00",
+  "endDate": "2026-12-24",
+  "endTime": "23:59",
+  "participantIds": [],
+  "reminderMinutesBefore": null
+}
+```
+
+`title` and `startDate` are required; `endDate` defaults to `startDate`, `participantIds` to `[]` and the rest to
+`null`. `201 Created` with the event and a `Location` header.
+
+### Get, change or delete an event
+
+- `GET /api/groups/{groupId}/events/{eventId}` → `200 OK` with the event.
+- `PATCH /api/groups/{groupId}/events/{eventId}` with any of the fields of *create* → `200 OK` with the event.
+  `null` clears a nullable field; for `title`, `startDate`, `endDate` and `participantIds`, which aren't
+  nullable, it means "not sent" (`participantIds: []` clears them). The rules of *create* apply to the result,
+  as in tasks: nothing is cleared for you.
+- `DELETE /api/groups/{groupId}/events/{eventId}` → `204 No Content`.
+
+Any member can create, change or delete any event of the group.
+
 ## Push notifications
 
 Sent with FCM to every registered device of the recipients. The `data` payload lets the app open the right screen:
@@ -381,6 +602,7 @@ Sent with FCM to every registered device of the recipients. The `data` payload l
 |---|---|---|
 | A task is assigned to you by someone else | the assignee | `{ "type": "taskAssigned", "groupId": "…", "taskId": "…" }` |
 | A task's reminder time arrives | the assignee, or every member if it has none | `{ "type": "taskReminder", "groupId": "…", "taskId": "…" }` |
+| An event's reminder time arrives (v0.2) | the participants, or every member if it has none | `{ "type": "eventReminder", "groupId": "…", "eventId": "…" }` |
 
 The title and body come already written in Spanish ("Lucía te ha asignado: Recoger la secadora").
 
@@ -395,3 +617,6 @@ The title and body come already written in Spanish ("Lucía te ha asignado: Reco
 - 2026-11-28: completing a recurring task late skips past dates; completing again after reopening reuses the
   first next task; `null` in the task PATCH; `dueDate` range (questions from the tasks PR).
 - 2026-11-28: changing `dueDate` or `recurrence` after a reopen starts a fresh series (from the tasks PR's review).
+- 2026-11-29: v0.2 calendar draft: shift types and shifts under `/api/me` ([ADR 0004](adr/0004-shifts-belong-to-the-user.md)),
+  `sharesShifts` per membership, the group's shifts, events (appointments) with their reminder push, and `from`,
+  `to` and `status=all` in the task list. Not implemented yet.
