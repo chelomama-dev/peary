@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: accepted (2026-11-25). The owner has 5-10 hours a week, so each phase is small enough to be used for real
+Status: accepted (2026-11-25; calendar added as v0.2 on 2026-11-29). The owner has 5-10 hours a week, so each phase is small enough to be used for real
 by a family before the next one starts.
 
 ## v0.1: Foundation and tasks (MVP)
@@ -18,14 +18,28 @@ The goal: the owner's family uses it every day.
 - [ ] Attachments on a task: photo or PDF, in Blob Storage
 - [ ] Azure: Bicep, Container Apps, Azure SQL free offer, Blob Storage, deploy from GitHub Actions with OIDC
 
-## v0.2: Shopping and receipts
+## v0.2: Calendar
+
+One calendar per group with the members' work shifts, the group's appointments and the tasks that have a date
+([ADR 0004](adr/0004-shifts-belong-to-the-user.md)). The owner brought it forward (2026-11-29): it is built while
+v0.1's push and Azure are still open, and its reminders reach the phone once push is done.
+
+- [ ] Shift types (name, code, colour, hours) and a paint mode to set them day by day, under `/api/me`
+- [ ] Share my shifts per group (off by default), and the group's shifts in its calendar
+- [ ] Appointments: title, place, start and end (or whole day), participants, reminder
+- [ ] Month view with shifts, appointments and dated tasks; tapping a day shows its agenda
+
+Later, if real use asks for it: rotation patterns (M-M-T-T-N-N-L-L), worked hours per month, pay per hour,
+holidays, repeating appointments, several shifts in one day.
+
+## v0.3: Shopping and receipts
 
 - [ ] Shopping list as a kind of task: items ticked off in real time (SignalR)
 - [ ] Group documents: bills, warranties, receipts, with tags and search
 - [ ] Read receipts with Azure AI Document Intelligence (prebuilt receipt model): shop, date, total, lines
 - [ ] Spending at a glance: per month, per person, per shop, from the receipts
 
-## v0.3: Places and location
+## v0.4: Places and location
 
 In steps, because background location is the hardest part of the project (permissions, store reviews, battery,
 GDPR):

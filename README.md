@@ -15,6 +15,8 @@ ID**, deployed with Bicep and GitHub Actions.
   to several groups.
 - **Tasks**: who does what and when (do the shopping, empty the dryer, the dentist), with reminders and push
   notifications.
+- **Calendar**: everyone's work shifts (each person decides which groups see them), the group's appointments and
+  the tasks with a date, in one month view.
 - **Shopping list**: a task that carries its own list, ticked off in real time by whoever is at the shop.
 - **Receipts and documents**: photos and PDFs attached to a task or kept in the group's documents. Receipts are read
   with AI, so the group can see what it spends and where without linking any bank.
@@ -35,7 +37,7 @@ flowchart LR
     api --> sql[(Azure SQL<br/>serverless)]
     api --> blob[(Blob Storage)]
     api --> fcm
-    api -.->|v0.2| di[Document<br/>Intelligence]
+    api -.->|v0.3| di[Document<br/>Intelligence]
 ```
 
 The backend follows a light **Clean Architecture** (`Domain`, `Application`, `Infrastructure`, `Api`). Locally,
