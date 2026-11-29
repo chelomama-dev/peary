@@ -29,6 +29,8 @@ internal sealed class TaskConfiguration : IEntityTypeConfiguration<TaskItem>
         // The lists (docs/api.md, "List tasks"): a group's open tasks by date and time, its done tasks by completion
         builder.HasIndex(t => new { t.GroupId, t.Status, t.DueDate, t.DueTime, t.CreatedAt });
         builder.HasIndex(t => new { t.GroupId, t.Status, t.CompletedAt });
+        // The calendar: every task of a group due in a range of dates, open or done (status=all)
+        builder.HasIndex(t => new { t.GroupId, t.DueDate });
         // "assignee=me" and unassigning someone who leaves
         builder.HasIndex(t => new { t.GroupId, t.AssigneeId });
 

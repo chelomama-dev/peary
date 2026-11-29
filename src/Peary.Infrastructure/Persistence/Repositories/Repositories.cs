@@ -1,9 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Peary.Application.Common;
+using Peary.Application.Events;
 using Peary.Application.Tasks;
 using Peary.Domain.Devices;
+using Peary.Domain.Events;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
+using Peary.Domain.Shifts;
 using Peary.Domain.Tasks;
 using Peary.Domain.Users;
 
@@ -116,7 +119,22 @@ internal sealed class TaskRepository(PearyDbContext db) : ITaskRepository
 
     public async Task<IReadOnlyList<TaskItem>> ListAsync(TaskListQuery query, CancellationToken cancellationToken)
     {
-        var tasks = db.Tasks.AsNoTracking().Where(t => t.GroupId == query.GroupId && t.Status == query.Status);
+        var tasks = db.Tasks.AsNoTracking().Where(t => t.GroupId == query.GroupId);
+        if (query.Status is { } status)
+        {
+            tasks = tasks.Where(t => t.Status == status);
+        }
+
+        // A task with no date is never in a range: the comparison with NULL is false
+        if (query.From is { } from)
+        {
+            tasks = tasks.Where(t => t.DueDate >= from);
+        }
+
+        if (query.To is { } to)
+        {
+            tasks = tasks.Where(t => t.DueDate <= to);
+        }
 
         tasks = query.Assignee switch
         {
@@ -125,7 +143,7 @@ internal sealed class TaskRepository(PearyDbContext db) : ITaskRepository
             _ => tasks,
         };
 
-        var ordered = query.Status == TaskItemStatus.Open ? OpenAfter(tasks, query.After) : DoneAfter(tasks, query.After);
+        var ordered = query.ByCompletion ? DoneAfter(tasks, query.After) : OpenAfter(tasks, query.After);
         return await ordered.Take(query.Take).ToListAsync(cancellationToken);
     }
 
@@ -188,4 +206,98 @@ internal sealed class TaskRepository(PearyDbContext db) : ITaskRepository
 
         return tasks.OrderByDescending(t => t.CompletedAt).ThenByDescending(t => t.Id);
     }
+}
+
+internal sealed class ShiftTypeRepository(PearyDbContext db) : IShiftTypeRepository
+{
+    public Task<ShiftType?> GetAsync(Guid userId, Guid shiftTypeId, CancellationToken cancellationToken) =>
+        db.ShiftTypes.FirstOrDefaultAsync(t => t.UserId == userId && t.Id == shiftTypeId, cancellationToken);
+
+    public async Task<IReadOnlyList<ShiftType>> ListAsync(Guid userId, CancellationToken cancellationToken) =>
+        await db.ShiftTypes.AsNoTracking()
+            .Where(t => t.UserId == userId)
+            .OrderBy(t => t.Name).ThenBy(t => t.Id)
+            .ToListAsync(cancellationToken);
+
+    public void Add(ShiftType shiftType) => db.ShiftTypes.Add(shiftType);
+
+    // Its shifts go with it: cascade delete in the database
+    public void Remove(ShiftType shiftType) => db.ShiftTypes.Remove(shiftType);
+}
+
+internal sealed class ShiftRepository(PearyDbContext db) : IShiftRepository
+{
+    public async Task<IReadOnlyList<Shift>> ListAsync(
+        Guid userId, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+        await db.Shifts.AsNoTracking()
+            .Where(s => s.UserId == userId && s.Date >= from && s.Date <= to)
+            .OrderBy(s => s.Date)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Shift>> GetOnDatesAsync(
+        Guid userId, IReadOnlyCollection<DateOnly> dates, CancellationToken cancellationToken)
+    {
+        if (dates.Count == 0)
+        {
+            return [];
+        }
+
+        // One range query on the key instead of a list of up to 366 dates, then the exact days
+        var (from, to) = (dates.Min(), dates.Max());
+        var inRange = await db.Shifts
+            .Where(s => s.UserId == userId && s.Date >= from && s.Date <= to)
+            .ToListAsync(cancellationToken);
+        return [.. inRange.Where(s => dates.Contains(s.Date))];
+    }
+
+    public async Task<IReadOnlyList<(Shift Shift, ShiftType Type)>> ListSharedWithGroupAsync(
+        Guid groupId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        // From the group's memberships that share (ADR 0004): a user's shifts are only reached through one of them
+        var rows = await (
+                from member in db.GroupMembers
+                where member.GroupId == groupId && member.SharesShifts
+                join shift in db.Shifts on member.UserId equals shift.UserId
+                where shift.Date >= @from && shift.Date <= to
+                join type in db.ShiftTypes on new { shift.UserId, Id = shift.ShiftTypeId }
+                    equals new { type.UserId, type.Id }
+                select new { Shift = shift, Type = type })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(r => (r.Shift, r.Type))];
+    }
+
+    public void Add(Shift shift) => db.Shifts.Add(shift);
+
+    public void Remove(Shift shift) => db.Shifts.Remove(shift);
+}
+
+internal sealed class EventRepository(PearyDbContext db) : IEventRepository
+{
+    public Task<CalendarEvent?> GetAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken) =>
+        db.Events.FirstOrDefaultAsync(e => e.GroupId == groupId && e.Id == eventId, cancellationToken);
+
+    public Task<CalendarEvent?> ReadAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken) =>
+        db.Events.AsNoTracking().FirstOrDefaultAsync(e => e.GroupId == groupId && e.Id == eventId, cancellationToken);
+
+    public async Task<IReadOnlyList<CalendarEvent>> ListAsync(
+        Guid groupId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        // Every event that overlaps the range: it starts before the range ends and ends after it starts
+        var found = await db.Events.AsNoTracking()
+            .Where(e => e.GroupId == groupId && e.StartDate <= to && e.EndDate >= from)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        return [.. EventOrder.Apply(found)];
+    }
+
+    public async Task<IReadOnlyList<CalendarEvent>> ListWithParticipantAsync(
+        Guid groupId, Guid userId, CancellationToken cancellationToken) =>
+        await db.Events
+            .Where(e => e.GroupId == groupId && e.Participants.Any(p => p.UserId == userId))
+            .ToListAsync(cancellationToken);
+
+    public void Add(CalendarEvent calendarEvent) => db.Events.Add(calendarEvent);
+
+    public void Remove(CalendarEvent calendarEvent) => db.Events.Remove(calendarEvent);
 }

@@ -3,8 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Peary.Application.Common;
 using Peary.Domain.Devices;
+using Peary.Domain.Events;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
+using Peary.Domain.Shifts;
 using Peary.Domain.Tasks;
 using Peary.Domain.Users;
 
@@ -23,6 +25,14 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     public DbSet<Device> Devices => Set<Device>();
 
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
+
+    public DbSet<ShiftType> ShiftTypes => Set<ShiftType>();
+
+    public DbSet<Shift> Shifts => Set<Shift>();
+
+    public DbSet<CalendarEvent> Events => Set<CalendarEvent>();
+
+    public DbSet<EventParticipant> EventParticipants => Set<EventParticipant>();
 
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -62,8 +72,9 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     /// </summary>
     /// <remarks>
     /// Assigning a task to someone depends on them being a member, so it counts as well: it can't save after they
-    /// left, and their leaving (which unassigns their tasks) can't save after a task was assigned to them. Only
-    /// groups the request loaded with tracking are saved this way, which is what the handlers that assign do.
+    /// left, and their leaving (which unassigns their tasks) can't save after a task was assigned to them. Adding
+    /// someone to an event's participants counts the same way. Only groups the request loaded with tracking are saved
+    /// this way, which is what the handlers that assign or add participants do.
     /// </remarks>
     private void TouchGroupsWithChangedMembers()
     {
@@ -74,6 +85,9 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
                 .Where(e => e.Entity.AssigneeId is not null
                     && (e.State == EntityState.Added
                         || (e.State == EntityState.Modified && e.Property(t => t.AssigneeId).IsModified)))
+                .Select(e => e.Entity.GroupId))
+            .Concat(ChangeTracker.Entries<EventParticipant>()
+                .Where(e => e.State == EntityState.Added)
                 .Select(e => e.Entity.GroupId))
             .ToHashSet();
         if (changedGroupIds.Count == 0)
