@@ -30,19 +30,19 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `POST /api/groups/{groupId}/tasks/{taskId}/complete` | Mark a task done (and schedule the next one) | Yes |
 | `POST /api/groups/{groupId}/tasks/{taskId}/reopen` | Undo a completion | Yes |
 | **v0.2: calendar** | | |
-| `GET /api/me/shift-types` | My shift types | No |
-| `POST /api/me/shift-types` | Create a shift type | No |
-| `PATCH /api/me/shift-types/{shiftTypeId}` | Change a shift type | No |
-| `DELETE /api/me/shift-types/{shiftTypeId}` | Delete a shift type and its shifts | No |
-| `GET /api/me/shifts` | My shifts in a range of dates | No |
-| `PUT /api/me/shifts` | Paint or clear my shifts on some days | No |
-| `PATCH /api/groups/{groupId}/membership` | My settings in a group (share my shifts) | No |
-| `GET /api/groups/{groupId}/shifts` | The shifts of the members who share them | No |
-| `GET /api/groups/{groupId}/events` | A group's appointments in a range of dates | No |
-| `POST /api/groups/{groupId}/events` | Create an appointment | No |
-| `GET /api/groups/{groupId}/events/{eventId}` | One appointment | No |
-| `PATCH /api/groups/{groupId}/events/{eventId}` | Change an appointment | No |
-| `DELETE /api/groups/{groupId}/events/{eventId}` | Delete an appointment | No |
+| `GET /api/me/shift-types` | My shift types | Yes |
+| `POST /api/me/shift-types` | Create a shift type | Yes |
+| `PATCH /api/me/shift-types/{shiftTypeId}` | Change a shift type | Yes |
+| `DELETE /api/me/shift-types/{shiftTypeId}` | Delete a shift type and its shifts | Yes |
+| `GET /api/me/shifts` | My shifts in a range of dates | Yes |
+| `PUT /api/me/shifts` | Paint or clear my shifts on some days | Yes |
+| `PATCH /api/groups/{groupId}/membership` | My settings in a group (share my shifts) | Yes |
+| `GET /api/groups/{groupId}/shifts` | The shifts of the members who share them | Yes |
+| `GET /api/groups/{groupId}/events` | A group's appointments in a range of dates | Yes |
+| `POST /api/groups/{groupId}/events` | Create an appointment | Yes |
+| `GET /api/groups/{groupId}/events/{eventId}` | One appointment | Yes |
+| `PATCH /api/groups/{groupId}/events/{eventId}` | Change an appointment | Yes |
+| `DELETE /api/groups/{groupId}/events/{eventId}` | Delete an appointment | Yes |
 
 Attachments on tasks are part of v0.1 too; their endpoints are added here before they are built. The calendar
 (v0.2) also adds `from`, `to` and `status=all` to the task list, and `sharesShifts` to the members of a group.
@@ -620,3 +620,10 @@ The title and body come already written in Spanish ("Lucía te ha asignado: Reco
 - 2026-11-29: v0.2 calendar draft: shift types and shifts under `/api/me` ([ADR 0004](adr/0004-shifts-belong-to-the-user.md)),
   `sharesShifts` per membership, the group's shifts, events (appointments) with their reminder push, and `from`,
   `to` and `status=all` in the task list. Not implemented yet.
+- 2026-11-29: calendar endpoints implemented, with these readings (from the calendar API PR): a repeated shift-type
+  name is a `400` on `name`; `from` after `to` is a `400` on `to` (also `endDate` before `startDate`); when only
+  one of a pair of times is sent, the `400` goes on the missing one; a painted day must send `shiftTypeId`, and
+  only an explicit `null` clears it (a missing one is a `400`); colours come back in upper case; event
+  participants are ordered by name, then `userId`; the order of `shiftTypes[]` in the group's shifts isn't
+  guaranteed; `PATCH /membership` with nothing to change answers `200`. **No reminder push is sent yet**, for
+  tasks or events: it comes with v0.1's push notifications.
