@@ -36,7 +36,7 @@ class ErrorView extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Icon(
-                    Icons.error_outline_rounded,
+                    Icons.error_outline,
                     size: 40,
                     color: scheme.onErrorContainer,
                   ),
@@ -59,7 +59,7 @@ class ErrorView extends StatelessWidget {
               const SizedBox(height: 24),
               FilledButton.tonalIcon(
                 onPressed: onRetry,
-                icon: const Icon(Icons.refresh_rounded),
+                icon: const Icon(Icons.refresh),
                 label: const Text('Reintentar'),
               ),
             ],

@@ -321,8 +321,8 @@ class PearyTheme {
   }
 }
 
-/// Colours outside the Material roles: one per group member and the swatches a
-/// user picks for their shift types. Each comes as a pair (fill, text on it)
+/// Colours outside the Material roles: one per group member and the "today"
+/// mark. Each comes as a pair (fill, text on it)
 /// tuned per theme so the text keeps 4.5:1 or better.
 @immutable
 class PearyPalette extends ThemeExtension<PearyPalette> {

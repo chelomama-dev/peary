@@ -271,7 +271,7 @@ void main() {
     await tester.pumpWidget(_buildTestApp(tasksRepository: repo));
     await tester.pumpAndSettle();
 
-    expect(find.text('No hay tareas pendientes'), findsOneWidget);
+    expect(find.text('Nada pendiente. ¡Qué tranquilidad!'), findsOneWidget);
     expect(find.text('Nueva tarea'), findsOneWidget);
   });
 
@@ -301,7 +301,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(attempts, 2);
-    expect(find.text('No hay tareas pendientes'), findsOneWidget);
+    expect(find.text('Nada pendiente. ¡Qué tranquilidad!'), findsOneWidget);
   });
 
   testWidgets(
