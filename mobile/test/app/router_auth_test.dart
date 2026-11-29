@@ -606,6 +606,13 @@ class _CallbackMeRepository implements MeRepository {
 }
 
 class _CallbackGroupsRepository implements GroupsRepository {
+
+  @override
+  Future<GroupDetail> updateMembership(
+    String groupId,
+    UpdateMembershipRequest request,
+  ) =>
+      throw UnimplementedError();
   _CallbackGroupsRepository({required this.onGetGroup});
 
   final Future<GroupDetail> Function(String groupId) onGetGroup;
@@ -635,6 +642,16 @@ class _CallbackGroupsRepository implements GroupsRepository {
 }
 
 class _CallbackTasksRepository implements TasksRepository {
+
+  @override
+  Future<TasksPage> listTasksInRange(
+    String groupId, {
+    required String from,
+    required String to,
+    String? cursor,
+    int limit = 100,
+  }) =>
+      throw UnimplementedError();
   _CallbackTasksRepository({
     required this.onListTasks,
     required this.onGetTask,

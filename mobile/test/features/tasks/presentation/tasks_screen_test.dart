@@ -43,6 +43,13 @@ class _StubMeRepository implements MeRepository {
 }
 
 class _StubGroupsRepository implements GroupsRepository {
+
+  @override
+  Future<GroupDetail> updateMembership(
+    String groupId,
+    UpdateMembershipRequest request,
+  ) =>
+      throw UnimplementedError();
   _StubGroupsRepository(this._group);
 
   final GroupDetail _group;
@@ -72,6 +79,13 @@ class _StubGroupsRepository implements GroupsRepository {
 }
 
 class _ConfigurableGroupsRepository implements GroupsRepository {
+
+  @override
+  Future<GroupDetail> updateMembership(
+    String groupId,
+    UpdateMembershipRequest request,
+  ) =>
+      throw UnimplementedError();
   _ConfigurableGroupsRepository(this.onGetGroup);
 
   Future<GroupDetail> Function(String groupId) onGetGroup;
@@ -101,6 +115,16 @@ class _ConfigurableGroupsRepository implements GroupsRepository {
 }
 
 class _ConfigurableTasksRepository implements TasksRepository {
+
+  @override
+  Future<TasksPage> listTasksInRange(
+    String groupId, {
+    required String from,
+    required String to,
+    String? cursor,
+    int limit = 100,
+  }) =>
+      throw UnimplementedError();
   _ConfigurableTasksRepository({
     required this.onListTasks,
     this.onCompleteTask,

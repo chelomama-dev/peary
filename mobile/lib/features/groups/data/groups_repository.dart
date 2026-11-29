@@ -24,6 +24,12 @@ abstract interface class GroupsRepository {
   );
 
   Future<void> removeMember(String groupId, String userId);
+
+  /// The caller's own settings in the group (`sharesShifts`).
+  Future<GroupDetail> updateMembership(
+    String groupId,
+    UpdateMembershipRequest request,
+  );
 }
 
 class HttpGroupsRepository implements GroupsRepository {
@@ -72,6 +78,18 @@ class HttpGroupsRepository implements GroupsRepository {
   Future<void> removeMember(String groupId, String userId) async {
     await _client.deleteNoContent('/api/groups/$groupId/members/$userId');
   }
+
+  @override
+  Future<GroupDetail> updateMembership(
+    String groupId,
+    UpdateMembershipRequest request,
+  ) async {
+    final json = await _client.patchJson(
+      '/api/groups/$groupId/membership',
+      data: request.toJson(),
+    );
+    return GroupDetail.fromJson(json);
+  }
 }
 
 class DemoGroupsRepository implements GroupsRepository {
@@ -105,6 +123,13 @@ class DemoGroupsRepository implements GroupsRepository {
   @override
   Future<void> removeMember(String groupId, String userId) async =>
       _store.removeMember(groupId, userId);
+
+  @override
+  Future<GroupDetail> updateMembership(
+    String groupId,
+    UpdateMembershipRequest request,
+  ) async =>
+      _store.updateMembership(groupId, request);
 }
 
 final groupsRepositoryProvider = Provider<GroupsRepository>((ref) {
@@ -274,6 +299,30 @@ class CurrentGroupNotifier extends AsyncNotifier<GroupDetail?> {
     state = AsyncData(updated);
     ref.invalidate(tasksListProvider);
     await _refreshMeOrThrow();
+  }
+
+  /// Turns sharing my work shifts with the active group on or off.
+  Future<GroupDetail> setSharesShifts(bool sharesShifts) async {
+    final groupId = ref.read(currentGroupIdProvider);
+    if (groupId == null) {
+      throw StateError('No active group');
+    }
+    final GroupDetail updated;
+    try {
+      updated = await ref.read(groupsRepositoryProvider).updateMembership(
+            groupId,
+            UpdateMembershipRequest(sharesShifts: sharesShifts),
+          );
+    } on ApiException catch (error) {
+      if (error.isNotFound) {
+        await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);
+      }
+      rethrow;
+    }
+    if (ref.mounted && ref.read(currentGroupIdProvider) == groupId) {
+      state = AsyncData(updated);
+    }
+    return updated;
   }
 
   Future<void> leaveGroup() async {

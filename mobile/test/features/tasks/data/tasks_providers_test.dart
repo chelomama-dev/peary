@@ -29,6 +29,16 @@ class _ControllableMeRepository implements MeRepository {
 }
 
 class _ControllableTasksRepository implements TasksRepository {
+
+  @override
+  Future<TasksPage> listTasksInRange(
+    String groupId, {
+    required String from,
+    required String to,
+    String? cursor,
+    int limit = 100,
+  }) =>
+      throw UnimplementedError();
   _ControllableTasksRepository({
     required this.onListTasks,
     this.onCompleteTask,
