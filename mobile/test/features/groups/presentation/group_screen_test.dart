@@ -652,7 +652,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Sin grupo seleccionado'), findsOneWidget);
+    expect(find.text('Aún no hay ningún grupo abierto'), findsOneWidget);
     expect(find.byType(RefreshIndicator), findsOneWidget);
   });
 

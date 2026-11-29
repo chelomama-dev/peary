@@ -431,6 +431,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String?>(
                   isExpanded: true,
+                  style: Theme.of(context).textTheme.bodyLarge,
                   isDense: true,
                   value: dropdownAssigneeValue,
                   onChanged: (readOnly || groupLoading)
@@ -505,7 +506,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     enabled: _dueDate != null && !readOnly,
-                    leading: const Icon(Icons.access_time),
+                    leading: const Icon(Icons.schedule_outlined),
                     title: const Text('Hora'),
                     subtitle: Text(
                       _dueTime != null
@@ -563,6 +564,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<TaskRecurrence>(
                     isExpanded: true,
+                    style: Theme.of(context).textTheme.bodyLarge,
                     isDense: true,
                     value: _recurrence,
                     onChanged: (_dueDate == null || readOnly)
@@ -601,6 +603,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<int?>(
                     isExpanded: true,
+                    style: Theme.of(context).textTheme.bodyLarge,
                     isDense: true,
                     value: _reminderMinutesBefore,
                     onChanged: (_dueTime == null || readOnly)

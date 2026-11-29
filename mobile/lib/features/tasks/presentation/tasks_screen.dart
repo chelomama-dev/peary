@@ -582,7 +582,9 @@ class _TaskCard extends StatelessWidget {
           ),
           color: isOverdue
               ? theme.colorScheme.error
-              : theme.colorScheme.onSurfaceVariant,
+              : task.dueDate == formatApiDate(today)
+                  ? theme.colorScheme.tertiary
+                  : theme.colorScheme.onSurfaceVariant,
         ),
       );
     }
@@ -602,7 +604,7 @@ class _TaskCard extends StatelessWidget {
         _MetaBadge(
           icon: Icons.notifications_outlined,
           label: formatReminderMinutes(task.reminderMinutesBefore!),
-          color: theme.colorScheme.onSurfaceVariant,
+          color: theme.colorScheme.tertiary,
         ),
       );
     }
