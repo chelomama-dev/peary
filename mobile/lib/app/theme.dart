@@ -321,8 +321,8 @@ class PearyTheme {
   }
 }
 
-/// Colours outside the Material roles: one per group member and the "today"
-/// mark. Each comes as a pair (fill, text on it)
+/// Colours outside the Material roles: one per group member, the "today"
+/// mark and the shift-type swatches. Each comes as a pair (fill, text on it)
 /// tuned per theme so the text keeps 4.5:1 or better.
 @immutable
 class PearyPalette extends ThemeExtension<PearyPalette> {
@@ -331,7 +331,25 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
     required this.onMembers,
     required this.today,
     required this.onToday,
+    required this.shiftSwatches,
+    required this.onShiftSwatches,
   });
+
+  /// The colours a user can pick for a shift type, as stored in the API
+  /// (`#RRGGBB`, upper case). They stay clear of the brand green, russet
+  /// (today) and error. The fill shown on screen is [shiftSwatches] at the
+  /// same index, tuned per theme.
+  static const List<String> shiftSwatchValues = [
+    '#F4A261', // arena
+    '#F2CC4E', // sol
+    '#8FD9B6', // menta
+    '#9CCBF0', // cielo
+    '#264653', // noche
+    '#C9B6F2', // lavanda
+    '#F4AFC8', // rosa
+    '#5EC4C0', // turquesa
+    '#CBCDD3', // gris
+  ];
 
   /// Member colours, kept apart from the brand roles (primary, tertiary,
   /// error). Pick a member's slot with [assignMemberSlots].
@@ -341,6 +359,10 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
   /// The "today" mark in calendars and date headers.
   final Color today;
   final Color onToday;
+
+  /// Shift-type fills for this theme, by index of [shiftSwatchValues].
+  final List<Color> shiftSwatches;
+  final List<Color> onShiftSwatches;
 
   static const light = PearyPalette(
     members: [
@@ -365,6 +387,28 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
     ],
     today: Color(0xFF9A4A2B),
     onToday: Color(0xFFFFFFFF),
+    shiftSwatches: [
+      Color(0xFFF4A261),
+      Color(0xFFF2CC4E),
+      Color(0xFF8FD9B6),
+      Color(0xFF9CCBF0),
+      Color(0xFF264653),
+      Color(0xFFC9B6F2),
+      Color(0xFFF4AFC8),
+      Color(0xFF5EC4C0),
+      Color(0xFFCBCDD3),
+    ],
+    onShiftSwatches: [
+      Color(0xFF3A1D00),
+      Color(0xFF3A2F00),
+      Color(0xFF00382A),
+      Color(0xFF0B3150),
+      Color(0xFFFFFFFF),
+      Color(0xFF2E1A5C),
+      Color(0xFF4F0F2B),
+      Color(0xFF00302E),
+      Color(0xFF22262C),
+    ],
   );
 
   static const dark = PearyPalette(
@@ -390,6 +434,28 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
     ],
     today: Color(0xFFFFB77A),
     onToday: Color(0xFF4E2600),
+    shiftSwatches: [
+      Color(0xFF6E4214),
+      Color(0xFF5C4A00),
+      Color(0xFF00513C),
+      Color(0xFF1E4A6E),
+      Color(0xFF2F5B6B),
+      Color(0xFF4A3A7A),
+      Color(0xFF6E2846),
+      Color(0xFF005452),
+      Color(0xFF464A52),
+    ],
+    onShiftSwatches: [
+      Color(0xFFFFDCBF),
+      Color(0xFFFFE38A),
+      Color(0xFFA8F2CE),
+      Color(0xFFCFE5FF),
+      Color(0xFFD6F1FF),
+      Color(0xFFE8DDFF),
+      Color(0xFFFFD9E5),
+      Color(0xFFA6F0EC),
+      Color(0xFFE1E3EA),
+    ],
   );
 
   /// Colour slots for the members of one group, keyed by user ID.
@@ -428,6 +494,47 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
 
   Color onMemberColorAt(int slot) => onMembers[slot % onMembers.length];
 
+  /// Index of [hex] in [shiftSwatchValues] (ignoring case), or `null`.
+  static int? shiftSwatchIndexOf(String hex) {
+    final upper = hex.trim().toUpperCase();
+    final index = shiftSwatchValues.indexOf(upper);
+    return index == -1 ? null : index;
+  }
+
+  /// The fill and text colours for a shift type's `color` in this theme.
+  ///
+  /// A swatch from [shiftSwatchValues] uses its tuned pair. Any other colour
+  /// (made by another client) is shown as is, with black or white text,
+  /// whichever reads better: one of them always reaches 4.5:1.
+  (Color fill, Color onFill) shiftColorsFor(String hex) {
+    final index = shiftSwatchIndexOf(hex);
+    if (index != null) {
+      return (shiftSwatches[index], onShiftSwatches[index]);
+    }
+    final fill = parseHexColor(hex) ?? shiftSwatches.last;
+    const dark = Color(0xFF000000);
+    const light = Color(0xFFFFFFFF);
+    final onFill =
+        contrastRatio(dark, fill) >= contrastRatio(light, fill) ? dark : light;
+    return (fill, onFill);
+  }
+
+  /// Parses `#RRGGBB` into an opaque [Color], or `null` if malformed.
+  static Color? parseHexColor(String hex) {
+    final match = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch(hex.trim());
+    if (match == null) return null;
+    return Color(0xFF000000 | int.parse(match.group(1)!, radix: 16));
+  }
+
+  /// WCAG contrast ratio between two colours.
+  static double contrastRatio(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    final hi = la > lb ? la : lb;
+    final lo = la > lb ? lb : la;
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
   static PearyPalette of(BuildContext context) =>
       Theme.of(context).extension<PearyPalette>() ?? light;
 
@@ -437,11 +544,15 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
     List<Color>? onMembers,
     Color? today,
     Color? onToday,
+    List<Color>? shiftSwatches,
+    List<Color>? onShiftSwatches,
   }) => PearyPalette(
     members: members ?? this.members,
     onMembers: onMembers ?? this.onMembers,
     today: today ?? this.today,
     onToday: onToday ?? this.onToday,
+    shiftSwatches: shiftSwatches ?? this.shiftSwatches,
+    onShiftSwatches: onShiftSwatches ?? this.onShiftSwatches,
   );
 
   @override
@@ -458,6 +569,14 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
       ],
       today: Color.lerp(today, other.today, t)!,
       onToday: Color.lerp(onToday, other.onToday, t)!,
+      shiftSwatches: [
+        for (var i = 0; i < shiftSwatches.length; i++)
+          Color.lerp(shiftSwatches[i], other.shiftSwatches[i], t)!,
+      ],
+      onShiftSwatches: [
+        for (var i = 0; i < onShiftSwatches.length; i++)
+          Color.lerp(onShiftSwatches[i], other.onShiftSwatches[i], t)!,
+      ],
     );
   }
 }
