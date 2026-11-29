@@ -357,6 +357,17 @@ void main() {
     expect(find.text('Nueva tarea'), findsOneWidget);
     expect(find.text('Iniciar sesión'), findsNothing);
     expect(find.text('Configuración incompleta'), findsNothing);
+
+    // Calendario sits between Tareas and Grupo.
+    final labels = tester
+        .widgetList<NavigationDestination>(find.byType(NavigationDestination))
+        .map((d) => d.label)
+        .toList();
+    expect(labels, ['Tareas', 'Calendario', 'Grupo']);
+    await tester.tap(find.text('Calendario'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nueva cita'), findsOneWidget);
+    expect(find.byIcon(Icons.calendar_month), findsOneWidget);
   });
 
   testWidgets(
