@@ -9,6 +9,7 @@ import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../auth/presentation/sign_out_action.dart';
+import '../../calendar/data/calendar_providers.dart';
 import '../../invitations/data/invitation_dtos.dart';
 import '../../invitations/data/invitations_repository.dart';
 import '../../invitations/presentation/pending_invitation_card.dart';
@@ -39,6 +40,26 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
   String? _busyMemberUserId;
   String? _busyGroupInvitationId;
   bool _leaving = false;
+  bool _savingSharing = false;
+
+  Future<void> _setSharesShifts(GroupDetail group, bool value) async {
+    setState(() => _savingSharing = true);
+    try {
+      await ref.read(currentGroupProvider.notifier).setSharesShifts(value);
+      ref.invalidate(calendarMonthProvider);
+      if (!mounted) return;
+      _showSnackBar(
+        value
+            ? 'Ahora «${group.name}» ve tus turnos.'
+            : 'Has dejado de compartir tus turnos con «${group.name}».',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _showSnackBar(userErrorMessage(error));
+    } finally {
+      if (mounted) setState(() => _savingSharing = false);
+    }
+  }
 
   Future<void> _refresh() async {
     final previousGroupId = ref.read(currentGroupIdProvider);
@@ -482,6 +503,13 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
                     ),
                 ],
                 const SizedBox(height: 24),
+                _ShiftSharingCard(
+                  group: group,
+                  meUserId: me?.userId,
+                  busy: _savingSharing,
+                  onChanged: (value) => _setSharesShifts(group, value),
+                ),
+                const SizedBox(height: 24),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: theme.colorScheme.error,
@@ -503,6 +531,76 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+/// My choice to share my work shifts with this group, and who already does.
+class _ShiftSharingCard extends StatelessWidget {
+  const _ShiftSharingCard({
+    required this.group,
+    required this.meUserId,
+    required this.busy,
+    required this.onChanged,
+  });
+
+  final GroupDetail group;
+  final String? meUserId;
+  final bool busy;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    GroupMember? me;
+    for (final member in group.members) {
+      if (member.userId == meUserId) me = member;
+    }
+    final sharing = [
+      for (final member in group.members)
+        if (member.sharesShifts)
+          member.userId == meUserId ? 'tú' : member.displayName,
+    ];
+    final who = sharing.isEmpty
+        ? 'Nadie comparte sus turnos todavía.'
+        : 'Comparten sus turnos: ${sharing.join(', ')}.';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Turnos', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Card(
+          child: Column(
+            children: [
+              SwitchListTile(
+                key: const ValueKey('share-shifts-switch'),
+                secondary: busy
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Padding(
+                          padding: EdgeInsets.all(2),
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : const Icon(Icons.work_outline),
+                title: const Text('Compartir mis turnos con este grupo'),
+                subtitle: const Text(
+                  'Si lo activas, verán en el calendario qué días trabajas.',
+                ),
+                value: me?.sharesShifts ?? false,
+                onChanged: (me == null || busy) ? null : onChanged,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.people_outline),
+                title: Text(who),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
