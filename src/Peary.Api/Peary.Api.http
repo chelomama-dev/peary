@@ -85,3 +85,58 @@ POST {{api}}/api/groups/{{groupId}}/tasks/{{taskId}}/reopen
 ###
 
 DELETE {{api}}/api/groups/{{groupId}}/tasks/{{taskId}}
+
+
+###
+
+# Calendar (v0.2) ------------------------------------------------------------------------------------------------
+
+# @name createShiftType
+POST {{api}}/api/me/shift-types
+Content-Type: application/json
+
+{ "name": "Noche", "code": "N", "color": "#264653", "startTime": "23:00", "endTime": "07:00" }
+
+###
+
+# Paint two days and clear a third
+PUT {{api}}/api/me/shifts
+Content-Type: application/json
+
+{ "days": [
+  { "date": "2026-12-01", "shiftTypeId": "{{createShiftType.response.body.$.shiftTypeId}}" },
+  { "date": "2026-12-02", "shiftTypeId": "{{createShiftType.response.body.$.shiftTypeId}}" },
+  { "date": "2026-12-03", "shiftTypeId": null }
+] }
+
+###
+
+GET {{api}}/api/me/shifts?from=2026-12-01&to=2026-12-31
+
+###
+
+# Share my shifts with the group
+PATCH {{api}}/api/groups/{{groupId}}/membership
+Content-Type: application/json
+
+{ "sharesShifts": true }
+
+###
+
+GET {{api}}/api/groups/{{groupId}}/shifts?from=2026-12-01&to=2026-12-31
+
+###
+
+POST {{api}}/api/groups/{{groupId}}/events
+Content-Type: application/json
+
+{ "title": "Tutoría de Pablo", "location": "Colegio", "startDate": "2026-12-03", "startTime": "17:00", "endTime": "17:45", "reminderMinutesBefore": 60 }
+
+###
+
+GET {{api}}/api/groups/{{groupId}}/events?from=2026-12-01&to=2026-12-31
+
+###
+
+# The calendar's tasks: every task due in December, open or done
+GET {{api}}/api/groups/{{groupId}}/tasks?status=all&from=2026-12-01&to=2026-12-31

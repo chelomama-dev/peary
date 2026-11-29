@@ -650,8 +650,68 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         Assert.Equal(3, (await ana.ListTasksAsync(group)).Items.Count);
     }
 
+    [Fact]
+    public async Task List_FromTo_OnlyTasksDueInTheRange_UndatedLeftOut()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var november = await ana.CreateTaskAsync(group, new { title = "Noviembre", dueDate = "2099-11-30" });
+        var first = await ana.CreateTaskAsync(group, new { title = "Día 1", dueDate = "2099-12-01", dueTime = "10:00" });
+        var last = await ana.CreateTaskAsync(group, new { title = "Día 31", dueDate = "2099-12-31" });
+        await ana.CreateTaskAsync(group, new { title = "Enero", dueDate = "2100-01-01" });
+        await ana.CreateTaskAsync(group, new { title = "Sin fecha" });
+
+        var december = await ana.ListTasksAsync(group, "from=2099-12-01&to=2099-12-31");
+        var fromDecember = await ana.ListTasksAsync(group, "from=2099-12-01");
+        var untilDecember = await ana.ListTasksAsync(group, "to=2099-12-31");
+
+        Assert.Equal([first.TaskId, last.TaskId], december.Items.Select(t => t.TaskId));
+        Assert.Equal(3, fromDecember.Items.Count);
+        Assert.Equal([november.TaskId, first.TaskId, last.TaskId], untilDecember.Items.Select(t => t.TaskId));
+    }
+
+    [Fact]
+    public async Task List_StatusAll_OpenAndDoneInTheOrderOfOpenTasks_AndPaged()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var third = await ana.CreateTaskAsync(group, new { title = "Día 3", dueDate = "2099-12-03" });
+        var firstDone = await ana.CreateTaskAsync(group, new { title = "Día 1, hecha", dueDate = "2099-12-01" });
+        var second = await ana.CreateTaskAsync(group, new { title = "Día 2", dueDate = "2099-12-02", dueTime = "08:00" });
+        var secondDone = await ana.CreateTaskAsync(group, new { title = "Día 2, todo el día, hecha", dueDate = "2099-12-02" });
+        await ana.CompleteTaskAsync(group, firstDone.TaskId);
+        await ana.CompleteTaskAsync(group, secondDone.TaskId);
+        var undated = await ana.CreateTaskAsync(group, new { title = "Sin fecha" });
+
+        var all = await ana.ListTasksAsync(group, "status=all");
+        Assert.Equal(
+            new[] { firstDone, secondDone, second, third, undated }.Select(t => t.TaskId),
+            all.Items.Select(t => t.TaskId));
+        Assert.Equal(["done", "done", "open", "open", "open"], all.Items.Select(t => t.Status));
+
+        var inRange = await ana.ListTasksAsync(group, "status=all&from=2099-12-01&to=2099-12-02");
+        Assert.Equal(new[] { firstDone, secondDone, second }.Select(t => t.TaskId), inRange.Items.Select(t => t.TaskId));
+
+        var paged = new List<Guid>();
+        string? cursor = null;
+        do
+        {
+            var page = await ana.ListTasksAsync(group, $"status=all&limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
+            paged.AddRange(page.Items.Select(t => t.TaskId));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+        Assert.Equal(all.Items.Select(t => t.TaskId), paged);
+
+        // A cursor of the list of all tasks doesn't continue the list of open ones
+        var firstPage = await ana.ListTasksAsync(group, "status=all&limit=1");
+        await (await ana.Client.GetAsync($"{TasksOf(group)}?status=open&cursor={firstPage.NextCursor}"))
+            .AssertValidationErrorAsync("cursor");
+    }
+
     [Theory]
     [InlineData("status=closed", "status")]
+    [InlineData("from=2099-12-31&to=2099-12-01", "to")]
+    [InlineData("from=2099-01-01&to=2100-01-03", "to")]
+    [InlineData("from=mañana", "from")]
     [InlineData("assignee=someone", "assignee")]
     [InlineData("limit=0", "limit")]
     [InlineData("limit=101", "limit")]
