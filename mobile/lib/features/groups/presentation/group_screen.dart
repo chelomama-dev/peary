@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/theme.dart';
 import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/empty_view.dart';
@@ -389,7 +390,7 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
                       ),
                       child: const EmptyView(
                         icon: Icons.group_outlined,
-                        title: 'Sin grupo seleccionado',
+                        title: 'Aún no hay ningún grupo abierto',
                         message:
                             'Crea un grupo o acepta una invitación para empezar.',
                       ),
@@ -399,6 +400,10 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
               ),
             );
           }
+
+          final memberSlots = PearyPalette.assignMemberSlots(
+            [for (final member in group.members) member.userId],
+          );
 
           return RefreshIndicator(
             onRefresh: _refresh,
@@ -420,16 +425,18 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
                 if (group.members.isEmpty)
                   const EmptyView(
                     icon: Icons.person_outline,
-                    title: 'Sin miembros',
+                    title: 'Aquí no hay nadie todavía',
                   )
                 else
                   Card(
                     child: Column(
                       children: [
                         for (var i = 0; i < group.members.length; i++) ...[
+                          // Same slots as every other screen of this group.
                           if (i > 0) const Divider(height: 1),
                           _MemberTile(
                             member: group.members[i],
+                            colorSlot: memberSlots[group.members[i].userId] ?? 0,
                             isCurrentUser:
                                 me?.userId == group.members[i].userId,
                             canManage: group.isAdmin,
@@ -559,7 +566,7 @@ class _GroupHeaderCard extends StatelessWidget {
             Row(
               children: [
                 Icon(
-                  Icons.calendar_today_outlined,
+                  Icons.event_outlined,
                   size: 16,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -582,6 +589,7 @@ class _GroupHeaderCard extends StatelessWidget {
 class _MemberTile extends StatelessWidget {
   const _MemberTile({
     required this.member,
+    required this.colorSlot,
     required this.isCurrentUser,
     required this.canManage,
     required this.busy,
@@ -589,6 +597,7 @@ class _MemberTile extends StatelessWidget {
   });
 
   final GroupMember member;
+  final int colorSlot;
   final bool isCurrentUser;
   final bool canManage;
   final bool busy;
@@ -606,29 +615,41 @@ class _MemberTile extends StatelessWidget {
         member.name!.trim().isNotEmpty &&
         trimmedEmail != null &&
         trimmedEmail.isNotEmpty;
-    final joinedText = 'Desde el ${formatUtcDateLocal(member.joinedAt)}';
-    final subtitleText =
-        hasSeparateEmail ? '$trimmedEmail\n$joinedText' : joinedText;
+    // Non-breaking spaces keep "desde el 30 oct 2026" on one line.
+    final joinedText =
+        ' · desde el ${formatUtcDateLocal(member.joinedAt)}'.replaceAll(' ', '\u00A0');
+    final palette = PearyPalette.of(context);
+    final isAdmin = member.role == GroupRole.admin;
 
     return ListTile(
       leading: CircleAvatar(
+        backgroundColor: palette.memberColorAt(colorSlot),
+        foregroundColor: palette.onMemberColorAt(colorSlot),
         child: Text(initial),
       ),
-      title: Text(title),
-      subtitle: Text(subtitleText),
+      title: Text(title, style: theme.textTheme.titleMedium),
+      subtitle: Text.rich(
+        TextSpan(
+          children: [
+            if (hasSeparateEmail) TextSpan(text: '$trimmedEmail\n'),
+            TextSpan(
+              text: member.role.labelEs,
+              style: isAdmin
+                  ? TextStyle(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    )
+                  : null,
+            ),
+            TextSpan(text: joinedText),
+          ],
+        ),
+      ),
       isThreeLine: hasSeparateEmail,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Chip(
-            label: Text(member.role.labelEs),
-            visualDensity: VisualDensity.compact,
-            backgroundColor: member.role == GroupRole.admin
-                ? theme.colorScheme.primaryContainer
-                : null,
-          ),
           if (canManage) ...[
-            const SizedBox(width: 4),
             if (busy)
               const SizedBox(
                 width: 24,
@@ -744,7 +765,7 @@ class _GroupOpenInvitationsSection extends ConsumerWidget {
               return const Card(
                 child: EmptyView(
                   icon: Icons.mark_email_read_outlined,
-                  title: 'Sin invitaciones abiertas',
+                  title: 'No hay invitaciones pendientes',
                   message:
                       'Pulsa "Invitar" para añadir a alguien por correo electrónico.',
                 ),

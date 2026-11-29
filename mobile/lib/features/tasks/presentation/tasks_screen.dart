@@ -275,12 +275,12 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                               title: hasAssigneeFilter
                                   ? 'No hay tareas con este filtro'
                                   : (statusFilter == TaskStatus.open
-                                      ? 'No hay tareas pendientes'
+                                      ? 'Nada pendiente. ¡Qué tranquilidad!'
                                       : 'Todavía no hay tareas hechas'),
                               message: hasAssigneeFilter
                                   ? 'Prueba con otro filtro o muestra todas las tareas.'
                                   : (statusFilter == TaskStatus.open
-                                      ? 'Pulsa "Nueva tarea" para añadir la primera.'
+                                      ? 'Cuando haya algo que hacer, apúntalo con "Nueva tarea".'
                                       : 'Cuando completes una tarea aparecerá aquí.'),
                               action: hasAssigneeFilter
                                   ? OutlinedButton(
@@ -582,7 +582,9 @@ class _TaskCard extends StatelessWidget {
           ),
           color: isOverdue
               ? theme.colorScheme.error
-              : theme.colorScheme.onSurfaceVariant,
+              : task.dueDate == formatApiDate(today)
+                  ? theme.colorScheme.tertiary
+                  : theme.colorScheme.onSurfaceVariant,
         ),
       );
     }
@@ -602,7 +604,7 @@ class _TaskCard extends StatelessWidget {
         _MetaBadge(
           icon: Icons.notifications_outlined,
           label: formatReminderMinutes(task.reminderMinutesBefore!),
-          color: theme.colorScheme.onSurfaceVariant,
+          color: theme.colorScheme.tertiary,
         ),
       );
     }
