@@ -367,12 +367,19 @@ class EntraAuthenticator implements Authenticator {
   }
 
   @override
-  Future<String?> getAccessToken({bool forceRefresh = false}) async {
+  Future<String?> getAccessToken({
+    bool forceRefresh = false,
+    bool allowRefresh = true,
+  }) async {
     final session = await _loadSession();
     if (session == null) return null;
 
     if (!forceRefresh && session.isAccessTokenValid(_now(), _expiryLeeway)) {
       return session.accessToken;
+    }
+
+    if (!allowRefresh) {
+      return null;
     }
 
     if (!session.hasRefreshToken) {
@@ -397,10 +404,13 @@ class EntraAuthenticator implements Authenticator {
     }
   }
 
+  /// Returns the currently stored ID token without triggering a refresh.
+  Future<String?> currentIdToken() async => (await _loadSession())?.idToken;
+
   @override
-  Future<void> signOut() async {
+  Future<void> signOut({String? idTokenHint}) async {
     final session = await _loadSession();
-    final idToken = session?.idToken;
+    final idToken = session?.idToken ?? idTokenHint;
     await clearLocalSession();
 
     if (idToken != null && idToken.isNotEmpty) {

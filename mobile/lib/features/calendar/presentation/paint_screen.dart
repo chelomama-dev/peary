@@ -10,6 +10,7 @@ import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../../core/widgets/unsaved_changes_guard.dart';
 import '../data/calendar_dates.dart';
 import '../data/calendar_formatting.dart';
 import '../data/calendar_providers.dart';
@@ -41,6 +42,7 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
 
   late final ShiftPaintController _controller;
   late final AppLifecycleListener _lifecycle;
+  late final UnsavedChangesGuard _unsavedGuard;
   late DateTime _today;
   late DateTime _month;
 
@@ -74,6 +76,8 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
       onSaved: () => _calendarStale = true,
     );
     _controller.addListener(_hideSolvedError);
+    _unsavedGuard = ref.read(unsavedChangesGuardProvider);
+    _unsavedGuard.register(_isDirty);
     _container = ProviderScope.containerOf(context, listen: false);
     final types = ref.read(myShiftTypesProvider).value;
     if (types != null) _tool = _toolAmong(types);
@@ -85,8 +89,11 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     _loadMonth();
   }
 
+  bool _isDirty() => !_leaving && _controller.hasUnsavedChanges;
+
   @override
   void dispose() {
+    _unsavedGuard.unregister(_isDirty);
     _lifecycle.dispose();
     final controller = _controller..removeListener(_hideSolvedError);
     _hideErrorSnackBar();

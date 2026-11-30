@@ -7,6 +7,7 @@ import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../../core/widgets/unsaved_changes_guard.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../data/task_dtos.dart';
@@ -55,12 +56,48 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   TimeOfDay? _dueTime;
   TaskRecurrence _recurrence = TaskRecurrence.none;
   int? _reminderMinutesBefore;
+  late final UnsavedChangesGuard _unsavedGuard;
+
+  @override
+  void initState() {
+    super.initState();
+    _unsavedGuard = ref.read(unsavedChangesGuardProvider);
+    _unsavedGuard.register(_isDirty);
+  }
 
   @override
   void dispose() {
+    _unsavedGuard.unregister(_isDirty);
     _titleController.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  bool _isDirty() {
+    if (_saving) return false;
+    final title = _titleController.text.trim();
+    final rawNotes = _notesController.text.trim();
+    final notes = rawNotes.isEmpty ? null : rawNotes;
+    final dueDate = _dueDate != null ? formatApiDate(_dueDate!) : null;
+    final dueTime = _dueTime != null ? formatApiTime(_dueTime!) : null;
+    if (!widget.isEditing) {
+      return title.isNotEmpty ||
+          notes != null ||
+          _assigneeId != null ||
+          dueDate != null ||
+          dueTime != null ||
+          _recurrence != TaskRecurrence.none ||
+          _reminderMinutesBefore != null;
+    }
+    final original = _originalTask;
+    if (original == null) return false;
+    return title != original.title ||
+        notes != original.notes ||
+        _assigneeId != original.assignee?.userId ||
+        dueDate != original.dueDate ||
+        dueTime != original.dueTime ||
+        _recurrence != original.recurrence ||
+        _reminderMinutesBefore != original.reminderMinutesBefore;
   }
 
   void _showSnackBar(String message) {

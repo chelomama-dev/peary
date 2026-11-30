@@ -5,6 +5,7 @@ import '../../features/groups/data/groups_repository.dart';
 import '../../features/invitations/data/invitations_repository.dart';
 import '../../features/me/data/me_repository.dart';
 import '../../features/tasks/data/tasks_repository.dart';
+import '../push/push_registration.dart';
 import 'authenticator.dart';
 import 'entra_authenticator.dart';
 
@@ -45,6 +46,8 @@ class AuthState {
 }
 
 class AuthController extends AsyncNotifier<AuthState> {
+  Future<void>? _signOutInFlight;
+
   @override
   Future<AuthState> build() async {
     final authenticator = ref.watch(authenticatorProvider);
@@ -75,16 +78,48 @@ class AuthController extends AsyncNotifier<AuthState> {
   }
 
   /// Signs the current user out and clears in-memory user/group state.
-  Future<void> signOut() async {
-    // Once push notifications register devices (PUT /api/me/devices/{id}),
-    // DELETE /api/me/devices/{installationId} will be called here first.
-    await ref.read(authenticatorProvider).signOut();
+  Future<void> signOut() {
+    final existing = _signOutInFlight;
+    if (existing != null) return existing;
+    final future = _performSignOut();
+    _signOutInFlight = future;
+    return future.whenComplete(() {
+      if (identical(_signOutInFlight, future)) {
+        _signOutInFlight = null;
+      }
+    });
+  }
+
+  Future<void> _performSignOut() async {
+    final authenticator = ref.read(authenticatorProvider);
+    // Capture the ID token before any network call: a concurrent 401 from
+    // another in-flight request can clear the local session while the device
+    // DELETE is running, which would otherwise skip Entra's browser endSession.
+    final idTokenHint = authenticator is EntraAuthenticator
+        ? await authenticator.currentIdToken()
+        : null;
+    // First, while the token is still valid: stop this user's notifications
+    // to this phone. Best effort, it never keeps the user signed in.
+    await ref.read(pushRegistrationProvider).signOut();
+    try {
+      if (authenticator is EntraAuthenticator) {
+        await authenticator.signOut(idTokenHint: idTokenHint);
+      } else {
+        await authenticator.signOut();
+      }
+    } catch (_) {
+      if (ref.mounted) {
+        ref.read(pushRegistrationProvider).signOutFailed();
+      }
+      rethrow;
+    }
     if (!ref.mounted) return;
     _clearUserSessionState(sessionExpired: false);
   }
 
   /// Transitions the app to signed-out after an unrecoverable HTTP 401.
   Future<void> handleSessionExpired() async {
+    if (_signOutInFlight != null) return;
     final current = state.value;
     if (current != null && current.status != AuthStatus.signedIn) {
       return;

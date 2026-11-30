@@ -201,6 +201,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/groups/:groupId/events/:eventId',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => EventFormScreen(
+          // A link to another event must not reuse this one's fields.
+          key: ValueKey((
+            state.pathParameters['groupId'],
+            state.pathParameters['eventId'],
+          )),
           groupId: state.pathParameters['groupId']!,
           eventId: state.pathParameters['eventId'],
         ),
@@ -225,6 +230,9 @@ final routerProvider = Provider<GoRouter>((ref) {
                     path: ':taskId',
                     parentNavigatorKey: _rootNavigatorKey,
                     builder: (context, state) => TaskFormScreen(
+                      // A link to another task must not reuse this one's
+                      // fields.
+                      key: ValueKey(state.pathParameters['taskId']),
                       taskId: state.pathParameters['taskId'],
                     ),
                   ),

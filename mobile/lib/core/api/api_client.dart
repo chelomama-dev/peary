@@ -7,6 +7,7 @@ import '../config.dart';
 import 'api_exception.dart';
 
 const String _authRetriedExtraKey = '_pearyAuthRetried';
+const String _bestEffortAuthExtraKey = '_pearyBestEffortAuth';
 
 /// Builds the configured [Dio] instance.
 ///
@@ -42,8 +43,23 @@ Dio createDio({
           handler.next(options);
           return;
         }
+        final bestEffort = options.extra[_bestEffortAuthExtraKey] == true;
         try {
-          final token = await authenticator.getAccessToken();
+          final token = await authenticator.getAccessToken(
+            allowRefresh: !bestEffort,
+          );
+          if (bestEffort && (token == null || token.isEmpty)) {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                error: const ApiException(
+                  statusCode: 401,
+                  message: 'No hay una sesión activa.',
+                ),
+              ),
+            );
+            return;
+          }
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
@@ -65,7 +81,8 @@ Dio createDio({
         }
       },
       onError: (error, handler) async {
-        if (error.response?.statusCode != 401) {
+        if (error.response?.statusCode != 401 ||
+            error.requestOptions.extra[_bestEffortAuthExtraKey] == true) {
           handler.next(error);
           return;
         }
@@ -233,9 +250,17 @@ class ApiClient {
     });
   }
 
-  Future<void> deleteNoContent(String path) async {
+  Future<void> deleteNoContent(
+    String path, {
+    bool bestEffortAuth = false,
+  }) async {
     return _guard(() async {
-      await dio.delete<void>(path);
+      await dio.delete<void>(
+        path,
+        options: bestEffortAuth
+            ? Options(extra: const {_bestEffortAuthExtraKey: true})
+            : null,
+      );
     });
   }
 

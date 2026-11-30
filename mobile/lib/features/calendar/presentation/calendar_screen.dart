@@ -216,6 +216,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       floatingActionButton: groupId == null
           ? null
           : FloatingActionButton.extended(
+              // The tabs stay alive together: see the tasks screen.
+              heroTag: 'calendar-fab',
               onPressed: () => context.push(
                 '/groups/$groupId/events/new?date=${formatApiDate(_selected)}',
               ),

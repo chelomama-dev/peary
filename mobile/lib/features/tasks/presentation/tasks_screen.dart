@@ -371,6 +371,8 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        // The tabs stay alive together: each button needs its own tag.
+        heroTag: 'tasks-fab',
         onPressed: () => context.push('/tasks/new'),
         icon: const Icon(Icons.add),
         label: const Text('Nueva tarea'),
