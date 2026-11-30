@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/formatting/date_formatting.dart';
 import '../../me/data/me_dtos.dart';
