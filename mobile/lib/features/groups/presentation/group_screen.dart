@@ -18,6 +18,7 @@ import '../../me/data/me_repository.dart';
 import '../data/group_dtos.dart';
 import '../data/groups_repository.dart';
 import 'group_switcher.dart';
+import 'share_shifts_dialog.dart';
 
 enum _MemberAction {
   toggleRole,
@@ -43,6 +44,12 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
   bool _savingSharing = false;
 
   Future<void> _setSharesShifts(GroupDetail group, bool value) async {
+    if (value) {
+      final share = await confirmShareShifts(context, groupName: group.name);
+      if (!share || !mounted) return;
+      // Only the group the user was asked about.
+      if (ref.read(currentGroupIdProvider) != group.groupId) return;
+    }
     setState(() => _savingSharing = true);
     try {
       await ref.read(currentGroupProvider.notifier).setSharesShifts(value);

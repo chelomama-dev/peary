@@ -9,6 +9,7 @@ import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
+import '../../groups/presentation/share_shifts_dialog.dart';
 import '../../me/data/me_repository.dart';
 import '../../tasks/data/task_dtos.dart' show PatchField;
 import '../data/calendar_formatting.dart';
@@ -172,26 +173,8 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
     final me = group.members.where((m) => m.userId == meId).firstOrNull;
     if (me == null || me.sharesShifts) return;
 
-    final share = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('¿Compartir tus turnos con «${group.name}»?'),
-        content: const Text(
-          'Así verán en el calendario qué días trabajas. Puedes cambiarlo cuando quieras en Grupo.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Ahora no'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Compartir'),
-          ),
-        ],
-      ),
-    );
-    if (share != true || !mounted) return;
+    final share = await confirmShareShifts(context, groupName: group.name);
+    if (!share || !mounted) return;
     try {
       await ref.read(currentGroupProvider.notifier).setSharesShifts(true);
       ref.invalidate(calendarMonthProvider);

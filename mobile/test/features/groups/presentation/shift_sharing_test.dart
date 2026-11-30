@@ -46,7 +46,19 @@ void main() {
     expect(find.text('Comparten sus turnos: Lucía.'), findsOneWidget);
     expect(tester.widget<SwitchListTile>(switchTile).value, isFalse);
 
+    // It asks first, and "Ahora no" changes nothing.
     await tester.tap(switchTile);
+    await tester.pumpAndSettle();
+    expect(find.text('¿Compartir tus turnos con «Casa»?'), findsOneWidget);
+    expect(_iShareInCasa(store), isFalse);
+    await tester.tap(find.text('Ahora no'));
+    await tester.pumpAndSettle();
+    expect(_iShareInCasa(store), isFalse);
+    expect(tester.widget<SwitchListTile>(switchTile).value, isFalse);
+
+    await tester.tap(switchTile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Compartir'));
     await tester.pumpAndSettle();
 
     expect(_iShareInCasa(store), isTrue);
@@ -58,5 +70,11 @@ void main() {
         .members
         .firstWhere((m) => m.userId == DemoStore.currentUserId);
     expect(playa.sharesShifts, isFalse);
+
+    // Turning it off doesn't ask.
+    await tester.tap(switchTile);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(_iShareInCasa(store), isFalse);
   });
 }
