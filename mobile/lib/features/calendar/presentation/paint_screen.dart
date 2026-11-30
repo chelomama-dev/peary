@@ -15,6 +15,7 @@ import '../data/calendar_formatting.dart';
 import '../data/calendar_providers.dart';
 import '../data/shift_dtos.dart';
 import '../data/shift_paint_controller.dart';
+import '../data/shift_validation.dart' show kCalendarMaxDate, kCalendarMinDate;
 import '../data/shifts_repository.dart';
 import 'calendar_widgets.dart';
 
@@ -35,10 +36,19 @@ class PaintScreen extends ConsumerStatefulWidget {
 }
 
 class _PaintScreenState extends ConsumerState<PaintScreen> {
+  static const double _minCellHeight = 48;
+  static const double _maxCellHeight = 72;
+
   late final ShiftPaintController _controller;
   late final AppLifecycleListener _lifecycle;
   late DateTime _today;
   late DateTime _month;
+
+  /// Kept to refresh the calendar once `ref` is gone (see [dispose]).
+  late final ProviderContainer _container;
+
+  /// Something was sent since the calendar was last refreshed.
+  bool _calendarStale = false;
 
   String? _tool;
   bool _erasing = false;
@@ -57,7 +67,11 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
       send: repository.paintShifts,
       debounce: widget.debounce ?? const Duration(milliseconds: 600),
       onError: _showSaveError,
+      onSaved: () => _calendarStale = true,
     );
+    _container = ProviderScope.containerOf(context, listen: false);
+    final types = ref.read(myShiftTypesProvider).value;
+    if (types != null) _tool = _toolAmong(types);
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(_controller.flush()),
     );
@@ -73,11 +87,32 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     if (controller.hasUnsavedChanges) {
       // Leaving some other way (sign out, a deep link): save what's left.
       controller.onError = null;
-      unawaited(controller.flush().whenComplete(controller.dispose));
+      _calendarStale = true;
+      unawaited(
+        controller.flush().whenComplete(() {
+          controller.dispose();
+          _refreshCalendar();
+        }),
+      );
     } else {
       controller.dispose();
+      _refreshCalendar();
     }
     super.dispose();
+  }
+
+  /// Reloads the calendar if anything was sent since the last time.
+  void _refreshCalendar() {
+    if (!_calendarStale) return;
+    _calendarStale = false;
+    // Later: the route can go away while the tree is being built.
+    scheduleMicrotask(() {
+      try {
+        _container.invalidate(calendarMonthProvider);
+      } on StateError {
+        // The whole app is gone: there is no calendar to refresh.
+      }
+    });
   }
 
   Future<void> _loadMonth() async {
@@ -104,11 +139,17 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
   }
 
   void _changeMonth(int delta) {
-    setState(() => _month = addMonths(_month, delta));
+    final month = addMonths(_month, delta);
+    if (month.isBefore(kCalendarFirstMonth) ||
+        month.isAfter(kCalendarLastMonth)) {
+      return;
+    }
+    setState(() => _month = month);
     _loadMonth();
   }
 
   void _showSaveError(Object error) {
+    _calendarStale = true; // Part of it may have been saved.
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -133,7 +174,7 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     if (!mounted) return;
     setState(() => _leaving = false);
     if (error != null) return;
-    ref.invalidate(calendarMonthProvider);
+    _refreshCalendar();
     Navigator.of(context).pop();
   }
 
@@ -141,6 +182,8 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     if (_monthLoading || _monthError != null) return;
     final typeId = _erasing ? null : _tool;
     if (!_erasing && typeId == null) return;
+    // The grid's first and last days can fall outside the contract's range.
+    if (day.isBefore(kCalendarMinDate) || day.isAfter(kCalendarMaxDate)) return;
     _controller.paint(formatApiDate(day), typeId);
   }
 
@@ -160,19 +203,32 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
 
   Future<void> _openShiftTypes() async {
     await context.push('/calendar/shift-types');
-    if (mounted) _loadMonth();
+    if (!mounted) return;
+    _syncTypes(ref.read(myShiftTypesProvider));
+    _loadMonth();
+  }
+
+  /// The chosen type while it exists, or the first one.
+  String? _toolAmong(List<ShiftType> types) {
+    if (types.any((type) => type.shiftTypeId == _tool)) return _tool;
+    return types.isEmpty ? null : types.first.shiftTypeId;
+  }
+
+  /// Follows changes to my shift types: forgets the days of deleted types and
+  /// picks another one to paint with. A list that is loading or failed says
+  /// nothing about which types exist.
+  void _syncTypes(AsyncValue<List<ShiftType>> state) {
+    final types = state.value;
+    if (types == null || state.isLoading || state.hasError) return;
+    _controller.forgetTypesNotIn({for (final type in types) type.shiftTypeId});
+    final tool = _toolAmong(types);
+    if (tool != _tool) setState(() => _tool = tool);
   }
 
   @override
   Widget build(BuildContext context) {
     final typesAsync = ref.watch(myShiftTypesProvider);
-    final types = typesAsync.value;
-    if (types != null) {
-      final ids = {for (final type in types) type.shiftTypeId};
-      if (_tool == null || !ids.contains(_tool)) {
-        _tool = types.isEmpty ? null : types.first.shiftTypeId;
-      }
-    }
+    ref.listen(myShiftTypesProvider, (_, next) => _syncTypes(next));
 
     return ListenableBuilder(
       listenable: _controller,
@@ -180,7 +236,8 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
         canPop: !_controller.hasUnsavedChanges,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) {
-            ref.invalidate(calendarMonthProvider);
+            // With something unsaved, [dispose] saves it and refreshes.
+            if (!_controller.hasUnsavedChanges) _refreshCalendar();
           } else {
             unawaited(_leave());
           }
@@ -241,86 +298,60 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
 
     return Column(
       children: [
-        MonthHeader(
-          month: _month,
-          onPrevious: () => _changeMonth(-1),
-          onNext: () => _changeMonth(1),
-        ),
-        const WeekdayHeader(),
         Expanded(
-          child: _monthError != null
-              ? ErrorView(
-                  title: 'No se han podido cargar tus turnos',
-                  error: _monthError!,
-                  onRetry: _loadMonth,
-                )
-              : Stack(
+          child: CustomScrollView(
+            // Only scrolls when the six weeks don't fit (landscape, split
+            // screen); otherwise dragging always paints.
+            primary: false,
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final cellHeight =
-                              (constraints.maxHeight / MonthGrid.weeks).clamp(
-                                48.0,
-                                72.0,
-                              );
-                          final size = Size(
-                            constraints.maxWidth,
-                            cellHeight * MonthGrid.weeks,
-                          );
-                          return Align(
-                            alignment: Alignment.topCenter,
-                            child: GestureDetector(
-                              key: const ValueKey('paint-grid'),
-                              behavior: HitTestBehavior.opaque,
-                              // Paint from where the finger went down, not
-                              // from where the drag was recognised.
-                              dragStartBehavior: DragStartBehavior.down,
-                              onTapUp: (details) {
-                                _lastPaintedDate = null;
-                                _paintAt(details.localPosition, size, grid);
-                              },
-                              onPanStart: (details) {
-                                _lastPaintedDate = null;
-                                _paintAt(details.localPosition, size, grid);
-                              },
-                              onPanUpdate: (details) =>
-                                  _paintAt(details.localPosition, size, grid),
-                              onPanEnd: (_) => _lastPaintedDate = null,
-                              child: SizedBox.fromSize(
-                                size: size,
-                                child: MonthGridView(
-                                  grid: grid,
-                                  cellHeight: cellHeight,
-                                  padding: EdgeInsets.zero,
-                                  cellBuilder: (context, day) {
-                                    final date = formatApiDate(day);
-                                    return _PaintDayCell(
-                                      key: ValueKey('paint-day-$date'),
-                                      day: day,
-                                      inMonth: grid.isInMonth(day),
-                                      isToday: isSameDate(day, _today),
-                                      type: byId[_controller.typeOn(date)],
-                                      onSemanticTap: () => _paintDay(day),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                    MonthHeader(
+                      month: _month,
+                      onPrevious: _month.isAfter(kCalendarFirstMonth)
+                          ? () => _changeMonth(-1)
+                          : null,
+                      onNext: _month.isBefore(kCalendarLastMonth)
+                          ? () => _changeMonth(1)
+                          : null,
                     ),
-                    if (_monthLoading)
-                      const Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 0,
-                        child: LinearProgressIndicator(minHeight: 2),
-                      ),
+                    const WeekdayHeader(),
                   ],
                 ),
+              ),
+              if (_monthError != null)
+                SliverToBoxAdapter(
+                  child: ErrorView(
+                    title: 'No se han podido cargar tus turnos',
+                    error: _monthError!,
+                    onRetry: _loadMonth,
+                  ),
+                )
+              else
+                SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final available =
+                        constraints.viewportMainAxisExtent -
+                        constraints.precedingScrollExtent;
+                    // Whole dp, so that rounding never makes it scroll.
+                    final cellHeight = (available / MonthGrid.weeks)
+                        .floorToDouble()
+                        .clamp(_minCellHeight, _maxCellHeight);
+                    return SliverToBoxAdapter(
+                      child: _buildGrid(
+                        grid,
+                        byId,
+                        Size(
+                          constraints.crossAxisExtent - 16,
+                          cellHeight * MonthGrid.weeks,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -346,6 +377,60 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
           }),
           onSelectEraser: () => setState(() => _erasing = true),
         ),
+      ],
+    );
+  }
+
+  Widget _buildGrid(MonthGrid grid, Map<String, ShiftType> byId, Size size) {
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: GestureDetector(
+            key: const ValueKey('paint-grid'),
+            behavior: HitTestBehavior.opaque,
+            // Paint from where the finger went down, not from where the drag
+            // was recognised.
+            dragStartBehavior: DragStartBehavior.down,
+            onTapUp: (details) {
+              _lastPaintedDate = null;
+              _paintAt(details.localPosition, size, grid);
+            },
+            onPanStart: (details) {
+              _lastPaintedDate = null;
+              _paintAt(details.localPosition, size, grid);
+            },
+            onPanUpdate: (details) =>
+                _paintAt(details.localPosition, size, grid),
+            onPanEnd: (_) => _lastPaintedDate = null,
+            child: SizedBox.fromSize(
+              size: size,
+              child: MonthGridView(
+                grid: grid,
+                cellHeight: size.height / MonthGrid.weeks,
+                padding: EdgeInsets.zero,
+                cellBuilder: (context, day) {
+                  final date = formatApiDate(day);
+                  return _PaintDayCell(
+                    key: ValueKey('paint-day-$date'),
+                    day: day,
+                    inMonth: grid.isInMonth(day),
+                    isToday: isSameDate(day, _today),
+                    type: byId[_controller.typeOn(date)],
+                    onSemanticTap: () => _paintDay(day),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+        if (_monthLoading)
+          const Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
       ],
     );
   }

@@ -21,6 +21,11 @@ int daysBetween(DateTime from, DateTime to) => DateTime.utc(
 bool isSameDate(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
+/// The first and last months the calendar shows (the dates of the contract,
+/// 2000-01-01 to 2100-12-31).
+final DateTime kCalendarFirstMonth = DateTime(2000);
+final DateTime kCalendarLastMonth = DateTime(2100, 12);
+
 /// The first day of [date]'s month.
 DateTime monthOf(DateTime date) => DateTime(date.year, date.month);
 

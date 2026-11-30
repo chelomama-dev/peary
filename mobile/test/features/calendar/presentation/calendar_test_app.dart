@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,14 +74,27 @@ class RecordingShiftsRepository extends DemoShiftsRepository {
 
   final List<List<ShiftDay>> painted = [];
   Object? failPaintWith;
+
+  /// Holds every batch until completed.
+  Completer<void>? paintGate;
+  Object? failTypesWith;
   Object? failGroupShiftsWith;
 
   @override
   Future<void> paintShifts(List<ShiftDay> days) async {
     painted.add(days);
     final error = failPaintWith;
+    final gate = paintGate;
+    if (gate != null) await gate.future;
     if (error != null) throw error;
     return super.paintShifts(days);
+  }
+
+  @override
+  Future<List<ShiftType>> listShiftTypes() async {
+    final error = failTypesWith;
+    if (error != null) throw error;
+    return super.listShiftTypes();
   }
 
   @override
