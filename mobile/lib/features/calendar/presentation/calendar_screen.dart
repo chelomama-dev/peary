@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -23,21 +25,27 @@ enum _CalendarMenuAction { shiftTypes }
 /// Calendario: the open group's month, with everyone's shared shifts, the
 /// group's events and its dated tasks, and the agenda of the chosen day.
 class CalendarScreen extends ConsumerStatefulWidget {
-  const CalendarScreen({super.key, this.now});
+  const CalendarScreen({super.key, this.now, this.clock});
 
   /// Fixed "now" for tests.
   final DateTime? now;
+
+  /// Live clock for tests; takes precedence over [now].
+  final DateTime Function()? clock;
 
   @override
   ConsumerState<CalendarScreen> createState() => _CalendarScreenState();
 }
 
 class _CalendarScreenState extends ConsumerState<CalendarScreen> {
-  static final DateTime _firstMonth = DateTime(2000);
-  static final DateTime _lastMonth = DateTime(2100, 12);
   static const double _cellHeight = 72;
 
-  late final PageController _pages;
+  late PageController _pages;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _midnightTimer;
+
+  /// Today in the open group's time zone (the device's until it loads).
+  late DateTime _today;
   late DateTime _month;
   late DateTime _selected;
 
@@ -48,36 +56,86 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   @override
   void initState() {
     super.initState();
-    final today = todayInTimeZone(null, now: widget.now);
-    _month = monthOf(today);
-    _selected = today;
-    _pages = PageController(initialPage: monthsBetween(_firstMonth, _month));
+    final timeZone = _openTimeZone;
+    _today = todayInTimeZone(timeZone, now: _currentNow());
+    _month = monthOf(_today);
+    _selected = _today;
+    _pages = _pagesAt(_month);
+    _lifecycle = AppLifecycleListener(onResume: _syncToday);
+    _scheduleMidnight(timeZone);
   }
 
   @override
   void dispose() {
+    _midnightTimer?.cancel();
+    _lifecycle.dispose();
     _pages.dispose();
     super.dispose();
   }
 
-  DateTime _today(GroupDetail? group) =>
-      todayInTimeZone(group?.timeZone, now: widget.now);
+  DateTime _currentNow() =>
+      widget.clock?.call() ?? widget.now ?? DateTime.now();
 
-  void _onPageChanged(int page, DateTime today) {
-    final month = addMonths(_firstMonth, page);
+  PageController _pagesAt(DateTime month) =>
+      PageController(initialPage: monthsBetween(kCalendarFirstMonth, month));
+
+  /// The time zone of the open group, or `null` while it loads.
+  String? get _openTimeZone {
+    final group = ref.read(currentGroupProvider).value;
+    return group?.groupId == ref.read(currentGroupIdProvider)
+        ? group?.timeZone
+        : null;
+  }
+
+  /// Recomputes today: the group loaded or changed, midnight passed or the
+  /// app came back. The chosen day follows it if it was today.
+  void _syncToday() {
+    if (!mounted) return;
+    final timeZone = _openTimeZone;
+    _scheduleMidnight(timeZone);
+    // Between groups, keep today as it was instead of the device's.
+    if (timeZone == null) return;
+    final today = todayInTimeZone(timeZone, now: _currentNow());
+    if (isSameDate(today, _today)) return;
+    final follow = isSameDate(_selected, _today);
+    setState(() => _today = today);
+    if (follow) _select(today);
+  }
+
+  void _scheduleMidnight(String? timeZone) {
+    _midnightTimer?.cancel();
+    if (widget.clock == null && widget.now != null) return;
+    _midnightTimer = Timer(
+      durationUntilNextMidnight(timeZone, now: _currentNow()),
+      _syncToday,
+    );
+  }
+
+  void _onPageChanged(int page) {
+    final month = addMonths(kCalendarFirstMonth, page);
     final wanted = _selectOnPageChange;
     _selectOnPageChange = null;
     setState(() {
       _month = month;
       _selected = wanted != null && monthOf(wanted) == month
           ? wanted
-          : (monthOf(today) == month ? today : month);
+          : (monthOf(_today) == month ? _today : month);
     });
   }
 
   void _goToMonth(DateTime month) {
-    final page = monthsBetween(_firstMonth, month);
-    if (!_pages.hasClients) return;
+    final page = monthsBetween(kCalendarFirstMonth, month);
+    if (!_pages.hasClients) {
+      // The month isn't on screen (yet): open on the right one.
+      final old = _pages;
+      setState(() {
+        _pages = _pagesAt(month);
+        _month = month;
+        _selectOnPageChange = null;
+      });
+      old.dispose();
+      return;
+    }
     if ((page - _pages.page!.round()).abs() > 1) {
       _pages.jumpToPage(page);
     } else {
@@ -88,8 +146,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       );
     }
   }
-
-  void _goToToday(DateTime today) => _select(today);
 
   void _select(DateTime day) {
     setState(() => _selected = day);
@@ -118,14 +174,15 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final group = groupAsync.value?.groupId == groupId
         ? groupAsync.value
         : null;
-    final today = _today(group);
+    final today = _today;
+    ref.listen(currentGroupProvider, (_, _) => _syncToday());
 
     return Scaffold(
       appBar: AppBar(
         title: const GroupSwitcherTitle(),
         actions: [
           TextButton(
-            onPressed: groupId == null ? null : () => _goToToday(today),
+            onPressed: groupId == null ? null : () => _select(_today),
             child: const Text('Hoy'),
           ),
           IconButton(
@@ -212,10 +269,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               children: [
                 MonthHeader(
                   month: _month,
-                  onPrevious: _month.isAfter(_firstMonth)
+                  onPrevious: _month.isAfter(kCalendarFirstMonth)
                       ? () => _goToMonth(addMonths(_month, -1))
                       : null,
-                  onNext: _month.isBefore(_lastMonth)
+                  onNext: _month.isBefore(kCalendarLastMonth)
                       ? () => _goToMonth(addMonths(_month, 1))
                       : null,
                 ),
@@ -224,12 +281,12 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   height: _cellHeight * MonthGrid.weeks,
                   child: PageView.builder(
                     controller: _pages,
-                    itemCount: monthsBetween(_firstMonth, _lastMonth) + 1,
-                    onPageChanged: (page) => _onPageChanged(page, today),
+                    itemCount: monthsBetween(kCalendarFirstMonth, kCalendarLastMonth) + 1,
+                    onPageChanged: _onPageChanged,
                     itemBuilder: (context, page) => _MonthPage(
                       key: ValueKey('month-$page'),
                       groupId: groupId,
-                      month: addMonths(_firstMonth, page),
+                      month: addMonths(kCalendarFirstMonth, page),
                       today: today,
                       selected: _selected,
                       slots: slots,

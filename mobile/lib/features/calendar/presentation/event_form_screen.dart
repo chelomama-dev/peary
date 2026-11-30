@@ -58,6 +58,9 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   bool _initialized = false;
   bool _saving = false;
 
+  /// The start date is only a default: no date asked for or chosen yet.
+  bool _defaultDate = false;
+
   late DateTime _startDate;
   late DateTime _endDate;
   bool _allDay = false;
@@ -72,12 +75,31 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   @override
   void initState() {
     super.initState();
-    final start =
-        parseApiDate(widget.initialDate) ??
-        todayInTimeZone(null, now: widget.now);
-    _startDate = start;
-    _endDate = start;
+    final asked = parseApiDate(widget.initialDate);
+    _defaultDate = asked == null && !widget.isEditing;
+    _startDate = _endDate = asked ?? _groupToday();
     WidgetsBinding.instance.addPostFrameCallback((_) => _openGroup());
+  }
+
+  /// Today in the group's time zone (the device's until the group loads).
+  DateTime _groupToday() {
+    final group = ref.read(currentGroupProvider).value;
+    return todayInTimeZone(
+      group?.groupId == widget.groupId ? group?.timeZone : null,
+      now: widget.now,
+    );
+  }
+
+  /// The group has loaded: a default date becomes the group's today.
+  void _syncDefaultDate() {
+    if (!mounted || !_defaultDate) return;
+    final today = _groupToday();
+    if (isSameDate(today, _startDate)) return;
+    setState(() {
+      final days = daysBetween(_startDate, _endDate);
+      _startDate = today;
+      _endDate = addDays(today, days);
+    });
   }
 
   /// A deep link to another of my groups opens that group.
@@ -138,21 +160,24 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   );
 
   Future<void> _pickDate({required bool start}) async {
+    DateTime within(DateTime date, DateTime first) => date.isBefore(first)
+        ? first
+        : (date.isAfter(kCalendarMaxDate) ? kCalendarMaxDate : date);
+    final first = start ? kCalendarMinDate : _startDate;
     final picked = await showDatePicker(
       context: context,
-      initialDate: start ? _startDate : _endDate,
-      firstDate: start ? kCalendarMinDate : _startDate,
+      // Moving the start can push the end past the last date.
+      initialDate: within(start ? _startDate : _endDate, first),
+      firstDate: first,
       lastDate: kCalendarMaxDate,
       locale: const Locale('es', 'ES'),
       helpText: start ? 'Día de la cita' : 'Hasta el día',
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
+      _defaultDate = false;
       if (start) {
-        // Keep the length of the event when its start moves.
-        final span = daysBetween(_startDate, _endDate);
-        _startDate = dateOnly(picked);
-        _endDate = addDays(_startDate, span < 0 ? 0 : span);
+        _moveStart(dateOnly(picked), _startTime);
       } else {
         _endDate = dateOnly(picked);
       }
@@ -165,24 +190,35 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       initialTime: start ? _startTime : _endTime,
       helpText: start ? 'Empieza a las' : 'Termina a las',
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
       if (start) {
-        // Keep the duration when the start time moves, like most calendars.
-        final minutes =
-            (_endTime.hour * 60 + _endTime.minute) -
-            (_startTime.hour * 60 + _startTime.minute);
-        _startTime = picked;
-        final end =
-            picked.hour * 60 + picked.minute + (minutes > 0 ? minutes : 60);
-        _endTime = TimeOfDay(hour: (end ~/ 60) % 24, minute: end % 60);
-        if (end >= 24 * 60 && isSameDate(_startDate, _endDate)) {
-          _endDate = addDays(_startDate, 1);
-        }
+        _moveStart(_startDate, picked);
       } else {
         _endTime = picked;
       }
     });
+  }
+
+  /// Moves the start, keeping the event's length like most calendars: days
+  /// for a whole-day event; otherwise date and time, across midnights.
+  void _moveStart(DateTime date, TimeOfDay time) {
+    const dayMinutes = 24 * 60;
+    int minutesOf(TimeOfDay time) => time.hour * 60 + time.minute;
+
+    final days = daysBetween(_startDate, _endDate);
+    if (_allDay) {
+      _endDate = addDays(date, days < 0 ? 0 : days);
+    } else {
+      final length =
+          days * dayMinutes + minutesOf(_endTime) - minutesOf(_startTime);
+      // An end before the start is a mistake: back to the default hour.
+      final end = minutesOf(time) + (length > 0 ? length : 60);
+      _endDate = addDays(date, end ~/ dayMinutes);
+      _endTime = TimeOfDay(hour: end % dayMinutes ~/ 60, minute: end % 60);
+    }
+    _startDate = date;
+    _startTime = time;
   }
 
   Future<void> _save(GroupDetail? group) async {
@@ -322,6 +358,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   @override
   Widget build(BuildContext context) {
     final groupAsync = ref.watch(currentGroupProvider);
+    ref.listen(currentGroupProvider, (_, _) => _syncDefaultDate());
     final group = groupAsync.value?.groupId == widget.groupId
         ? groupAsync.value
         : null;

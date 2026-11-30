@@ -9,6 +9,7 @@ import 'package:peary/core/formatting/date_formatting.dart';
 import 'package:peary/features/calendar/data/shifts_repository.dart';
 import 'package:peary/features/calendar/presentation/calendar_screen.dart';
 import 'package:peary/features/calendar/presentation/calendar_widgets.dart';
+import 'package:peary/features/groups/data/group_dtos.dart';
 
 import 'calendar_test_app.dart';
 
@@ -16,6 +17,7 @@ Widget _app(
   DemoStore store, {
   RecordingShiftsRepository? shifts,
   ThemeData? theme,
+  DateTime Function()? clock,
 }) =>
     buildCalendarTestApp(
       store: store,
@@ -27,7 +29,7 @@ Widget _app(
       routes: [
         GoRoute(
           path: '/calendar',
-          builder: (_, _) => CalendarScreen(now: kTestNow),
+          builder: (_, _) => CalendarScreen(now: kTestNow, clock: clock),
         ),
         GoRoute(
           path: '/groups/:groupId/events/:eventId',
@@ -230,6 +232,43 @@ void main() {
     await tester.tap(_day('2026-12-05'));
     await tester.pumpAndSettle();
     expect(find.text('Día tranquilo'), findsOneWidget);
+  });
+
+  testWidgets("starts on the group's today and follows its midnight", (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    // The group is far enough west for its date to differ from any device
+    // east of it: 30 November 23:59 there is 1 December almost everywhere.
+    store.updateGroup(
+      DemoStore.casaGroupId,
+      const UpdateGroupRequest(timeZone: 'Pacific/Pago_Pago'),
+    );
+    var now = DateTime.utc(2026, 12, 1, 10, 59);
+    await tester.pumpWidget(_app(store, clock: () => now));
+    await tester.pumpAndSettle();
+    expect(find.text('Noviembre de 2026'), findsOneWidget);
+    expect(find.text('Lunes, 30 de noviembre'), findsOneWidget);
+
+    // Midnight: the day that was today moves on, with its month.
+    now = DateTime.utc(2026, 12, 1, 11);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Diciembre de 2026'), findsOneWidget);
+    expect(find.text('Martes, 1 de diciembre'), findsOneWidget);
+
+    // Another day chosen by the user stays; only the today mark moves.
+    await tester.tap(_day('2026-12-10'));
+    await tester.pumpAndSettle();
+    now = DateTime.utc(2026, 12, 2, 20);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Jueves, 10 de diciembre'), findsOneWidget);
+    final mark = tester.widget<DayNumber>(
+      find.descendant(of: _day('2026-12-02'), matching: find.byType(DayNumber)),
+    );
+    expect(mark.isToday, isTrue);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('renders in dark mode', (tester) async {

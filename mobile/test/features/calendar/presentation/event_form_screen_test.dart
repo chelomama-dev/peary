@@ -8,6 +8,7 @@ import 'package:peary/core/formatting/date_formatting.dart';
 import 'package:peary/features/calendar/data/event_dtos.dart';
 import 'package:peary/features/calendar/data/events_repository.dart';
 import 'package:peary/features/calendar/presentation/event_form_screen.dart';
+import 'package:peary/features/groups/data/group_dtos.dart';
 
 import 'calendar_test_app.dart';
 
@@ -46,6 +47,7 @@ Widget _app(
   DemoStore store,
   _RecordingEventsRepository events, {
   required String location,
+  DateTime? now,
 }) =>
     buildCalendarTestApp(
       store: store,
@@ -66,7 +68,7 @@ Widget _app(
           builder: (_, state) => EventFormScreen(
             groupId: state.pathParameters['groupId']!,
             initialDate: state.uri.queryParameters['date'],
-            now: kTestNow,
+            now: now ?? kTestNow,
           ),
         ),
         GoRoute(
@@ -214,6 +216,98 @@ void main() {
       'endTime': null,
       'reminderMinutesBefore': null,
     });
+  });
+
+  /// Accepts a time in the open time picker, without driving its dial.
+  Future<void> pickTime(WidgetTester tester, int hour, int minute) async {
+    Navigator.of(
+      tester.element(find.byType(TimePickerDialog)),
+    ).pop(TimeOfDay(hour: hour, minute: minute));
+    await tester.pumpAndSettle();
+  }
+
+  Finder inRow(String key, String text) => find.descendant(
+    of: find.byKey(ValueKey(key)),
+    matching: find.text(text),
+  );
+
+  testWidgets('moving the start keeps the length across midnight', (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    final event = store.createEvent(
+      DemoStore.casaGroupId,
+      const CreateEventRequest(
+        title: 'Guardia',
+        startDate: '2026-12-01',
+        startTime: '22:00',
+        endDate: '2026-12-02',
+        endTime: '06:00',
+      ),
+    );
+    await tester.pumpWidget(
+      _app(
+        store,
+        events,
+        location: '/groups/${DemoStore.casaGroupId}/events/${event.eventId}',
+      ),
+    );
+    await _open(tester);
+
+    // 8 hours from 20:00: 04:00 of the next day.
+    await tester.tap(inRow('event-start', '22:00'));
+    await tester.pumpAndSettle();
+    await pickTime(tester, 20, 0);
+    expect(inRow('event-end', '04:00'), findsOneWidget);
+    expect(inRow('event-end', 'mié, 2 dic 2026'), findsOneWidget);
+
+    // From 10:00 it fits in one day again.
+    await tester.tap(inRow('event-start', '20:00'));
+    await tester.pumpAndSettle();
+    await pickTime(tester, 10, 0);
+    expect(inRow('event-end', '18:00'), findsOneWidget);
+    expect(inRow('event-end', 'mar, 1 dic 2026'), findsOneWidget);
+
+    // From 23:30 it crosses midnight once more.
+    await tester.tap(inRow('event-start', '10:00'));
+    await tester.pumpAndSettle();
+    await pickTime(tester, 23, 30);
+    expect(inRow('event-end', '07:30'), findsOneWidget);
+    expect(inRow('event-end', 'mié, 2 dic 2026'), findsOneWidget);
+
+    // Another day moves both dates.
+    await tester.tap(inRow('event-start', 'mar, 1 dic 2026'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DatePickerDialog),
+        matching: find.text('10'),
+      ),
+    );
+    await tester.tap(find.text('ACEPTAR'));
+    await tester.pumpAndSettle();
+    expect(inRow('event-start', 'jue, 10 dic 2026'), findsOneWidget);
+    expect(inRow('event-end', 'vie, 11 dic 2026'), findsOneWidget);
+    expect(inRow('event-end', '07:30'), findsOneWidget);
+  });
+
+  testWidgets("without a date it starts on the group's today", (tester) async {
+    usePhoneScreen(tester);
+    store.updateGroup(
+      DemoStore.casaGroupId,
+      const UpdateGroupRequest(timeZone: 'Pacific/Pago_Pago'),
+    );
+    await tester.pumpWidget(
+      _app(
+        store,
+        events,
+        location: '/groups/${DemoStore.casaGroupId}/events/new',
+        now: DateTime.utc(2026, 12, 1, 10, 59),
+      ),
+    );
+    await _open(tester);
+    expect(inRow('event-start', 'lun, 30 nov 2026'), findsOneWidget);
+    expect(inRow('event-end', 'lun, 30 nov 2026'), findsOneWidget);
   });
 
   testWidgets('deleting asks first', (tester) async {
