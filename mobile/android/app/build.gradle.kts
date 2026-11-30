@@ -6,6 +6,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// The Firebase configuration is not in this public repo (it is git-ignored).
+// Without it the app builds and runs with push notifications off.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 val dartDefines: Map<String, String> = (project.findProperty("dart-defines") as? String)
     ?.split(",")
     ?.mapNotNull { entry ->

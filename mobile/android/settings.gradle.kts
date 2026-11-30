@@ -21,6 +21,8 @@ plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "9.3.1" apply false
     id("org.jetbrains.kotlin.android") version "2.4.20" apply false
+    // Applied by app/ only when google-services.json exists (version checked 2026-11-30).
+    id("com.google.gms.google-services") version "4.6.0" apply false
 }
 
 include(":app")

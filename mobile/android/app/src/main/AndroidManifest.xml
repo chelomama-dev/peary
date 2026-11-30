@@ -1,11 +1,31 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Asked at run time on Android 13+; the app works without it. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Peary"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- How push notifications received in the background look. The channel
+             is created by MainActivity. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="@string/default_notification_channel_id"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent"/>
+        <!-- Privacy: Firebase is used for messaging only and collects nothing on
+             its own. No push token is created until somebody is signed in (the
+             app turns auto-init on then, and off again when signing out). -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>
+        <meta-data android:name="firebase_data_collection_default_enabled" android:value="false"/>
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true"/>
+        <meta-data android:name="delivery_metrics_exported_to_big_query_enabled" android:value="false"/>
         <!-- android:taskAffinity="" is intentionally omitted so flutter_appauth's
              RedirectUriReceiverActivity returns Custom Tab redirects to this task
              (see flutter_appauth README and issue #503). This relaxes Flutter's
