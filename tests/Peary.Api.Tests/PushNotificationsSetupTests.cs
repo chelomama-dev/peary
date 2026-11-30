@@ -86,6 +86,18 @@ public sealed class PushNotificationsSetupTests : IDisposable
 
         Assert.Contains("Firebase:CredentialsPath", error.Message);
         Assert.Contains(path, error.Message);
+        Assert.Null(error.InnerException);
+    }
+
+    // A parser's message can quote the file, which holds a private key, and startup errors end up in the logs
+    [Fact]
+    public void AnUnusableFile_IsNeverQuotedInTheError()
+    {
+        var path = WriteFile("""{ "type": "service_account", "project_id": "p", "private_key": leaked-key-marker }""");
+
+        var error = Assert.Throws<InvalidOperationException>(() => BuildHost(path));
+
+        Assert.DoesNotContain("leaked-key-marker", error.ToString());
     }
 
     private IHost BuildHost(string? credentialsPath)

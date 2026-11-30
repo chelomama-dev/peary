@@ -49,8 +49,10 @@ public sealed class FcmPushSenderTests : IDisposable
         var dead = await _sender.SendAsync(["one", "two"], Message, default);
 
         Assert.Empty(dead);
-        Assert.Equal(["one", "two"], _fcm.Messages.Select(m => m.GetProperty("token").GetString()).Order());
+        Assert.Equal(["one", "two"], _fcm.Messages.Select(m => m.GetProperty("fid").GetString()).Order());
         var sent = _fcm.Messages.First();
+        // The deprecated registration token is not used
+        Assert.False(sent.TryGetProperty("token", out _));
         Assert.Equal("Casa", sent.GetProperty("notification").GetProperty("title").GetString());
         Assert.Equal(Message.Body, sent.GetProperty("notification").GetProperty("body").GetString());
         Assert.Equal(
@@ -63,9 +65,10 @@ public sealed class FcmPushSenderTests : IDisposable
     }
 
     [Fact]
-    public async Task OnlyUnregisteredAndAnotherSendersTokens_AreDead()
+    public async Task OnlyUnregisteredIsDead()
     {
         _fcm.Errors["gone"] = (HttpStatusCode.NotFound, "NOT_FOUND", "UNREGISTERED");
+        // What every phone would get if our own credential were another project's
         _fcm.Errors["foreign"] = (HttpStatusCode.Forbidden, "PERMISSION_DENIED", "SENDER_ID_MISMATCH");
         // Also what a bad payload gets: says nothing about the token
         _fcm.Errors["invalid"] = (HttpStatusCode.BadRequest, "INVALID_ARGUMENT", "INVALID_ARGUMENT");
@@ -74,10 +77,11 @@ public sealed class FcmPushSenderTests : IDisposable
 
         var dead = await _sender.SendAsync(["gone", "fine", "foreign", "invalid", "lost"], Message, default);
 
-        Assert.Equal(["foreign", "gone"], dead.Order());
+        Assert.Equal(["gone"], dead);
         var (level, text) = Assert.Single(_logs);
         Assert.Equal(LogLevel.Warning, level);
         Assert.Contains("InvalidArgument", text);
+        Assert.Contains("SenderIdMismatch", text);
         Assert.DoesNotContain("invalid", text, StringComparison.Ordinal);
         Assert.DoesNotContain("lost", text, StringComparison.Ordinal);
         Assert.DoesNotContain("secadora", text);
@@ -110,7 +114,7 @@ public sealed class FcmPushSenderTests : IDisposable
             var message = body.RootElement.GetProperty("message").Clone();
             _messages.Enqueue(message);
 
-            if (!Errors.TryGetValue(message.GetProperty("token").GetString()!, out var error))
+            if (!Errors.TryGetValue(message.GetProperty("fid").GetString()!, out var error))
             {
                 return Json(HttpStatusCode.OK, new { name = "projects/peary-tests/messages/1" });
             }

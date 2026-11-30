@@ -54,6 +54,21 @@ public class TaskPushNotifierTests
     }
 
     [Fact]
+    public async Task TwoInstallationsWithOneToken_GetOnePush()
+    {
+        AddDevice(_pablo, "shared");
+        AddDevice(_pablo, "shared");
+
+        await NotifyAsync(TaskFor(_pablo));
+
+        Assert.Equal(["shared"], Assert.Single(_sender.Sent).Tokens);
+    }
+
+    [Fact]
+    public void ThePushDelaysTheAnswerFiveSecondsAtMost() =>
+        Assert.Equal(TimeSpan.FromSeconds(5), NewNotifier().Timeout);
+
+    [Fact]
     public async Task WhoeverHasNoName_IsAlguien()
     {
         _store.Users.RemoveAll(u => u.Id == _lucia);

@@ -33,9 +33,9 @@ public sealed class FcmPushSender(FirebaseMessaging messaging, ILogger<FcmPushSe
                     continue;
                 }
 
-                // Not InvalidArgument: a bad message gets it too, and that would forget every phone
-                if (response.Exception?.MessagingErrorCode
-                    is MessagingErrorCode.Unregistered or MessagingErrorCode.SenderIdMismatch)
+                // Only this one. A bad message gets InvalidArgument, and a credential of another project gets
+                // SenderIdMismatch: our own mistake would forget every phone
+                if (response.Exception?.MessagingErrorCode is MessagingErrorCode.Unregistered)
                 {
                     dead.Add(token);
                 }
@@ -61,11 +61,8 @@ public sealed class FcmPushSender(FirebaseMessaging messaging, ILogger<FcmPushSe
 
     private static MulticastMessage ToFcm(IReadOnlyList<string> tokens, PushMessage message) => new()
     {
-        // Obsolete in favour of Fids (Firebase installation ids) since FirebaseAdmin 3.7 (checked 2026-11-30), but
-        // the app registers FCM registration tokens (docs/api.md). Moving to FIDs is a change of contract and app
-#pragma warning disable CS0618
-        Tokens = tokens,
-#pragma warning restore CS0618
+        // The app registers Firebase Installation IDs (docs/api.md), not the deprecated registration tokens
+        Fids = tokens,
         Notification = new Notification { Title = message.Title, Body = message.Body },
         Data = message.Data,
         Android = new AndroidConfig
