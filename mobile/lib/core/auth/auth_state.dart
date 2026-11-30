@@ -5,6 +5,7 @@ import '../../features/groups/data/groups_repository.dart';
 import '../../features/invitations/data/invitations_repository.dart';
 import '../../features/me/data/me_repository.dart';
 import '../../features/tasks/data/tasks_repository.dart';
+import '../push/push_registration.dart';
 import 'authenticator.dart';
 import 'entra_authenticator.dart';
 
@@ -76,9 +77,11 @@ class AuthController extends AsyncNotifier<AuthState> {
 
   /// Signs the current user out and clears in-memory user/group state.
   Future<void> signOut() async {
-    // Once push notifications register devices (PUT /api/me/devices/{id}),
-    // DELETE /api/me/devices/{installationId} will be called here first.
-    await ref.read(authenticatorProvider).signOut();
+    final authenticator = ref.read(authenticatorProvider);
+    // First, while the token is still valid: stop this user's notifications
+    // to this phone. Best effort, it never keeps the user signed in.
+    await ref.read(pushRegistrationProvider).signOut();
+    await authenticator.signOut();
     if (!ref.mounted) return;
     _clearUserSessionState(sessionExpired: false);
   }

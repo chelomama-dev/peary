@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api/api_exception.dart';
 import '../core/auth/auth_state.dart';
 import '../features/me/data/me_repository.dart';
+import 'push_host.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -53,21 +54,25 @@ class _PearyAppState extends ConsumerState<PearyApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
-    return MaterialApp.router(
-      scaffoldMessengerKey: _scaffoldMessengerKey,
-      title: 'Peary',
-      debugShowCheckedModeBanner: false,
-      theme: PearyTheme.light(),
-      darkTheme: PearyTheme.dark(),
-      themeMode: ThemeMode.system,
-      locale: const Locale('es', 'ES'),
-      supportedLocales: const [Locale('es', 'ES')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      routerConfig: router,
+    return PushHost(
+      router: router,
+      messengerKey: _scaffoldMessengerKey,
+      child: MaterialApp.router(
+        scaffoldMessengerKey: _scaffoldMessengerKey,
+        title: 'Peary',
+        debugShowCheckedModeBanner: false,
+        theme: PearyTheme.light(),
+        darkTheme: PearyTheme.dark(),
+        themeMode: ThemeMode.system,
+        locale: const Locale('es', 'ES'),
+        supportedLocales: const [Locale('es', 'ES')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        routerConfig: router,
+      ),
     );
   }
 }
