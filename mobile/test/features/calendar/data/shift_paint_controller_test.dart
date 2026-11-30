@@ -14,8 +14,9 @@ class _Server {
 
   Future<void> send(List<ShiftDay> days) async {
     batches.add(days);
-    if (gate != null) await gate!.future;
+    // Decided when the batch arrives, whatever the test changes afterwards.
     final error = failWith;
+    if (gate != null) await gate!.future;
     if (error != null) throw error;
   }
 }
@@ -161,11 +162,121 @@ void main() {
     expect(controller.typeOn('2026-12-02'), 'N');
   });
 
-  test('forgetting a deleted type clears its days', () {
+  test('flush reports a batch that fails while it waits', () async {
+    server.gate = Completer<void>();
+    server.failWith = const ApiException(statusCode: 500, message: 'Fallo');
     controller.paint('2026-12-02', 'N');
-    controller.forgetType('M');
-    controller.forgetType('N');
+    unawaited(controller.flush());
+    await _wait(const Duration(milliseconds: 5));
+    final leaving = controller.flush();
+    server.gate!.complete();
+    expect(await leaving, isA<ApiException>());
+    expect(controller.lastError, isA<ApiException>());
+    expect(server.batches, hasLength(1));
+  });
+
+  test('flush reports the failed batch even if the next one is saved',
+      () async {
+    final gate = server.gate = Completer<void>();
+    server.failWith = const ApiException(statusCode: 500, message: 'Fallo');
+    controller.paint('2026-12-02', 'N');
+    unawaited(controller.flush());
+    await _wait(const Duration(milliseconds: 5));
+    controller.paint('2026-12-03', 'L');
+    final leaving = controller.flush();
+    server.failWith = null;
+    server.gate = null;
+    gate.complete();
+    expect(await leaving, isA<ApiException>());
+    expect(server.batches, hasLength(2));
+    expect(controller.typeOn('2026-12-03'), 'L');
+    expect(controller.typeOn('2026-12-02'), isNull);
+    await controller.retry();
+    expect(controller.typeOn('2026-12-02'), 'N');
+  });
+
+  test('a failure reported before does not stop leaving later', () async {
+    server.failWith = const ApiException(statusCode: 500, message: 'Fallo');
+    controller.paint('2026-12-02', 'N');
+    await _wait();
+    expect(errors, hasLength(1));
+    expect(await controller.flush(), isNull);
+  });
+
+  test('a stale retry never overwrites a newer paint', () async {
+    server.failWith = const ApiException(statusCode: 500, message: 'Fallo');
+    controller.paint('2026-12-02', 'M');
+    await _wait();
+    server.failWith = null;
+    controller.paint('2026-12-02', 'N');
+    await _wait();
+    await controller.retry();
+    expect(server.batches.map((b) => b.single.shiftTypeId), ['M', 'N']);
+    expect(controller.typeOn('2026-12-02'), 'N');
+  });
+
+  test('a day painted again while its batch fails is not a failure',
+      () async {
+    server.gate = Completer<void>();
+    server.failWith = const ApiException(statusCode: 500, message: 'Fallo');
+    controller.paint('2026-12-02', 'M');
+    unawaited(controller.flush());
+    await _wait(const Duration(milliseconds: 5));
+    controller.paint('2026-12-02', 'N');
+    server.failWith = null;
+    final gate = server.gate!;
+    server.gate = null;
+    gate.complete();
+    await _wait();
+    await controller.retry();
+    expect(errors, isEmpty);
+    expect(controller.lastError, isNull);
+    expect(server.batches.map((b) => b.single.shiftTypeId), ['M', 'N']);
+  });
+
+  test('painting a failed day back to what is saved clears the failure',
+      () async {
+    server.failWith = const ApiException(statusCode: 500, message: 'Fallo');
+    controller.paint('2026-12-01', 'N');
+    await _wait();
+    server.failWith = null;
+    controller.paint('2026-12-01', 'M');
+    expect(controller.lastError, isNull);
+    await controller.retry();
+    expect(server.batches, hasLength(1));
+    expect(controller.typeOn('2026-12-01'), 'M');
+  });
+
+  test('forgetting deleted types clears their days', () {
+    controller.paint('2026-12-02', 'N');
+    controller.paint('2026-12-03', 'L');
+    controller.forgetTypesNotIn({'L'});
     expect(controller.typeOn('2026-12-01'), isNull);
     expect(controller.typeOn('2026-12-02'), isNull);
+    expect(controller.typeOn('2026-12-03'), 'L');
+  });
+
+  test('forgetting a deleted type clears it in flight and once saved',
+      () async {
+    server.gate = Completer<void>();
+    controller.paint('2026-12-02', 'N');
+    final saving = controller.flush();
+    await _wait(const Duration(milliseconds: 5));
+    controller.forgetTypesNotIn({'M'});
+    expect(controller.typeOn('2026-12-02'), isNull);
+    server.gate!.complete();
+    await saving;
+    expect(controller.typeOn('2026-12-02'), isNull);
+  });
+
+  test('forgetting a deleted type clears it from the failed days', () async {
+    server.failWith = const ApiException(statusCode: 500, message: 'Fallo');
+    controller.paint('2026-12-02', 'N');
+    await _wait();
+    server.failWith = null;
+    controller.forgetTypesNotIn({'M'});
+    await controller.retry();
+    expect(server.batches, hasLength(1));
+    expect(controller.lastError, isNull);
   });
 }

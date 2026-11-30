@@ -41,8 +41,12 @@ class ShiftPaintController extends ChangeNotifier {
   final Map<String, String?> _inFlight = {};
 
   Timer? _timer;
-  Future<void>? _sending;
-  List<ShiftDay> _failed = const [];
+
+  /// The batch being sent; completes with its error if it left days unsaved.
+  Future<Object?>? _sending;
+
+  /// Days of failed batches not painted again since, by date.
+  final Map<String, String?> _failed = {};
   Object? _lastError;
   bool _disposed = false;
 
@@ -57,7 +61,8 @@ class ShiftPaintController extends ChangeNotifier {
 
   bool get isSaving => _sending != null;
 
-  /// The error of the last batch, until the next one succeeds or [retry].
+  /// The error of the last batch, until the next one succeeds, [retry], or
+  /// its days are painted again.
   Object? get lastError => _lastError;
 
   /// Puts the server's shifts for [from]..[to] in place, keeping what the
@@ -79,6 +84,12 @@ class ShiftPaintController extends ChangeNotifier {
 
   /// Paints [date] with [shiftTypeId], or erases it when `null`.
   void paint(String date, String? shiftTypeId) {
+    // A newer paint wins over a failed one: retry must not bring it back.
+    if (_failed.containsKey(date)) {
+      _failed.remove(date);
+      _clearErrorIfNothingFailed();
+      _notify();
+    }
     if (typeOn(date) == shiftTypeId) return;
     if (!_inFlight.containsKey(date) && _saved[date] == shiftTypeId) {
       // Back to what the server has: nothing to send.
@@ -94,23 +105,33 @@ class ShiftPaintController extends ChangeNotifier {
     });
   }
 
-  /// Forgets every change of a shift type that was deleted.
-  void forgetType(String shiftTypeId) {
-    _saved.removeWhere((_, typeId) => typeId == shiftTypeId);
-    _pending.removeWhere((_, typeId) => typeId == shiftTypeId);
+  /// Forgets every day of the shift types that no longer exist (deleted in
+  /// Mis turnos: the server already deleted their shifts).
+  void forgetTypesNotIn(Set<String> existingTypeIds) {
+    bool gone(String? typeId) =>
+        typeId != null && !existingTypeIds.contains(typeId);
+    _saved.removeWhere((_, typeId) => gone(typeId));
+    _pending.removeWhere((_, typeId) => gone(typeId));
+    _inFlight.removeWhere((_, typeId) => gone(typeId));
+    _failed.removeWhere((_, typeId) => gone(typeId));
+    _clearErrorIfNothingFailed();
     _notify();
   }
 
   /// Sends what is pending now. Completes when everything painted so far is
-  /// saved, with the error if a batch failed (`null` on success).
+  /// saved, with the error if a batch failed (`null` on success), be it the
+  /// one sent now or one it had to wait for.
   Future<Object?> flush() async {
     _timer?.cancel();
     _timer = null;
+    // A batch that fails while we wait leaves days unsaved: say so, or leaving
+    // the mode would drop them.
+    Object? waitedError;
     while (_sending != null) {
-      await _sending;
+      final error = await _sending;
+      waitedError ??= error;
     }
-    if (_disposed) return null;
-    if (_pending.isEmpty) return null;
+    if (_disposed || _pending.isEmpty) return waitedError;
 
     final batch = Map<String, String?>.of(_pending);
     _pending.clear();
@@ -119,7 +140,7 @@ class ShiftPaintController extends ChangeNotifier {
       for (final entry in batch.entries)
         ShiftDay(date: entry.key, shiftTypeId: entry.value),
     ]..sort((a, b) => a.date.compareTo(b.date));
-    final done = Completer<void>();
+    final done = Completer<Object?>();
     _sending = done.future;
     _notify();
 
@@ -132,6 +153,8 @@ class ShiftPaintController extends ChangeNotifier {
         );
         await send(chunk);
         for (final day in chunk) {
+          // Forgotten meanwhile: its type was deleted, and its shifts with it.
+          if (!_inFlight.containsKey(day.date)) continue;
           final typeId = day.shiftTypeId;
           if (typeId == null) {
             _saved.remove(day.date);
@@ -139,22 +162,27 @@ class ShiftPaintController extends ChangeNotifier {
             _saved[day.date] = typeId;
           }
           _inFlight.remove(day.date);
+          _failed.remove(day.date);
         }
       }
     } catch (e) {
-      error = e;
-      _failed = [
-        for (final day in days)
-          if (_inFlight.containsKey(day.date)) day,
-      ];
+      for (final day in days) {
+        // Not the days painted again meanwhile (a newer batch carries them)
+        // nor the ones forgotten with their type: nothing is lost there.
+        if (_inFlight.containsKey(day.date) &&
+            !_pending.containsKey(day.date)) {
+          _failed[day.date] = day.shiftTypeId;
+          error = e;
+        }
+      }
     } finally {
       // Whatever didn't make it goes back to what the server has.
       _inFlight.clear();
       _sending = null;
-      done.complete();
+      done.complete(error);
     }
 
-    if (_disposed) return error;
+    if (_disposed) return error ?? waitedError;
     _lastError = error;
     _notify();
     if (error != null) {
@@ -162,22 +190,27 @@ class ShiftPaintController extends ChangeNotifier {
       return error;
     }
     onSaved?.call();
-    if (_pending.isNotEmpty) return flush();
-    return null;
+    if (_pending.isNotEmpty) return await flush() ?? waitedError;
+    return waitedError;
   }
 
-  /// Paints the days of the failed batch again and sends them, keeping
-  /// anything painted on them since.
+  /// Paints the days that failed again and sends them, keeping anything
+  /// painted on them since.
   Future<Object?> retry() {
-    for (final day in _failed) {
-      if (!_pending.containsKey(day.date)) {
-        _pending[day.date] = day.shiftTypeId;
+    if (_disposed) return Future.value();
+    for (final entry in _failed.entries) {
+      if (!_pending.containsKey(entry.key)) {
+        _pending[entry.key] = entry.value;
       }
     }
-    _failed = const [];
+    _failed.clear();
     _lastError = null;
     _notify();
     return flush();
+  }
+
+  void _clearErrorIfNothingFailed() {
+    if (_failed.isEmpty) _lastError = null;
   }
 
   void _notify() {
