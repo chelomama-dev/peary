@@ -55,7 +55,7 @@ public sealed class TaskPushNotifier(
         {
             // Only the type: a message could echo a push token, a title or a name
             logger.LogWarning(
-                "The push for task {TaskId} of group {GroupId} was not sent: {ErrorType}.",
+                "The push for task {TaskId} of group {GroupId} failed: {ErrorType}.",
                 task.Id, task.GroupId, exception.GetType().Name);
         }
     }
