@@ -104,6 +104,12 @@ internal sealed class DeviceRepository(PearyDbContext db) : IDeviceRepository
     public Task<Device?> GetAsync(Guid installationId, CancellationToken cancellationToken) =>
         db.Devices.FirstOrDefaultAsync(d => d.InstallationId == installationId, cancellationToken);
 
+    public Task<IReadOnlyList<Device>> ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        throw new NotImplementedException();
+
+    public Task RemoveIfTokenIsAsync(Guid installationId, string pushToken, CancellationToken cancellationToken) =>
+        throw new NotImplementedException();
+
     public void Add(Device device) => db.Devices.Add(device);
 
     public void Remove(Device device) => db.Devices.Remove(device);
