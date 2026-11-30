@@ -506,3 +506,5 @@ secrets.json
 google-services.json
 GoogleService-Info.plist
 firebase-service-account*.json
+*firebase-adminsdk*.json
+*firebase-sa*.json
