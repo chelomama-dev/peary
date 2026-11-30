@@ -484,6 +484,9 @@ $RECYCLE.BIN/
 # EF Core migration bundle (infra/README.md)
 efbundle
 
+# Superpowers working papers (specs, plans, ledgers)
+.superpowers/
+
 # Flutter / Dart (mobile/ has its own .gitignore as well)
 .dart_tool/
 .flutter-plugins

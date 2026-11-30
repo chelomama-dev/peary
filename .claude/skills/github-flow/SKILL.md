@@ -1,6 +1,6 @@
 ---
 name: github-flow
-description: Peary's whole git and GitHub flow, run by Claude end to end - branch, commit, push, open the PR, check CI against the main ruleset, review, keep the branch up to date, squash merge and clean up. Use for any commit, branch, push, PR, review, merge or "is this PR ready" in this repo, including PRs opened by Gemini or by subagents.
+description: Peary's whole git and GitHub flow, run by Claude end to end - branch, commit, push, open the PR, check CI against the main ruleset, review, keep the branch up to date, squash merge and clean up. Use for any commit, branch, push, PR, review, merge or "is this PR ready" in this repo, including PRs opened by subagents.
 ---
 
 # GitHub flow for Peary
@@ -27,7 +27,7 @@ git switch main && git pull --ff-only
 git switch -c <prefix>/<short-name>     # feat/ fix/ chore/ docs/ refactor/ - lowercase, hyphens
 ```
 
-- One branch per lane and per agent. When Gemini or a subagent works at the same time, they get their own
+- One branch per lane and per agent. When a subagent works at the same time, it gets its own
   worktree (`delegate_task` with `isolation: "worktree"`, or `Agent` with `isolation: "worktree"`).
 - Contract changes (`docs/api.md`) go in their own PR before the code that needs them.
 
@@ -35,8 +35,7 @@ git switch -c <prefix>/<short-name>     # feat/ fix/ chore/ docs/ refactor/ - lo
 
 - English, imperative, capitalised, no prefixes: `Add the groups endpoints`. Body explains the why when it isn't
   obvious. One logical change per commit.
-- End every commit with the attribution line from the current session's instructions (Claude) or
-  `Co-Authored-By: Gemini <noreply@google.com>` (Gemini).
+- End every commit with the attribution line from the current session's instructions.
 - Stage specific paths, not `git add -A` blindly: check `git status` first. Never commit secrets, `*.g.dart`,
   `mobile/config/*.json` (except the example), keystores, `google-services.json` or `.claude/settings.local.json`.
 - Before committing, what you touched must build and pass its tests:
@@ -66,7 +65,7 @@ Open it with the T3 `pull_request_create` tool when it's available (it links the
 <attribution line for PR bodies from the session's instructions>
 ```
 
-## 4. Validate a PR (yours, Gemini's or a subagent's)
+## 4. Validate a PR (yours or a subagent's)
 
 1. **CI**: `gh pr checks <n>`. Both `backend` and `frontend` must be green. If one fails, read the log
    (`gh run view <run id> --log-failed`, or the T3 `ci_logs` tool), fix it on the branch, push again. Don't wait
@@ -80,31 +79,40 @@ Open it with the T3 `pull_request_create` tool when it's available (it links the
    in Spanish, dependencies added without a reason.
 4. Leave the review as a PR comment (`gh pr comment`, or `pull_request_review` when available). The PR author and
    the reviewer are the same GitHub account, so GitHub won't accept an "approve"; a comment is the record.
-5. Small fixes in your own lane: fix them yourself on the branch. Fixes in Gemini's lane: send them to Gemini in
-   a new `delegate_task` with the review findings, unless the owner says otherwise.
+5. Small fixes: do them yourself on the branch. Larger ones go to a **new** `delegate_task` with the review findings.
 
 ## 5. Merge
 
 Only when CI is green, the branch is up to date and the review found nothing blocking:
 
 ```bash
-gh pr merge <n> --squash --delete-branch
+gh pr merge <n> --squash
 ```
 
-(or the T3 `pull_request_merge` tool). The squash commit title is the PR title. The repo deletes merged branches
-on its own (`delete_branch_on_merge`).
+(or the T3 `pull_request_merge` tool). The squash commit title is the PR title. The repo deletes the merged
+branch on origin on its own (`delete_branch_on_merge`); the local side is step 6.
+**The merge isn't done until step 6 is.**
 
 Merge order when PRs depend on each other: contract first, then backend, then app; after each merge, update the
 next branch and let CI run again (strict checks).
 
-## 6. Clean up
+## 6. Clean up (after every merge, always)
+
+The owner's rule (2026-11-30): once a PR is merged, no branch of it stays, local or on origin.
 
 ```bash
 git switch main && git pull --ff-only
-git fetch --prune
-git branch --merged main | grep -v '^\*\|main' | xargs -r git branch -d
-git worktree prune
+.claude/skills/github-flow/cleanup.sh <n> [t3/... branches of the delegates and reviewers of this PR]
+git branch -avv && git worktree list      # check nothing is left of it
 ```
+
+- Don't rely on `git branch --merged`: squash merges never show up there. The script compares the patches with the
+  PR's head instead, and removes the worktree first (git can't delete a branch that is checked out).
+- Every delegate with `isolation: "worktree"` leaves a `t3/...` branch and a worktree, reviewers included. Pass them
+  all, and only once their agent has finished. Remove a detached worktree with `git worktree remove` when it's clean
+  and its commits are in a merged PR.
+- If the script keeps something, look at it and tell the owner. Never force it.
+- A PR closed without merging (Dependabot's too): delete its branch once the owner confirms it's abandoned.
 
 ## Stop and ask the owner
 
