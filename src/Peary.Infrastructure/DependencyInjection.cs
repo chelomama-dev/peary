@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Peary.Application.Common;
 using Peary.Infrastructure.BackgroundJobs;
+using Peary.Infrastructure.Notifications;
 using Peary.Infrastructure.Persistence;
 using Peary.Infrastructure.Persistence.Repositories;
 
@@ -33,6 +34,8 @@ public static class DependencyInjection
         builder.Services.AddScoped<IEventRepository, EventRepository>();
 
         builder.Services.AddHostedService<ExpiredInvitationsPurger>();
+
+        builder.AddFirebasePushNotifications();
 
         return builder;
     }
