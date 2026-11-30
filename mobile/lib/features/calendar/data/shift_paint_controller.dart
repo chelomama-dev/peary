@@ -183,7 +183,8 @@ class ShiftPaintController extends ChangeNotifier {
     }
 
     if (_disposed) return error ?? waitedError;
-    _lastError = error;
+    // Days of an earlier batch may still be unsaved: keep saying so.
+    if (error != null || _failed.isEmpty) _lastError = error;
     _notify();
     if (error != null) {
       onError?.call(error);

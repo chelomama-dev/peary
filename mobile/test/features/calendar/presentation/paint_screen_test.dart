@@ -254,6 +254,71 @@ void main() {
     expect(_codeOn(tester, '2026-12-01'), 'N');
   });
 
+  testWidgets('leaving after a failed save takes "Reintentar" away', (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(_app(store, shifts));
+    await _open(tester);
+
+    shifts.failPaintWith = const ApiException(message: 'Sin conexión.');
+    await _pickTool(tester, _nocheId);
+    await tester.tap(_day('2026-12-01'));
+    await tester.pump(_debounce);
+    await tester.pumpAndSettle();
+    expect(find.text('Reintentar'), findsOneWidget);
+
+    await tester.tap(find.text('Listo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Abrir'), findsOneWidget);
+    expect(find.text('Reintentar'), findsNothing);
+  });
+
+  testWidgets('"Reintentar" goes away once the day is painted and saved', (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(_app(store, shifts));
+    await _open(tester);
+
+    shifts.failPaintWith = const ApiException(message: 'Sin conexión.');
+    await _pickTool(tester, _nocheId);
+    await tester.tap(_day('2026-12-01'));
+    await tester.pump(_debounce);
+    await tester.pumpAndSettle();
+    expect(find.text('Reintentar'), findsOneWidget);
+
+    shifts.failPaintWith = null;
+    await tester.tap(_day('2026-12-01'));
+    await tester.pump(_debounce);
+    await tester.pumpAndSettle();
+    expect(find.text('Reintentar'), findsNothing);
+    expect(_codeOn(tester, '2026-12-01'), 'N');
+  });
+
+  testWidgets('"Listo" does not close Mis turnos opened meanwhile', (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(_app(store, shifts));
+    await _open(tester);
+
+    final gate = shifts.paintGate = Completer<void>();
+    await _pickTool(tester, _nocheId);
+    await tester.tap(_day('2026-12-01'));
+    await tester.pump();
+    await tester.tap(find.text('Listo'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Mis turnos'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pintar mis turnos'), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Pintar mis turnos'), findsNothing);
+    expect(find.text('Abrir'), findsNothing);
+  });
+
   testWidgets('the months stop at the edges of the contract', (tester) async {
     usePhoneScreen(tester);
     await tester.pumpWidget(_app(store, shifts, now: DateTime(2100, 12, 15)));

@@ -53,6 +53,20 @@ void main() {
     expect(server.batches, isEmpty);
   });
 
+  test('keeps the error while an earlier failed day is unsaved', () async {
+    server.failWith = const ApiException(message: 'Sin conexión.');
+    controller.paint('2026-12-02', 'N');
+    await _wait();
+    server.failWith = null;
+    controller.paint('2026-12-03', 'N');
+    await _wait();
+    expect(controller.lastError, isNotNull);
+
+    expect(await controller.retry(), isNull);
+    expect(controller.lastError, isNull);
+    expect(controller.typeOn('2026-12-02'), 'N');
+  });
+
   test('batches taps and sends once after the debounce', () async {
     controller.paint('2026-12-02', 'N');
     controller.paint('2026-12-03', 'N');

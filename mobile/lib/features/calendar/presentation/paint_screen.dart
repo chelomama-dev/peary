@@ -54,6 +54,10 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
   bool _erasing = false;
   bool _leaving = false;
 
+  /// The "Reintentar" on screen, if any. It must not outlive [_controller].
+  ScaffoldMessengerState? _messenger;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _errorSnackBar;
+
   bool _monthLoading = true;
   Object? _monthError;
   int _loadGeneration = 0;
@@ -69,6 +73,7 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
       onError: _showSaveError,
       onSaved: () => _calendarStale = true,
     );
+    _controller.addListener(_hideSolvedError);
     _container = ProviderScope.containerOf(context, listen: false);
     final types = ref.read(myShiftTypesProvider).value;
     if (types != null) _tool = _toolAmong(types);
@@ -83,7 +88,8 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
-    final controller = _controller;
+    final controller = _controller..removeListener(_hideSolvedError);
+    _hideErrorSnackBar();
     if (controller.hasUnsavedChanges) {
       // Leaving some other way (sign out, a deep link): save what's left.
       controller.onError = null;
@@ -151,19 +157,39 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
   void _showSaveError(Object error) {
     _calendarStale = true; // Part of it may have been saved.
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            'No se han guardado los últimos días. ${userErrorMessage(error)}',
-          ),
-          action: SnackBarAction(
-            label: 'Reintentar',
-            onPressed: () => unawaited(_controller.retry()),
-          ),
+    final messenger = _messenger = ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar();
+    final snackBar = _errorSnackBar = messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'No se han guardado los últimos días. ${userErrorMessage(error)}',
         ),
-      );
+        action: SnackBarAction(
+          label: 'Reintentar',
+          onPressed: () => unawaited(_controller.retry()),
+        ),
+      ),
+    );
+    unawaited(
+      snackBar.closed.then((_) {
+        if (_errorSnackBar == snackBar) _errorSnackBar = null;
+      }),
+    );
+  }
+
+  /// The failed days were saved, painted again or forgotten: nothing to retry.
+  void _hideSolvedError() {
+    if (_controller.lastError == null) _hideErrorSnackBar();
+  }
+
+  void _hideErrorSnackBar() {
+    final snackBar = _errorSnackBar;
+    if (snackBar == null) return;
+    _errorSnackBar = null;
+    // Later: the route can go away while the tree is being built.
+    scheduleMicrotask(() {
+      if (_messenger?.mounted ?? false) snackBar.close();
+    });
   }
 
   /// Saves what is left and goes back to the calendar; stays if it fails.
@@ -175,7 +201,8 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     setState(() => _leaving = false);
     if (error != null) return;
     _refreshCalendar();
-    Navigator.of(context).pop();
+    // "Mis turnos" may have been opened while it was saving.
+    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
   }
 
   void _paintDay(DateTime day) {
