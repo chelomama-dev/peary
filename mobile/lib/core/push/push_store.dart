@@ -3,24 +3,34 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// Whether this phone may receive somebody's notifications.
+enum PushStoreStatus {
+  /// Never registered, or unregistered since.
+  none,
+
+  /// Set before registering: from here on there is something to undo.
+  registered,
+
+  /// Its session ended and the push provider still has to unregister it.
+  releasing,
+}
+
 /// What the phone remembers about push between starts. It is not part of the
 /// session: signing out keeps the installation id.
 abstract interface class PushStore {
   /// A UUID generated once per installation (docs/api.md).
   Future<String> installationId();
 
-  /// Whether this phone may still receive somebody's notifications: set
-  /// before registering, cleared once the push token is deleted.
-  Future<bool> mayBeRegistered();
+  Future<PushStoreStatus> status();
 
-  Future<void> setMayBeRegistered(bool value);
+  Future<void> setStatus(PushStoreStatus value);
 }
 
 class SecurePushStore implements PushStore {
   SecurePushStore([this._storage = const FlutterSecureStorage()]);
 
   static const _idKey = 'peary_installation_id_v1';
-  static const _registeredKey = 'peary_push_registered_v1';
+  static const _statusKey = 'peary_push_status_v1';
 
   final FlutterSecureStorage _storage;
   Future<String>? _installationId;
@@ -55,13 +65,18 @@ class SecurePushStore implements PushStore {
   }
 
   @override
-  Future<bool> mayBeRegistered() async =>
-      await _storage.read(key: _registeredKey) == 'true';
+  Future<PushStoreStatus> status() async {
+    final stored = await _storage.read(key: _statusKey);
+    if (stored == null) return PushStoreStatus.none;
+    return PushStoreStatus.values.asNameMap()[stored] ??
+        PushStoreStatus.registered;
+  }
 
   @override
-  Future<void> setMayBeRegistered(bool value) => value
-      ? _storage.write(key: _registeredKey, value: 'true')
-      : _storage.delete(key: _registeredKey);
+  Future<void> setStatus(PushStoreStatus value) =>
+      value == PushStoreStatus.none
+      ? _storage.delete(key: _statusKey)
+      : _storage.write(key: _statusKey, value: value.name);
 }
 
 final pushStoreProvider = Provider<PushStore>((ref) => SecurePushStore());

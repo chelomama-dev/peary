@@ -42,13 +42,24 @@ void main() {
     expect(await SecurePushStore().installationId(), id);
   });
 
-  test('remembers whether this phone may still be registered', () async {
-    expect(await SecurePushStore().mayBeRegistered(), isFalse);
+  test('remembers whether this phone may be registered, or still has to be '
+      'released', () async {
+    expect(await SecurePushStore().status(), PushStoreStatus.none);
 
-    await SecurePushStore().setMayBeRegistered(true);
-    expect(await SecurePushStore().mayBeRegistered(), isTrue);
+    for (final status in PushStoreStatus.values) {
+      await SecurePushStore().setStatus(status);
+      expect(await SecurePushStore().status(), status);
+    }
 
-    await SecurePushStore().setMayBeRegistered(false);
-    expect(await SecurePushStore().mayBeRegistered(), isFalse);
+    await SecurePushStore().setStatus(PushStoreStatus.none);
+    expect(await SecurePushStore().status(), PushStoreStatus.none);
+  });
+
+  test('a value it does not know counts as registered', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'peary_push_status_v1': 'something',
+    });
+
+    expect(await SecurePushStore().status(), PushStoreStatus.registered);
   });
 }

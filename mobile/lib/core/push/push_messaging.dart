@@ -22,15 +22,23 @@ abstract interface class PushMessaging {
   /// Asks the user to allow notifications. A "no" is not an error.
   Future<void> requestPermission();
 
-  /// Turns messaging on and returns this installation's token.
-  Future<String?> getToken();
+  /// Registers this installation. Its Firebase Installation ID (FID) arrives
+  /// through [onRegistered], also when it was registered already.
+  Future<void> register();
 
-  /// Turns messaging off and invalidates the token, so nothing sent to it
-  /// arrives any more.
-  Future<void> deleteToken();
+  /// Undoes [register], so nothing sent to the FID arrives any more. The next
+  /// [register] gets **the same** FID: an unregistration that finishes late
+  /// undoes it. Never run both at the same time.
+  Future<void> unregister();
 
-  /// The tokens that replace the current one.
-  Stream<String> get onTokenRefresh;
+  /// The FID, every time this installation is registered or the FID changes.
+  Stream<String> get onRegistered;
+
+  /// An FID that is not registered any more.
+  Stream<String> get onUnregistered;
+
+  /// Removes this app's notifications from the system tray.
+  Future<void> clearNotifications();
 
   /// Notifications received while the app is on screen.
   Stream<PushMessage> get onForegroundMessage;
@@ -53,13 +61,19 @@ class NoopPushMessaging implements PushMessaging {
   Future<void> requestPermission() async {}
 
   @override
-  Future<String?> getToken() async => null;
+  Future<void> register() async {}
 
   @override
-  Future<void> deleteToken() async {}
+  Future<void> unregister() async {}
 
   @override
-  Stream<String> get onTokenRefresh => const Stream.empty();
+  Stream<String> get onRegistered => const Stream.empty();
+
+  @override
+  Stream<String> get onUnregistered => const Stream.empty();
+
+  @override
+  Future<void> clearNotifications() async {}
 
   @override
   Stream<PushMessage> get onForegroundMessage => const Stream.empty();

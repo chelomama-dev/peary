@@ -1,11 +1,7 @@
-// The contract sends an "FCM registration token" (docs/api.md). Firebase is
-// moving to installation-id registration and deprecates these members, but
-// both are supported meanwhile. Moving over is a contract and backend change.
-// ignore_for_file: deprecated_member_use
-
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../config.dart';
 import 'push_messaging.dart';
@@ -13,11 +9,16 @@ import 'push_messaging.dart';
 /// Firebase Cloud Messaging, configured by `google-services.json` at build
 /// time.
 ///
-/// Auto-initialization is off in the manifest, so Firebase creates no token
-/// until somebody is signed in.
+/// Auto-initialization is off in the manifest, so Firebase registers
+/// nothing until somebody is signed in.
 class FirebasePushMessaging implements PushMessaging {
   FirebasePushMessaging({required this.platform, FirebaseMessaging? messaging})
     : _messaging = messaging ?? FirebaseMessaging.instance;
+
+  /// Handled by `MainActivity.kt`.
+  static const _notifications = MethodChannel(
+    'dev.chelomama.peary/notifications',
+  );
 
   final FirebaseMessaging _messaging;
 
@@ -28,21 +29,29 @@ class FirebasePushMessaging implements PushMessaging {
   Future<void> requestPermission() => _messaging.requestPermission();
 
   @override
-  Future<String?> getToken() async {
-    // Persisted by Firebase: token rotations are handled on later starts too.
+  Future<void> register() async {
+    await _messaging.register();
+    // After it, or Firebase would start a registration of its own, which
+    // nobody could wait for. Persisted: it keeps the registration fresh.
     await _messaging.setAutoInitEnabled(true);
-    return _messaging.getToken();
   }
 
   @override
-  Future<void> deleteToken() async {
-    // First, or Firebase would create the next token at once.
+  Future<void> unregister() async {
+    // Before it, or Firebase would register again.
     await _messaging.setAutoInitEnabled(false);
-    await _messaging.deleteToken();
+    await _messaging.unregister();
   }
 
   @override
-  Stream<String> get onTokenRefresh => _messaging.onTokenRefresh;
+  Stream<String> get onRegistered => _messaging.onRegistered;
+
+  @override
+  Stream<String> get onUnregistered => _messaging.onUnregistered;
+
+  @override
+  Future<void> clearNotifications() =>
+      _notifications.invokeMethod<void>('cancelAll');
 
   @override
   Stream<PushMessage> get onForegroundMessage =>
@@ -79,7 +88,10 @@ Future<PushMessaging> createPushMessaging(
     return const NoopPushMessaging();
   }
   try {
-    await (initialize ?? Firebase.initializeApp)();
+    // It delays the first frame: it must not do so for long.
+    await (initialize ?? Firebase.initializeApp)().timeout(
+      const Duration(seconds: 5),
+    );
     return FirebasePushMessaging(platform: 'android');
   } on Object catch (error) {
     debugPrint('Push is off, Firebase is not set up: ${error.runtimeType}');

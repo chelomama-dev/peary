@@ -4,7 +4,7 @@ import 'package:peary/core/push/devices_repository.dart';
 import 'package:peary/core/push/push_messaging.dart';
 import 'package:peary/core/push/push_store.dart';
 
-/// [PushMessaging] without Firebase: the test sends tokens and messages.
+/// [PushMessaging] without Firebase: the test sends FIDs and messages.
 class FakePushMessaging implements PushMessaging {
   FakePushMessaging({this.platform = 'android', this.log});
 
@@ -14,18 +14,36 @@ class FakePushMessaging implements PushMessaging {
   /// Shared with the other fakes to check the order of the calls.
   final List<String>? log;
 
-  String? token = 'token-1';
+  /// `register` and `unregister`, as they reach the provider.
+  final native = <String>[];
+
+  /// The FID that [register] announces, or `null` if it never arrives.
+  String? fid = 'fid-1';
   Object? permissionError;
-  Object? tokenError;
-  Object? deleteTokenError;
+  Object? registerError;
+  Object? unregisterError;
   int permissionRequests = 0;
-  int tokenRequests = 0;
-  int tokenDeletions = 0;
+  int notificationClears = 0;
+  Object? clearError;
+
+  /// While set, the next calls wait for it before finishing.
+  Completer<void>? registerGate;
+  Completer<void>? unregisterGate;
+
   PushMessage? initialMessage;
 
-  final tokenRefreshes = StreamController<String>.broadcast(sync: true);
+  /// While set, [takeInitialMessage] waits for it.
+  Completer<void>? initialMessageGate;
+
+  final registered = StreamController<String>.broadcast(sync: true);
+  final unregistered = StreamController<String>.broadcast(sync: true);
   final foreground = StreamController<PushMessage>.broadcast(sync: true);
   final opened = StreamController<PushMessage>.broadcast(sync: true);
+
+  /// Unregistrations that were completed.
+  int unregistrations = 0;
+
+  int get registrations => native.where((call) => call == 'register').length;
 
   @override
   Future<void> requestPermission() async {
@@ -35,21 +53,33 @@ class FakePushMessaging implements PushMessaging {
   }
 
   @override
-  Future<String?> getToken() async {
-    tokenRequests++;
-    if (tokenError case final error?) throw error;
-    return token;
+  Future<void> register() async {
+    native.add('register');
+    await registerGate?.future;
+    if (registerError case final error?) throw error;
+    if (fid case final fid?) registered.add(fid);
   }
 
   @override
-  Future<void> deleteToken() async {
-    log?.add('deleteToken');
-    if (deleteTokenError case final error?) throw error;
-    tokenDeletions++;
+  Future<void> unregister() async {
+    native.add('unregister');
+    log?.add('unregister');
+    await unregisterGate?.future;
+    if (unregisterError case final error?) throw error;
+    unregistrations++;
   }
 
   @override
-  Stream<String> get onTokenRefresh => tokenRefreshes.stream;
+  Future<void> clearNotifications() async {
+    notificationClears++;
+    if (clearError case final error?) throw error;
+  }
+
+  @override
+  Stream<String> get onRegistered => registered.stream;
+
+  @override
+  Stream<String> get onUnregistered => unregistered.stream;
 
   @override
   Stream<PushMessage> get onForegroundMessage => foreground.stream;
@@ -59,6 +89,7 @@ class FakePushMessaging implements PushMessaging {
 
   @override
   Future<PushMessage?> takeInitialMessage() async {
+    await initialMessageGate?.future;
     final message = initialMessage;
     initialMessage = null;
     return message;
@@ -102,7 +133,8 @@ class FakeDevicesRepository implements DevicesRepository {
 }
 
 class InMemoryPushStore implements PushStore {
-  bool registered = false;
+  PushStoreStatus current = PushStoreStatus.none;
+  Object? readError;
   int reads = 0;
 
   @override
@@ -112,13 +144,14 @@ class InMemoryPushStore implements PushStore {
   }
 
   @override
-  Future<bool> mayBeRegistered() async {
+  Future<PushStoreStatus> status() async {
     reads++;
-    return registered;
+    if (readError case final error?) throw error;
+    return current;
   }
 
   @override
-  Future<void> setMayBeRegistered(bool value) async {
-    registered = value;
+  Future<void> setStatus(PushStoreStatus value) async {
+    current = value;
   }
 }

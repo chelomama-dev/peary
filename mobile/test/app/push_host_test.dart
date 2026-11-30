@@ -149,7 +149,7 @@ void main() {
       await app.start(tester);
 
       expect(app.messaging.permissionRequests, 1);
-      expect(app.devices.calls, ['PUT install-1 android token-1']);
+      expect(app.devices.calls, ['PUT install-1 android fid-1']);
     });
 
     testWidgets('waits until /api/me answers', (tester) async {
@@ -201,7 +201,7 @@ void main() {
 
   group('end of the session', () {
     testWidgets('signing out removes the registration while the session is '
-        'still valid, then deletes the token', (tester) async {
+        'still valid, then unregisters', (tester) async {
       final app = _App();
       await app.start(tester);
       app.log.clear();
@@ -209,7 +209,7 @@ void main() {
       await app.session.signOut();
       await tester.pumpAndSettle();
 
-      expect(app.log, ['DELETE install-1', 'signOut', 'deleteToken']);
+      expect(app.log, ['DELETE install-1', 'signOut', 'unregister']);
       expect(find.text('Iniciar sesión'), findsOneWidget);
     });
 
@@ -224,7 +224,7 @@ void main() {
       expect(find.text('Iniciar sesión'), findsOneWidget);
     });
 
-    testWidgets('an expired session deletes the token without calling the API', (
+    testWidgets('an expired session unregisters without calling the API', (
       tester,
     ) async {
       final app = _App();
@@ -235,24 +235,24 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(app.devices.calls, isEmpty);
-      expect(app.messaging.tokenDeletions, 1);
+      expect(app.messaging.unregistrations, 1);
     });
 
-    testWidgets('a token still to be deleted is retried on resume', (
+    testWidgets('an unregistration still pending is retried on resume', (
       tester,
     ) async {
       final app = _App(signedIn: false);
-      app.pushStore.registered = true;
-      app.messaging.deleteTokenError = StateError('offline');
+      app.pushStore.current = PushStoreStatus.registered;
+      app.messaging.unregisterError = StateError('offline');
       await app.start(tester);
-      expect(app.messaging.tokenDeletions, 0);
-      app.messaging.deleteTokenError = null;
+      expect(app.messaging.unregistrations, 0);
+      app.messaging.unregisterError = null;
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
 
-      expect(app.messaging.tokenDeletions, 1);
+      expect(app.messaging.unregistrations, 1);
       expect(app.devices.calls, isEmpty);
     });
   });

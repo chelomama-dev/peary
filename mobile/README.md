@@ -45,8 +45,10 @@ Firebase Cloud Messaging, and no other Firebase product. To turn it on, download
 committed. Without it (and in demo mode) the app builds and runs with push off.
 
 - `lib/core/push/` hides Firebase behind `PushMessaging`; `lib/app/push_host.dart` shows and opens notifications.
-- The phone is registered (`PUT /api/me/devices/{installationId}`) once the signed-in user is loaded, removed before
-  signing out, and its token is deleted whenever nobody is signed in.
+- Pushes go to the Firebase Installation ID (FID), not the deprecated registration token: don't mix both APIs. The
+  phone is registered (`PUT /api/me/devices/{installationId}`) once the signed-in user is loaded, removed before
+  signing out, and unregistered from Firebase whenever nobody is signed in. Unregistering keeps the FID, so
+  `push_registration.dart` never registers while an unregistration is running or pending.
 - Background notifications use the channel `peary_default` ("Avisos de Peary"), created in `MainActivity.kt`.
   Firebase auto-init and data collection are off in the manifest.
 
