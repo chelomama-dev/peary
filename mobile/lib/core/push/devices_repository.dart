@@ -31,8 +31,10 @@ class HttpDevicesRepository implements DevicesRepository {
   );
 
   @override
-  Future<void> unregister(String installationId) =>
-      _client.deleteNoContent('/api/me/devices/$installationId');
+  Future<void> unregister(String installationId) => _client.deleteNoContent(
+    '/api/me/devices/$installationId',
+    bestEffortAuth: true,
+  );
 }
 
 class DemoDevicesRepository implements DevicesRepository {

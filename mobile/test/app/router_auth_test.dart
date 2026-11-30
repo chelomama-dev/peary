@@ -31,7 +31,10 @@ class _ConfigurableAuthenticator implements Authenticator {
   int signOutCalls = 0;
 
   @override
-  Future<String?> getAccessToken({bool forceRefresh = false}) async =>
+  Future<String?> getAccessToken({
+    bool forceRefresh = false,
+    bool allowRefresh = true,
+  }) async =>
       _signedIn ? 'token-1' : null;
 
   @override

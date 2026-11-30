@@ -20,7 +20,10 @@ class _ScriptedAuthenticator implements Authenticator {
   int signOutCalls = 0;
 
   @override
-  Future<String?> getAccessToken({bool forceRefresh = false}) =>
+  Future<String?> getAccessToken({
+    bool forceRefresh = false,
+    bool allowRefresh = true,
+  }) =>
       onGetAccessToken(forceRefresh: forceRefresh);
 
   @override
