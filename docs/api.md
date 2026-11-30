@@ -129,13 +129,16 @@ The app calls it right after signing in and when it comes back to the foreground
 
 `PUT /api/me/devices/{installationId}`
 
-`installationId` is a UUID the app generates once per installation and keeps. Calling it again replaces the token
-(FCM rotates them). If another user had registered the same `installationId` (someone else signed in on that
+`installationId` is a UUID the app generates once per installation and keeps. Calling it again replaces `pushToken`
+(FCM can change it). If another user had registered the same `installationId` (someone else signed in on that
 phone before), the registration moves to the caller.
 
 ```json
-{ "platform": "android", "pushToken": "fcm-registration-token" }
+{ "platform": "android", "pushToken": "firebase-installation-id" }
 ```
+
+`pushToken` is the **Firebase Installation ID** (FID) that FCM gives the app when it registers, not the deprecated
+FCM registration token. The API treats it as opaque text. It isn't the same as `installationId`, which is Peary's.
 
 `204 No Content`.
 
@@ -604,7 +607,11 @@ Sent with FCM to every registered device of the recipients. The `data` payload l
 | A task's reminder time arrives | the assignee, or every member if it has none | `{ "type": "taskReminder", "groupId": "…", "taskId": "…" }` |
 | An event's reminder time arrives (v0.2) | the participants, or every member if it has none | `{ "type": "eventReminder", "groupId": "…", "eventId": "…" }` |
 
-The title and body come already written in Spanish ("Lucía te ha asignado: Recoger la secadora").
+The title and body come already written in Spanish. For `taskAssigned`, the title is the group's name and the body
+"Lucía te ha asignado: Recoger la secadora" ("Alguien te ha asignado: …" if the name is `null`).
+
+Completing a task that repeats, or reopening one, assigns nobody: the next task keeps its assignee and sends no
+`taskAssigned`. Sending is best effort: a push that fails never fails the request that caused it.
 
 ## Changelog
 
@@ -627,3 +634,6 @@ The title and body come already written in Spanish ("Lucía te ha asignado: Reco
   participants are ordered by name, then `userId`; the order of `shiftTypes[]` in the group's shifts isn't
   guaranteed; `PATCH /membership` with nothing to change answers `200`. **No reminder push is sent yet**, for
   tasks or events: it comes with v0.1's push notifications.
+- 2026-11-30: `pushToken` carries the Firebase Installation ID, as FCM deprecates registration tokens (checked
+  2026-11-30; same name and format, and no phone had registered yet); the title and body of `taskAssigned`, and
+  that completing or reopening a task doesn't send it (questions from the push PRs).
