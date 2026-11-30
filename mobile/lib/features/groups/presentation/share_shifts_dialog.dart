@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Asks before sharing my shifts with a group: sharing is off by default and
 /// never turned on without asking (ADR 0004). `true` if the user accepts.

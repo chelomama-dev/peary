@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The empty state of a screen: a soft badge with the screen's icon, a short
 /// warm title and, optionally, a line of help and the action that fills it.
