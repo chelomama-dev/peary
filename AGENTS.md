@@ -1,13 +1,13 @@
 # AGENTS.md
 
-Instructions for every AI agent working on this repo (Claude Code and Gemini CLI). `CLAUDE.md` and `GEMINI.md`
-only import this file: **change the rules here, never there.**
+Instructions for every AI agent working on this repo (Claude Code and its subagents). `CLAUDE.md` only imports this
+file: **change the rules here, never there.**
 
 What the product is and why: [README.md](README.md). What comes when: [docs/roadmap.md](docs/roadmap.md). The HTTP
 contract between the backend and the app: [docs/api.md](docs/api.md). The decisions behind the design:
 [docs/adr/](docs/adr/).
 
-The owner decides the scope and reviews. Two agents build it in parallel, so the rules below about lanes and the
+The owner decides the scope and reviews. Several agents build it in parallel, so the rules below about lanes and the
 contract are what keep us from stepping on each other.
 
 ## Rules
@@ -32,16 +32,16 @@ contract are what keep us from stepping on each other.
 
 | Lane | Default owner | Paths |
 |---|---|---|
-| Backend | Claude | `src/`, `tests/`, `*.slnx` |
-| Infra and CI/CD | Claude | `infra/`, `.github/` |
-| Flutter app | Gemini | `mobile/` |
+| Backend | Claude (lead) or a backend subagent | `src/`, `tests/`, `*.slnx` |
+| Infra and CI/CD | Claude (lead) | `infra/`, `.github/` |
+| Flutter app | Claude app subagents | `mobile/` |
 | Contract and docs | whoever needs the change, the owner approves | `docs/`, `AGENTS.md`, `README.md` |
 
 - Stay in your lane. If you need something from another lane, change the contract in `docs/api.md` in its own
   PR, or leave a note for the owner; don't edit the other lane's code.
 - Every agent works in its **own branch** (and its own git worktree when both work at the same time). Never two
   agents on the same branch.
-- The other agent reviews the PR when the owner asks for it. Review against this file, the contract and the ADRs.
+- A subagent that didn't write the code reviews any PR that isn't trivial. Review against this file, the contract and the ADRs.
 - Until the API has an endpoint, the app uses its demo repositories with the examples of `docs/api.md`, so the
   app lane is never blocked by the backend lane.
 
@@ -56,19 +56,37 @@ squash merged.
   (`Add the groups endpoints`, not `feat: added endpoint`). If the why isn't obvious, explain it in the body.
   One logical change per commit.
 - **Claude runs the whole git flow** for the repo: branches, pushes, pull requests, reviews, squash merges and
-  cleanup (`.claude/skills/github-flow`). Gemini and subagents push their own branch and open a PR, but never
+  cleanup (`.claude/skills/github-flow`). Subagents push their own branch and open a PR, but never
   merge.
 - `main` is protected by a ruleset: PR only, squash only, linear history, and the CI checks `backend` and
   `frontend` must pass on a branch that is up to date with `main`. Nobody bypasses it.
 - Merge only when the build, the tests and the CI checks are green. If something fails or is unclear, stop and
   tell the owner.
+- **A merged PR leaves no branches behind**: right after the merge its branch is deleted on origin and locally,
+  with the delegates' branches and worktrees (`.claude/skills/github-flow/cleanup.sh <pr> [branches]`).
 - Never force-push to `main` or rewrite its history.
 
 ## Team
 
-Claude leads the team: it splits each roadmap item between itself, Gemini and its own subagents, reviews every PR
-and merges them (`.claude/skills/peary-team`). Gemini may use its own subagents inside a task. The owner handles
+Claude leads the team: it splits each roadmap item between itself and its subagents (backend, app, tests, review),
+reviews every PR and merges them (`.claude/skills/peary-team`). Subagents don't start their own. The owner handles
 what needs a human: Azure and Entra in the portal, secrets and keys, product decisions and releases.
+
+### Superpowers
+
+The [Superpowers](https://github.com/obra/superpowers) plugin is enabled for the project in `.claude/settings.json`.
+It is the engineering method (tests first, root-cause debugging, evidence before "done", review per task); this file
+and the repo's skills are the process, and **they win** whenever the two disagree:
+
+- **Use**: `brainstorming` and `writing-plans` for a new roadmap item, `test-driven-development`,
+  `systematic-debugging`, `verification-before-completion`, `requesting-code-review` and `receiving-code-review`.
+- **`peary-team` orchestrates.** Independent slices with a merged contract run in parallel, each in its own worktree.
+  Inside one slice with several dependent tasks, `subagent-driven-development` may run them, one at a time.
+- **Don't use** `finishing-a-development-branch` or `using-git-worktrees`: git is `github-flow`, with no menus and no
+  local merges into `main`.
+- A fix, a review finding or a small change skips `brainstorming` and `writing-plans`.
+- Specs and plans are working papers: they go in `.superpowers/` (ignored by git), not in `docs/`. What must last goes
+  in `docs/api.md`, an ADR or the roadmap.
 
 ## Repository layout
 

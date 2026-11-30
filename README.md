@@ -71,6 +71,6 @@ so it is done once, by hand, in this order:
 
 ## How it's built
 
-Two AI agents, Claude Code and Gemini CLI, build it in parallel under the owner's direction: the rules they share
-are in [AGENTS.md](AGENTS.md), and the HTTP contract in [docs/api.md](docs/api.md) is what lets the backend and
-the app move independently.
+A team of Claude Code agents builds it in parallel under the owner's direction: the rules they share are in
+[AGENTS.md](AGENTS.md), and the HTTP contract in [docs/api.md](docs/api.md) is what lets the backend and the app
+move independently.
