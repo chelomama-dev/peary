@@ -435,7 +435,7 @@ class PearyPalette extends ThemeExtension<PearyPalette> {
     today: Color(0xFFFFB77A),
     onToday: Color(0xFF4E2600),
     shiftSwatches: [
-      Color(0xFF6E4214),
+      Color(0xFF6B5547),
       Color(0xFF5C4A00),
       Color(0xFF00513C),
       Color(0xFF1E4A6E),

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/app/theme.dart';
@@ -9,6 +11,13 @@ double _contrast(Color a, Color b) {
   final lo = la > lb ? lb : la;
   return (hi + 0.05) / (lo + 0.05);
 }
+
+/// How far apart two colours are, by RGB channel (0 to 441).
+double _distance(Color a, Color b) =>
+    255 *
+    math.sqrt(
+      math.pow(a.r - b.r, 2) + math.pow(a.g - b.g, 2) + math.pow(a.b - b.b, 2),
+    );
 
 void main() {
   for (final (name, theme) in [
@@ -82,6 +91,11 @@ void main() {
           for (final colour in reserved) {
             expect(swatch, isNot(colour));
           }
+          expect(
+            _distance(swatch, s.tertiaryContainer),
+            greaterThan(25),
+            reason: '$swatch looks like the russet container',
+          );
         }
       });
 
