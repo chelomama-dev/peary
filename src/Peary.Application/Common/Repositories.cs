@@ -81,6 +81,15 @@ public interface IDeviceRepository
 {
     Task<Device?> GetAsync(Guid installationId, CancellationToken cancellationToken);
 
+    /// <summary>Every phone that notifies this user, read-only.</summary>
+    Task<IReadOnlyList<Device>> ListForUserAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes the device, right away, only if its token is still this one: a phone that registered a new token in
+    /// the meantime is kept.
+    /// </summary>
+    Task RemoveIfTokenIsAsync(Guid installationId, string pushToken, CancellationToken cancellationToken);
+
     void Add(Device device);
 
     void Remove(Device device);

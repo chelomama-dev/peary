@@ -93,6 +93,15 @@ internal sealed class FakeStore
     Task<Device?> IDeviceRepository.GetAsync(Guid installationId, CancellationToken cancellationToken) =>
         Task.FromResult(Devices.Find(d => d.InstallationId == installationId));
 
+    Task<IReadOnlyList<Device>> IDeviceRepository.ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Device>>([.. Devices.Where(d => d.UserId == userId)]);
+
+    public Task RemoveIfTokenIsAsync(Guid installationId, string pushToken, CancellationToken cancellationToken)
+    {
+        Devices.RemoveAll(d => d.InstallationId == installationId && d.PushToken == pushToken);
+        return Task.CompletedTask;
+    }
+
     public void Add(Device device) => Devices.Add(device);
 
     public void Remove(Device device) => Devices.Remove(device);

@@ -104,6 +104,15 @@ internal sealed class DeviceRepository(PearyDbContext db) : IDeviceRepository
     public Task<Device?> GetAsync(Guid installationId, CancellationToken cancellationToken) =>
         db.Devices.FirstOrDefaultAsync(d => d.InstallationId == installationId, cancellationToken);
 
+    public async Task<IReadOnlyList<Device>> ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        await db.Devices.AsNoTracking().Where(d => d.UserId == userId).ToListAsync(cancellationToken);
+
+    // One DELETE with both conditions: no read in between for a new token to slip into, and no save to conflict
+    public Task RemoveIfTokenIsAsync(Guid installationId, string pushToken, CancellationToken cancellationToken) =>
+        db.Devices
+            .Where(d => d.InstallationId == installationId && d.PushToken == pushToken)
+            .ExecuteDeleteAsync(cancellationToken);
+
     public void Add(Device device) => db.Devices.Add(device);
 
     public void Remove(Device device) => db.Devices.Remove(device);

@@ -5,6 +5,7 @@ using Peary.Application.Devices;
 using Peary.Application.Events;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
+using Peary.Application.Notifications;
 using Peary.Application.Shifts;
 using Peary.Application.Tasks;
 using Peary.Application.Users;
@@ -67,9 +68,19 @@ public static class DependencyInjection
         services.AddScoped<ChangeEventHandler>();
         services.AddScoped<DeleteEventHandler>();
 
-        // Nothing is sent until the push notifications item; TryAdd lets Infrastructure register the real one first
+        // Sends nothing unless the host has a push service (AddPushNotifications), registered before this
         services.TryAddScoped<ITaskNotifier, NoTaskNotifications>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// Real push notifications. The host must also register an <see cref="IPushSender"/>.
+    /// </summary>
+    public static IServiceCollection AddPushNotifications(this IServiceCollection services)
+    {
+        services.AddScoped<UserPush>();
+        services.AddScoped<ITaskNotifier, TaskPushNotifier>();
         return services;
     }
 }
