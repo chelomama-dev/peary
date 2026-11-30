@@ -132,7 +132,7 @@ void main() {
     await tester.tap(cell);
     await tester.pumpAndSettle();
     expect(find.text('Lunes, 30 de noviembre'), findsOneWidget);
-    expect(find.text('Quién trabaja'), findsOneWidget);
+    expect(find.text('Turnos'), findsOneWidget);
     expect(find.text('Lucía'), findsOneWidget);
     expect(find.text('Mañana 08:00–15:00'), findsOneWidget);
     final avatar = tester.widget<CircleAvatar>(

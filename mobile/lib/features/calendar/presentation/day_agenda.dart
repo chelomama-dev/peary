@@ -81,7 +81,7 @@ class DayAgenda extends StatelessWidget {
             message: 'Nadie trabaja y no hay citas ni tareas. ¡A disfrutar!',
           ),
         if (shifts.isNotEmpty) ...[
-          _SectionTitle(title: 'Quién trabaja', count: shifts.length),
+          _SectionTitle(title: 'Turnos', count: shifts.length),
           Card(
             child: Column(
               children: [
