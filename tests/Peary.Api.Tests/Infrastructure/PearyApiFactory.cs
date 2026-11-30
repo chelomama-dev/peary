@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Peary.Application;
+using Peary.Application.Notifications;
 using Peary.Infrastructure;
 using Testcontainers.MsSql;
 
@@ -24,20 +26,30 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
 
     private readonly MsSqlContainer _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
 
+    /// <summary>What the API would have sent through FCM.</summary>
+    public FakePushSender Push { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // Replaces the connection string the AppHost injects when running under Aspire.
         // The environment stays Development, so Program.cs applies the real migrations on startup.
-        builder.UseSetting($"ConnectionStrings:{DependencyInjection.DatabaseName}", _container.GetConnectionString());
+        builder.UseSetting($"ConnectionStrings:{Peary.Infrastructure.DependencyInjection.DatabaseName}", _container.GetConnectionString());
 
         // The real Entra validation, not the development sign-in
         builder.UseSetting("Entra:Authority", Authority);
         builder.UseSetting("Entra:Audience", Audience);
 
+        // Never the developer's own Firebase credential, whatever their user secrets say
+        builder.UseSetting("Firebase:CredentialsPath", "");
+
         // Trust the tests' signing key instead of downloading the tenant's keys (no network, no real users).
         // Only the keys change: issuer, audience, lifetime and scope are checked with the real configuration.
         builder.ConfigureTestServices(services =>
         {
+            // The real push path, up to the sender
+            services.AddPushNotifications();
+            services.AddSingleton<IPushSender>(Push);
+
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {
                 var configuration = new OpenIdConnectConfiguration { Issuer = options.Authority };
