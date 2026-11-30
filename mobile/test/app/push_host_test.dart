@@ -430,6 +430,17 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('an event that is gone shows the error state', (tester) async {
+      final app = _App();
+      await app.start(tester);
+
+      app.messaging.opened.add(_eventPush(eventId: 'gone'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Esta cita ya no está'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('unknown types and malformed data are ignored', (tester) async {
       final app = _App();
       await app.start(tester);
@@ -525,6 +536,24 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Nueva tarea'), findsOneWidget);
+    });
+
+    testWidgets('survives an expired session found while starting', (
+      tester,
+    ) async {
+      // The stored session looks fine until /api/me answers 401.
+      final app = _App()
+        ..me.failing = true
+        ..messaging.initialMessage = _taskPush(_boilerId);
+      await app.start(tester);
+
+      await app.session.handleSessionExpired();
+      await tester.pumpAndSettle();
+      app.me.failing = false;
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsOneWidget);
     });
 
     testWidgets('is not replayed after signing out', (tester) async {

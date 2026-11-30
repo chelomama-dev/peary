@@ -110,11 +110,15 @@ class _PushHostState extends ConsumerState<PushHost> {
     if (status != AuthStatus.signedOut) return;
 
     if (previous?.value?.status == AuthStatus.signedIn) {
-      // What was left to open belonged to that user.
       _session++;
-      _pending = null;
       widget.messengerKey.currentState?.clearSnackBars();
-    } else if (_pending != null) {
+    }
+    // Signing out on purpose forgets what was left to open: it was theirs. A
+    // session that expired (also one found dead while starting) or that was
+    // never there keeps it for whoever signs in, if it is in the group.
+    if (previous?.value != null && !next.value!.sessionExpired) {
+      _pending = null;
+    } else {
       _pendingSawSignIn = true;
     }
     unawaited(_registration.release());
