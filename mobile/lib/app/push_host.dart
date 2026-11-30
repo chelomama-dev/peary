@@ -8,6 +8,7 @@ import '../core/auth/auth_state.dart';
 import '../core/push/push_messaging.dart';
 import '../core/push/push_registration.dart';
 import '../core/push/push_target.dart';
+import '../core/widgets/unsaved_changes_guard.dart';
 import '../features/calendar/data/calendar_providers.dart';
 import '../features/groups/data/groups_repository.dart';
 import '../features/me/data/me_dtos.dart';
@@ -42,10 +43,6 @@ class _PushHostState extends ConsumerState<PushHost> {
 
   /// A tap waiting for the app to be ready.
   PushTarget? _pending;
-
-  /// Whether [_pending] had to wait for somebody to sign in: it may not be
-  /// theirs.
-  bool _pendingSawSignIn = false;
 
   /// Counts the ended sessions, so nothing started in one finishes in another.
   int _session = 0;
@@ -113,14 +110,9 @@ class _PushHostState extends ConsumerState<PushHost> {
       _session++;
       widget.messengerKey.currentState?.clearSnackBars();
     }
-    // Signing out on purpose forgets what was left to open: it was theirs. A
-    // session that expired (also one found dead while starting) or that was
-    // never there keeps it for whoever signs in, if it is in the group.
-    if (previous?.value != null && !next.value!.sessionExpired) {
-      _pending = null;
-    } else {
-      _pendingSawSignIn = true;
-    }
+    // Always drop any pending tap when signed out so a different user who signs
+    // in next cannot open the previous user's notification.
+    _pending = null;
     unawaited(_registration.release());
   }
 
@@ -132,8 +124,20 @@ class _PushHostState extends ConsumerState<PushHost> {
 
   void _onForeground(PushMessage message) {
     if (!mounted || _authStatus != AuthStatus.signedIn) return;
+    final target = PushTarget.fromData(message.data);
     if (_isReady) {
-      unawaited(ref.read(tasksListProvider.notifier).refresh());
+      switch (target) {
+        case TaskPushTarget(:final taskId):
+          unawaited(ref.read(tasksListProvider.notifier).refresh());
+          ref.invalidate(taskDetailProvider(taskId));
+        case EventPushTarget(:final groupId, :final eventId):
+          ref.invalidate(calendarMonthProvider);
+          ref.invalidate(
+            eventDetailProvider((groupId: groupId, eventId: eventId)),
+          );
+        case null:
+          unawaited(ref.read(tasksListProvider.notifier).refresh());
+      }
     }
     final text = [message.title, message.body].nonNulls.join('\n');
     if (text.isEmpty) return;
@@ -145,7 +149,7 @@ class _PushHostState extends ConsumerState<PushHost> {
           duration: const Duration(seconds: 8),
           // With an action it would otherwise stay until dismissed.
           persist: false,
-          action: PushTarget.fromData(message.data) == null
+          action: target == null
               ? null
               : SnackBarAction(label: 'Ver', onPressed: () => _onTap(message)),
         ),
@@ -153,17 +157,20 @@ class _PushHostState extends ConsumerState<PushHost> {
   }
 
   void _onTap(PushMessage message) {
+    if (_authStatus == AuthStatus.signedOut ||
+        _authStatus == AuthStatus.unconfigured) {
+      return;
+    }
     final target = PushTarget.fromData(message.data);
     if (target == null) return;
     _pending = target;
-    _pendingSawSignIn = _authStatus == AuthStatus.signedOut;
     _openPendingSoon();
   }
 
   bool get _isReady {
     if (_authStatus != AuthStatus.signedIn) return false;
     final me = ref.read(meProvider);
-    if (me.isReloading || (me.value?.groups.isEmpty ?? true)) return false;
+    if (me.value?.groups.isEmpty ?? true) return false;
     final location = widget.router.routerDelegate.currentConfiguration.uri.path;
     return !_gateLocations.contains(location);
   }
@@ -175,19 +182,30 @@ class _PushHostState extends ConsumerState<PushHost> {
   }
 
   Future<void> _openPending() async {
-    final target = _pending;
-    if (!mounted || _opening || target == null || !_isReady) return;
-    _pending = null;
+    if (!mounted || _opening || _pending == null || !_isReady) return;
     _opening = true;
+    var skipUnsavedPrompt = false;
     try {
-      await _open(target, sawSignIn: _pendingSawSignIn);
+      while (mounted && _pending != null && _isReady) {
+        final target = _pending!;
+        _pending = null;
+        final discarded = await _open(
+          target,
+          skipUnsavedPrompt: skipUnsavedPrompt,
+        );
+        if (discarded) skipUnsavedPrompt = true;
+      }
     } finally {
       _opening = false;
-      _openPendingSoon();
     }
   }
 
-  Future<void> _open(PushTarget target, {required bool sawSignIn}) async {
+  /// Opens [target], returning `true` when the user confirmed discarding an
+  /// open dirty form so a tap queued behind the dialog does not prompt again.
+  Future<bool> _open(
+    PushTarget target, {
+    required bool skipUnsavedPrompt,
+  }) async {
     bool isMember() =>
         ref
             .read(meProvider)
@@ -199,12 +217,23 @@ class _PushHostState extends ConsumerState<PushHost> {
     final session = _session;
     // The group may have been joined since /api/me was last read.
     if (!isMember()) await ref.read(meProvider.notifier).refresh();
-    if (!mounted || session != _session || !_isReady) return;
+    if (!mounted || session != _session || !_isReady) return false;
+
+    var discarded = skipUnsavedPrompt;
+    if (!skipUnsavedPrompt &&
+        ref.read(unsavedChangesGuardProvider).hasUnsavedChanges) {
+      final navigatorContext =
+          widget.router.routerDelegate.navigatorKey.currentContext;
+      if (navigatorContext != null && navigatorContext.mounted) {
+        discarded = await confirmDiscardChanges(navigatorContext);
+        if (!discarded || !mounted || session != _session || !_isReady) {
+          return false;
+        }
+      }
+    }
 
     if (isMember()) {
       ref.read(selectedGroupIdProvider.notifier).select(target.groupId);
-    } else if (sawSignIn) {
-      return;
     }
     // Not a member any more: the screen shows its own "not found" state.
     switch (target) {
@@ -219,6 +248,7 @@ class _PushHostState extends ConsumerState<PushHost> {
         widget.router.go('/calendar');
         unawaited(widget.router.push(target.location));
     }
+    return discarded;
   }
 
   @override

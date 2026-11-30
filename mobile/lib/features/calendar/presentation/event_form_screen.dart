@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../../core/widgets/unsaved_changes_guard.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../me/data/me_repository.dart';
@@ -61,6 +63,8 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   /// The start date is only a default: no date asked for or chosen yet.
   bool _defaultDate = false;
 
+  late DateTime _initialStartDate;
+  late DateTime _initialEndDate;
   late DateTime _startDate;
   late DateTime _endDate;
   bool _allDay = false;
@@ -68,6 +72,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   TimeOfDay _endTime = const TimeOfDay(hour: 11, minute: 0);
   Set<String> _participants = {};
   int? _reminder;
+  late final UnsavedChangesGuard _unsavedGuard;
 
   /// Problems found on the client, by contract field name.
   Map<String, String> _errors = const {};
@@ -75,9 +80,13 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   @override
   void initState() {
     super.initState();
+    _unsavedGuard = ref.read(unsavedChangesGuardProvider);
+    _unsavedGuard.register(_isDirty);
     final asked = parseApiDate(widget.initialDate);
     _defaultDate = asked == null && !widget.isEditing;
     _startDate = _endDate = asked ?? _groupToday();
+    _initialStartDate = _startDate;
+    _initialEndDate = _endDate;
     WidgetsBinding.instance.addPostFrameCallback((_) => _openGroup());
   }
 
@@ -99,6 +108,8 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       final days = daysBetween(_startDate, _endDate);
       _startDate = today;
       _endDate = addDays(today, days);
+      _initialStartDate = _startDate;
+      _initialEndDate = _endDate;
     });
   }
 
@@ -114,10 +125,46 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
   @override
   void dispose() {
+    _unsavedGuard.unregister(_isDirty);
     _titleController.dispose();
     _locationController.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  bool _isDirty() {
+    if (_saving) return false;
+    final title = _titleController.text.trim();
+    final location = _trimOrNull(_locationController);
+    final notes = _trimOrNull(_notesController);
+    if (!widget.isEditing) {
+      return title.isNotEmpty ||
+          location != null ||
+          notes != null ||
+          _allDay ||
+          _participants.isNotEmpty ||
+          _reminder != null ||
+          !isSameDate(_startDate, _initialStartDate) ||
+          !isSameDate(_endDate, _initialEndDate) ||
+          _startTime != const TimeOfDay(hour: 10, minute: 0) ||
+          _endTime != const TimeOfDay(hour: 11, minute: 0);
+    }
+    final original = _original;
+    if (original == null) return false;
+    return title != original.title ||
+        location != original.location ||
+        notes != original.notes ||
+        formatApiDate(_startDate) != original.startDate ||
+        formatApiDate(_endDate) != original.endDate ||
+        _allDay != original.isAllDay ||
+        (!_allDay &&
+            (formatApiTime(_startTime) != original.startTime ||
+                formatApiTime(_endTime) != original.endTime)) ||
+        (!_allDay && _reminder != original.reminderMinutesBefore) ||
+        !setEquals(
+          _participants,
+          {for (final p in original.participants) p.userId},
+        );
   }
 
   void _populate(EventItem event) {

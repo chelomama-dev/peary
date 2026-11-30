@@ -7,6 +7,7 @@ import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../../core/widgets/unsaved_changes_guard.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../groups/presentation/share_shifts_dialog.dart';
@@ -57,12 +58,44 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
   bool _noHours = false;
   TimeOfDay _start = const TimeOfDay(hour: 7, minute: 0);
   TimeOfDay _end = const TimeOfDay(hour: 15, minute: 0);
+  late final UnsavedChangesGuard _unsavedGuard;
+
+  @override
+  void initState() {
+    super.initState();
+    _unsavedGuard = ref.read(unsavedChangesGuardProvider);
+    _unsavedGuard.register(_isDirty);
+  }
 
   @override
   void dispose() {
+    _unsavedGuard.unregister(_isDirty);
     _nameController.dispose();
     _codeController.dispose();
     super.dispose();
+  }
+
+  bool _isDirty() {
+    if (_saving) return false;
+    final name = _nameController.text.trim();
+    final code = _codeController.text.trim();
+    if (!widget.isEditing) {
+      return name.isNotEmpty ||
+          code.isNotEmpty ||
+          _color != PearyPalette.shiftSwatchValues.first ||
+          _noHours ||
+          _start != const TimeOfDay(hour: 7, minute: 0) ||
+          _end != const TimeOfDay(hour: 15, minute: 0);
+    }
+    final original = _original;
+    if (original == null) return false;
+    return name != original.name ||
+        code != original.code ||
+        _color != original.color.toUpperCase() ||
+        _noHours != !original.hasHours ||
+        (!_noHours &&
+            (formatApiTime(_start) != original.startTime ||
+                formatApiTime(_end) != original.endTime));
   }
 
   void _populate(ShiftType type) {
