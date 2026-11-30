@@ -33,6 +33,11 @@ class AppShell extends ConsumerWidget {
             selectedIcon: Icon(Icons.checklist),
             label: 'Tareas',
           ),
+          const NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month),
+            label: 'Calendario',
+          ),
           NavigationDestination(
             icon: Badge.count(
               count: pendingCount,

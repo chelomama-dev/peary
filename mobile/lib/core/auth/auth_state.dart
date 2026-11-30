@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/calendar/data/calendar_providers.dart';
 import '../../features/groups/data/groups_repository.dart';
 import '../../features/invitations/data/invitations_repository.dart';
 import '../../features/me/data/me_repository.dart';
@@ -114,6 +115,9 @@ class AuthController extends AsyncNotifier<AuthState> {
     ref.invalidate(tasksAssigneeFilterProvider);
     ref.invalidate(tasksListProvider, asReload: true);
     ref.invalidate(taskDetailProvider, asReload: true);
+    ref.invalidate(myShiftTypesProvider, asReload: true);
+    ref.invalidate(calendarMonthProvider);
+    ref.invalidate(eventDetailProvider);
   }
 }
 

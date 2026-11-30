@@ -38,6 +38,13 @@ class _ControllableMeRepository implements MeRepository {
 }
 
 class _ControllableGroupsRepository implements GroupsRepository {
+
+  @override
+  Future<GroupDetail> updateMembership(
+    String groupId,
+    UpdateMembershipRequest request,
+  ) =>
+      throw UnimplementedError();
   _ControllableGroupsRepository({
     required this.onGetGroup,
     this.onUpdateGroup,

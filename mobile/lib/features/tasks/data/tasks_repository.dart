@@ -21,6 +21,16 @@ abstract interface class TasksRepository {
     int limit = 50,
   });
 
+  /// Dated tasks between [from] and [to] (both included, `yyyy-MM-dd`), open
+  /// and done (`status=all`), for the calendar. Follow `nextCursor` for more.
+  Future<TasksPage> listTasksInRange(
+    String groupId, {
+    required String from,
+    required String to,
+    String? cursor,
+    int limit = 100,
+  });
+
   Future<TaskItem> getTask(String groupId, String taskId);
 
   Future<TaskItem> createTask(String groupId, CreateTaskRequest request);
@@ -60,6 +70,27 @@ class HttpTasksRepository implements TasksRepository {
     final json = await _client.getJson(
       '/api/groups/$groupId/tasks',
       queryParameters: query,
+    );
+    return TasksPage.fromJson(json);
+  }
+
+  @override
+  Future<TasksPage> listTasksInRange(
+    String groupId, {
+    required String from,
+    required String to,
+    String? cursor,
+    int limit = 100,
+  }) async {
+    final json = await _client.getJson(
+      '/api/groups/$groupId/tasks',
+      queryParameters: <String, dynamic>{
+        'status': 'all',
+        'from': from,
+        'to': to,
+        'limit': limit,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      },
     );
     return TasksPage.fromJson(json);
   }
@@ -141,6 +172,22 @@ class DemoTasksRepository implements TasksRepository {
       limit: limit,
     );
   }
+
+  @override
+  Future<TasksPage> listTasksInRange(
+    String groupId, {
+    required String from,
+    required String to,
+    String? cursor,
+    int limit = 100,
+  }) async =>
+      _store.listTasksInRange(
+        groupId,
+        from: from,
+        to: to,
+        cursor: cursor,
+        limit: limit,
+      );
 
   @override
   Future<TaskItem> getTask(String groupId, String taskId) async =>

@@ -5,6 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_exception.dart';
 import '../formatting/date_formatting.dart';
+import '../../features/calendar/data/event_dtos.dart';
+import '../../features/calendar/data/event_validation.dart';
+import '../../features/calendar/data/shift_dtos.dart';
+import '../../features/calendar/data/shift_validation.dart';
 import '../../features/groups/data/group_dtos.dart';
 import '../../features/invitations/data/invitation_dtos.dart';
 import '../../features/me/data/me_dtos.dart';
@@ -12,10 +16,12 @@ import '../../features/tasks/data/task_dtos.dart';
 import '../../features/tasks/data/task_grouping.dart';
 import '../../features/tasks/data/task_validation.dart';
 
+part 'demo_calendar.dart';
+
 /// Shared in-memory store backing the demo repositories when `DEMO=true`.
 ///
 /// All fixtures are made up and shaped after the examples in `docs/api.md`.
-class DemoStore {
+class DemoStore with _DemoCalendar {
   DemoStore({
     DateTime? now,
     DateTime Function()? clock,
@@ -23,6 +29,7 @@ class DemoStore {
   })  : _fixedNow = now,
         _clockProvider = clock {
     _seed(startWithoutGroups: startWithoutGroups);
+    _seedCalendar(withGroups: !startWithoutGroups);
   }
 
   static const String currentUserId = '6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c';
@@ -40,11 +47,13 @@ class DemoStore {
   static const String martaInvitationId =
       'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 
+  @override
+  final Map<String, GroupDetail> _groups = {};
+
   final DateTime? _fixedNow;
   final DateTime Function()? _clockProvider;
   int _idCounter = 1;
 
-  final Map<String, GroupDetail> _groups = {};
   final Map<String, GroupDetail> _invitedGroups = {};
   final List<PendingInvitation> _invitations = [];
   final Map<String, List<GroupInvitation>> _groupInvitationsByGroup = {};
@@ -52,8 +61,10 @@ class DemoStore {
   final Map<String, int> _taskSeriesDayOfMonth = {};
   final Map<String, String> _taskNextTaskId = {};
 
+  @override
   DateTime get _now => _clockProvider?.call() ?? _fixedNow ?? DateTime.now();
 
+  @override
   String _nextId(String prefix) {
     final n = (_idCounter++).toString().padLeft(4, '0');
     return '00000000-0000-4000-8000-$prefix$n';
@@ -97,6 +108,7 @@ class DemoStore {
             email: 'lucia@example.com',
             role: GroupRole.member,
             joinedAt: nowUtc.subtract(const Duration(days: 29)),
+            sharesShifts: true,
           ),
           GroupMember(
             userId: pabloUserId,
@@ -369,6 +381,7 @@ class DemoStore {
     );
   }
 
+  @override
   GroupDetail getGroup(String groupId) {
     final group = _groups[groupId];
     if (group == null || !group.members.any((m) => m.userId == currentUserId)) {
@@ -488,13 +501,7 @@ class DemoStore {
     }
 
     final updatedMembers = [...group.members];
-    updatedMembers[index] = GroupMember(
-      userId: target.userId,
-      name: target.name,
-      email: target.email,
-      role: request.role,
-      joinedAt: target.joinedAt,
-    );
+    updatedMembers[index] = target.copyWith(role: request.role);
 
     final updated = GroupDetail(
       groupId: group.groupId,
@@ -534,6 +541,7 @@ class DemoStore {
       }
       _groups.remove(groupId);
       _groupInvitationsByGroup.remove(groupId);
+      _eventsByGroup.remove(groupId);
       return;
     }
 
@@ -578,6 +586,8 @@ class DemoStore {
         }
       }
     }
+
+    _removeEventParticipant(groupId, userId);
 
     final remainingMembers = [
       for (var i = 0; i < group.members.length; i++)
@@ -792,6 +802,49 @@ class DemoStore {
     return TasksPage(
       items: pageItems,
       nextCursor: nextCursor,
+    );
+  }
+
+  /// `GET /api/groups/{groupId}/tasks?from&to&status=all`: dated tasks in the
+  /// range, open and done, in the order of open tasks. The cursor is the
+  /// index of the next item (opaque to the app).
+  TasksPage listTasksInRange(
+    String groupId, {
+    required String from,
+    required String to,
+    String? cursor,
+    int limit = 50,
+  }) {
+    if (limit < 1 || limit > 100) {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'El límite debe estar entre 1 y 100.',
+      );
+    }
+    final rangeError = validateDateRange(from, to);
+    if (rangeError != null) {
+      throw ApiException(statusCode: 400, message: rangeError);
+    }
+    final tasks = _requireGroupTasks(groupId)
+        .where(
+          (task) =>
+              task.dueDate != null &&
+              task.dueDate!.compareTo(from) >= 0 &&
+              task.dueDate!.compareTo(to) <= 0,
+        )
+        .toList()
+      ..sort(compareOpenTasks);
+    final start = cursor == null ? 0 : int.tryParse(cursor);
+    if (start == null || start < 0) {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'El cursor de paginación no es válido.',
+      );
+    }
+    final end = start + limit;
+    return TasksPage(
+      items: tasks.skip(start).take(limit).toList(),
+      nextCursor: end < tasks.length ? '$end' : null,
     );
   }
 

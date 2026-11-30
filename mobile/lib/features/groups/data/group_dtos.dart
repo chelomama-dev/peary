@@ -27,6 +27,7 @@ class GroupMember {
     required this.email,
     required this.role,
     required this.joinedAt,
+    this.sharesShifts = false,
   });
 
   factory GroupMember.fromJson(Map<String, dynamic> json) =>
@@ -37,6 +38,19 @@ class GroupMember {
   final String? email;
   final GroupRole role;
   final DateTime joinedAt;
+
+  /// Whether this member shares their work shifts with the group (v0.2).
+  @JsonKey(defaultValue: false)
+  final bool sharesShifts;
+
+  GroupMember copyWith({GroupRole? role, bool? sharesShifts}) => GroupMember(
+        userId: userId,
+        name: name,
+        email: email,
+        role: role ?? this.role,
+        joinedAt: joinedAt,
+        sharesShifts: sharesShifts ?? this.sharesShifts,
+      );
 
   String get displayName {
     final trimmedName = name?.trim();
@@ -129,4 +143,18 @@ class UpdateMemberRoleRequest {
   final GroupRole role;
 
   Map<String, dynamic> toJson() => _$UpdateMemberRoleRequestToJson(this);
+}
+
+/// PATCH payload for `PATCH /api/groups/{groupId}/membership`: the caller's
+/// own settings in the group.
+@JsonSerializable()
+class UpdateMembershipRequest {
+  const UpdateMembershipRequest({required this.sharesShifts});
+
+  factory UpdateMembershipRequest.fromJson(Map<String, dynamic> json) =>
+      _$UpdateMembershipRequestFromJson(json);
+
+  final bool sharesShifts;
+
+  Map<String, dynamic> toJson() => _$UpdateMembershipRequestToJson(this);
 }

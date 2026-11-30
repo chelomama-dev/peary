@@ -316,9 +316,14 @@ deep tinted text on pastel fills in dark).
 
 ### Shift-type colours
 Shift types ("Mañana", "Noche", "Libre") get their colour **from the user**, who picks it when creating the type.
-Shift-type swatches do not exist in the theme yet: `PearyPalette` holds only member colours and today. When the
-calendar adds them, they go into `PearyPalette` as fill + on-fill pairs per theme, with the same 4.5:1 rule, and
-they must not reuse the russet, error or brand-green roles.
+The choices are nine swatches in `PearyPalette`, away from the russet, error and brand-green roles:
+
+- `PearyPalette.shiftSwatchValues` is what the API stores (`#RRGGBB`, upper case): arena, sol, menta, cielo, noche,
+  lavanda, rosa, turquesa, gris. The picker offers only these.
+- `palette.shiftSwatches` / `palette.onShiftSwatches` are the fill + on-fill pairs shown for them, by the same index,
+  tuned per theme for 4.5:1 or better (mostly pastels in light, deep fills with tinted text in dark).
+- Screens never index them: `palette.shiftColorsFor(type.color)` gives the `(fill, onFill)` pair of a stored colour. A
+  colour that isn't a swatch (made by another client) shows as is, with black or white text, whichever reads better.
 
 ### Named Rules
 **The One Job Rule.** Russet means today or a reminder. Nothing else is russet: not a category, not a highlight,
@@ -418,9 +423,12 @@ second FAB).
 
 ### Chips
 - **Filter (`ChoiceChip`):** 8dp, `outlineVariant` stroke, selected = pear skin with a check. Used for
-  assignee filters ("Todas", "Mías", "Sin asignar", then members). For the calendar, shift chips are a new
-  signature component: build them on this chip shape (8dp, label medium/large) filled with the user's shift-type
-  colour, with the owner's member colour as a leading dot or avatar.
+  assignee filters ("Todas", "Mías", "Sin asignar", then members).
+- **Shift chip (`ShiftCodeChip`, signature):** the type's short code on its colour (`shiftColorsFor`), 8dp, label
+  small in the month grid (16dp tall) and label large from 24dp up. In the group's month it carries the **owner
+  dot**: a leading 7dp circle in the owner's member colour, ringed 1px in the chip's on-fill so it reads on any
+  shift colour. Where the owner is already clear (the agenda row with the member's avatar, my own paint mode) there
+  is no dot.
 - **Status chip (`Chip`, compact):** a role label in a header ("Administrador").
 
 ### Segmented button
@@ -435,6 +443,13 @@ Full-width status switch ("Pendientes" / "Hechas") with icons; selected segment 
   unassigned).
 - **Section header:** title small w600 in `primary` (or `error` for "Atrasadas"), followed by the count in
   label medium `onSurfaceVariant`.
+
+### Month day cell (signature)
+Day number on top (russet circle for today), then the shift chips: one or two, or the first and "+N" when there are
+more. At the bottom, centred 6dp marks: a **filled dot** in `primary` if the day has appointments and a **ring**
+(1.5px, `onSurfaceVariant`) if it has tasks, one of each at most. The chosen day is filled pear skin
+(`secondaryContainer`, 12dp); days of other months are dimmed. The marks are decorative: the cell's semantic label
+says the date, "hoy" and how many shifts, appointments and tasks there are.
 
 ### Lists
 `ListTile` with 16 horizontal padding, 10 min vertical padding, `onSurfaceVariant` icons. Rows that belong
@@ -458,7 +473,7 @@ mid-date (do the same for any "día mes año" fact in a subtitle). The admin rol
 - **Top app bar:** `surface`, left-aligned title large; on main tabs the title is the group switcher ("Casa ▾").
   Actions are outlined icons with Spanish tooltips; an invitations icon carries an error `Badge.count`.
 - **NavigationBar:** 72dp, `surfaceContainer`, pear-skin indicator, outlined icon at rest and filled icon when
-  selected, label medium. Tabs: Tareas, Calendario (coming), Grupo.
+  selected, label medium. Tabs: Tareas, Calendario, Grupo.
 - **Motion:** `PredictiveBackPageTransitionsBuilder` on Android (Cupertino on iOS). Use go_router routes and
   the default M3 transitions; no custom page animations.
 

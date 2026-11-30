@@ -7,6 +7,11 @@ import '../core/widgets/error_view.dart';
 import '../core/widgets/loading_view.dart';
 import '../features/auth/presentation/sign_in_screen.dart';
 import '../features/auth/presentation/sign_out_action.dart';
+import '../features/calendar/presentation/calendar_screen.dart';
+import '../features/calendar/presentation/event_form_screen.dart';
+import '../features/calendar/presentation/paint_screen.dart';
+import '../features/calendar/presentation/shift_type_form_screen.dart';
+import '../features/calendar/presentation/shift_types_screen.dart';
 import '../features/groups/presentation/group_screen.dart';
 import '../features/invitations/presentation/pending_invitations_screen.dart';
 import '../features/me/data/me_dtos.dart';
@@ -184,6 +189,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const PendingInvitationsScreen(),
       ),
+      GoRoute(
+        path: '/groups/:groupId/events/new',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => EventFormScreen(
+          groupId: state.pathParameters['groupId']!,
+          initialDate: state.uri.queryParameters['date'],
+        ),
+      ),
+      GoRoute(
+        path: '/groups/:groupId/events/:eventId',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => EventFormScreen(
+          groupId: state.pathParameters['groupId']!,
+          eventId: state.pathParameters['eventId'],
+        ),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return AppShell(navigationShell: navigationShell);
@@ -206,6 +227,41 @@ final routerProvider = Provider<GoRouter>((ref) {
                     builder: (context, state) => TaskFormScreen(
                       taskId: state.pathParameters['taskId'],
                     ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/calendar',
+                builder: (context, state) => const CalendarScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'paint',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const PaintScreen(),
+                  ),
+                  GoRoute(
+                    path: 'shift-types',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const ShiftTypesScreen(),
+                    routes: [
+                      GoRoute(
+                        path: 'new',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) =>
+                            const ShiftTypeFormScreen(),
+                      ),
+                      GoRoute(
+                        path: ':shiftTypeId',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => ShiftTypeFormScreen(
+                          shiftTypeId: state.pathParameters['shiftTypeId'],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
