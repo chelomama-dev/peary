@@ -100,11 +100,13 @@ void main() {
   test('a Firebase message keeps its data and its text', () {
     final message = toPushMessage(
       const RemoteMessage(
+        messageId: 'm-1',
         data: {'type': 'taskAssigned'},
         notification: RemoteNotification(title: 'Hola', body: 'Una tarea'),
       ),
     );
 
+    expect(message.id, 'm-1');
     expect(message.data, {'type': 'taskAssigned'});
     expect(message.title, 'Hola');
     expect(message.body, 'Una tarea');

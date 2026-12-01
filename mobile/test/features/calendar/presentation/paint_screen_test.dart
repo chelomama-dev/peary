@@ -463,6 +463,27 @@ void main() {
     expect(loads, [0, 1]);
   });
 
+  testWidgets('a save that fails with the app gone tells nobody', (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(_app(store, shifts));
+    await tester.pumpAndSettle();
+    await _open(tester);
+    final gate = shifts.paintGate = Completer<void>();
+    shifts.failPaintWith = const ApiException(message: 'Sin conexión.');
+    await _pickTool(tester, _nocheId);
+    await tester.tap(_day('2026-12-01'));
+    await tester.pump();
+
+    await tester.pumpWidget(const SizedBox());
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(shifts.painted, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a vertical drag paints too when the month fits', (tester) async {
     usePhoneScreen(tester);
     await tester.pumpWidget(_app(store, shifts));

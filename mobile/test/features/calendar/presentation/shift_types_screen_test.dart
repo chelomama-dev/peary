@@ -2,16 +2,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:peary/core/api/api_exception.dart';
 import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
+import 'package:peary/features/calendar/data/shifts_repository.dart';
 import 'package:peary/features/calendar/presentation/shift_type_form_screen.dart';
 import 'package:peary/features/calendar/presentation/shift_types_screen.dart';
 
 import 'calendar_test_app.dart';
 
-Widget _app(DemoStore store) => buildCalendarTestApp(
+Widget _app(DemoStore store, {RecordingShiftsRepository? shifts}) =>
+    buildCalendarTestApp(
       store: store,
+      overrides: [
+        if (shifts != null) shiftsRepositoryProvider.overrideWithValue(shifts),
+      ],
       initialLocation: '/calendar/shift-types',
       routes: [
         GoRoute(
@@ -136,6 +142,27 @@ void main() {
     expect(_iShareInCasa(store), isTrue);
     expect(store.listShiftTypes().single.name, 'Mañana');
     expect(find.text('Mis turnos'), findsOneWidget);
+  });
+
+  testWidgets('a first type that is not saved offers nothing', (tester) async {
+    usePhoneScreen(tester);
+    _deleteAllTypes(store);
+    await tester.pumpWidget(
+      _app(
+        store,
+        shifts: RecordingShiftsRepository(store)
+          ..failTypeWith = const ApiException(message: 'Sin conexión.'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Nuevo turno'));
+    await tester.pumpAndSettle();
+    await _fillAndSave(tester, name: 'Mañana', code: 'M');
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Sin conexión.'), findsOneWidget);
+    expect(find.text('Crear turno'), findsOneWidget);
   });
 
   testWidgets('"Ahora no" keeps my shifts private', (tester) async {

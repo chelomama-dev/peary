@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -314,6 +315,8 @@ class EntraAuthenticator implements Authenticator {
     this._expiryLeeway = const Duration(minutes: 2),
   }) : _now = now ?? (() => DateTime.now().toUtc());
 
+  static const _endSessionTimeout = Duration(seconds: 30);
+
   final EntraConfig _config;
   final OidcClient _oidcClient;
   final TokenStorage _tokenStorage;
@@ -324,6 +327,10 @@ class EntraAuthenticator implements Authenticator {
   bool _loaded = false;
   int _sessionGeneration = 0;
   Future<String?>? _inFlightRefresh;
+
+  /// What AppAuth has not answered yet. It does one thing at a time: asked for
+  /// another, it fails the one under way and never answers the new one.
+  Future<void>? _operation;
 
   @override
   Future<bool> isSignedIn() async {
@@ -357,13 +364,36 @@ class EntraAuthenticator implements Authenticator {
 
   @override
   Future<void> signIn() async {
-    final result = await _oidcClient.authorizeAndExchangeCode(
-      clientId: _config.clientId,
-      redirectUrl: _config.redirectUri,
-      discoveryUrl: _config.discoveryUrl,
-      scopes: _config.scopes,
-    );
+    final interrupted = _operation;
+    final result = await Future.any([
+      _run(
+        () => _oidcClient.authorizeAndExchangeCode(
+          clientId: _config.clientId,
+          redirectUrl: _config.redirectUri,
+          discoveryUrl: _config.discoveryUrl,
+          scopes: _config.scopes,
+        ),
+      ),
+      // It was still under way, so this sign-in will not be answered: if it
+      // is after all, it is too late.
+      if (interrupted != null)
+        interrupted.then<OidcTokenResult>(
+          (_) => throw const AuthException(
+            'Aún se estaba cerrando la sesión anterior. Inténtalo de nuevo.',
+          ),
+        ),
+    ]);
     await _saveTokenResult(result);
+  }
+
+  Future<T> _run<T>(Future<T> Function() operation) {
+    final future = operation();
+    final ended = future.then<void>((_) {}, onError: (_) {});
+    _operation = ended;
+    ended.whenComplete(() {
+      if (identical(_operation, ended)) _operation = null;
+    });
+    return future;
   }
 
   @override
@@ -404,7 +434,7 @@ class EntraAuthenticator implements Authenticator {
     }
   }
 
-  /// Returns the currently stored ID token without triggering a refresh.
+  @override
   Future<String?> currentIdToken() async => (await _loadSession())?.idToken;
 
   @override
@@ -415,20 +445,24 @@ class EntraAuthenticator implements Authenticator {
 
     if (idToken != null && idToken.isNotEmpty) {
       try {
-        await _oidcClient.endSession(
-          idTokenHint: idToken,
-          postLogoutRedirectUrl: _config.redirectUri,
-          discoveryUrl: _config.discoveryUrl,
-        );
+        await _run(
+          () => _oidcClient.endSession(
+            idTokenHint: idToken,
+            postLogoutRedirectUrl: _config.redirectUri,
+            discoveryUrl: _config.discoveryUrl,
+          ),
+        ).timeout(_endSessionTimeout);
       } on AuthCancelledException {
         // Local tokens are already cleared; ignore if the user dismissed the tab.
+      } on TimeoutException {
+        // Local tokens are already cleared; the browser never came back.
       } on AuthException {
         // Local tokens are already cleared; ignore network/logout endpoint errors.
       }
     }
   }
 
-  /// Clears locally stored tokens without opening a browser logout tab.
+  @override
   Future<void> clearLocalSession() async {
     _sessionGeneration++;
     _inFlightRefresh = null;
@@ -449,12 +483,14 @@ class EntraAuthenticator implements Authenticator {
     int generation,
   ) async {
     try {
-      final result = await _oidcClient.refreshToken(
-        clientId: _config.clientId,
-        redirectUrl: _config.redirectUri,
-        discoveryUrl: _config.discoveryUrl,
-        refreshToken: current.refreshToken!,
-        scopes: _config.scopes,
+      final result = await _run(
+        () => _oidcClient.refreshToken(
+          clientId: _config.clientId,
+          redirectUrl: _config.redirectUri,
+          discoveryUrl: _config.discoveryUrl,
+          refreshToken: current.refreshToken!,
+          scopes: _config.scopes,
+        ),
       );
       if (generation != _sessionGeneration) {
         return null;

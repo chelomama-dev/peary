@@ -35,7 +35,13 @@ class _ScriptedAuthenticator implements Authenticator {
   }
 
   @override
-  Future<void> signOut() async {
+  Future<String?> currentIdToken() async => null;
+
+  @override
+  Future<void> clearLocalSession() => signOut();
+
+  @override
+  Future<void> signOut({String? idTokenHint}) async {
     signOutCalls++;
     signedIn = false;
   }

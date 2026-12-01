@@ -70,6 +70,7 @@ class FirebasePushMessaging implements PushMessaging {
 
 @visibleForTesting
 PushMessage toPushMessage(RemoteMessage message) => PushMessage(
+  id: message.messageId,
   data: message.data,
   title: message.notification?.title,
   body: message.notification?.body,

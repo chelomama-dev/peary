@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+// Riverpod's AsyncError would hide dart:async's, which the wait throws.
+import 'package:flutter_riverpod/flutter_riverpod.dart' hide AsyncError;
 
 import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';

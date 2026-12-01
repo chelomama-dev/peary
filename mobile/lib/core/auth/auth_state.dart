@@ -7,7 +7,6 @@ import '../../features/me/data/me_repository.dart';
 import '../../features/tasks/data/tasks_repository.dart';
 import '../push/push_registration.dart';
 import 'authenticator.dart';
-import 'entra_authenticator.dart';
 
 enum AuthStatus {
   /// Startup check in progress.
@@ -95,18 +94,12 @@ class AuthController extends AsyncNotifier<AuthState> {
     // Capture the ID token before any network call: a concurrent 401 from
     // another in-flight request can clear the local session while the device
     // DELETE is running, which would otherwise skip Entra's browser endSession.
-    final idTokenHint = authenticator is EntraAuthenticator
-        ? await authenticator.currentIdToken()
-        : null;
+    final idTokenHint = await authenticator.currentIdToken();
     // First, while the token is still valid: stop this user's notifications
     // to this phone. Best effort, it never keeps the user signed in.
     await ref.read(pushRegistrationProvider).signOut();
     try {
-      if (authenticator is EntraAuthenticator) {
-        await authenticator.signOut(idTokenHint: idTokenHint);
-      } else {
-        await authenticator.signOut();
-      }
+      await authenticator.signOut(idTokenHint: idTokenHint);
     } catch (_) {
       if (ref.mounted) {
         ref.read(pushRegistrationProvider).signOutFailed();
@@ -124,12 +117,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     if (current != null && current.status != AuthStatus.signedIn) {
       return;
     }
-    final authenticator = ref.read(authenticatorProvider);
-    if (authenticator is EntraAuthenticator) {
-      await authenticator.clearLocalSession();
-    } else {
-      await authenticator.signOut();
-    }
+    await ref.read(authenticatorProvider).clearLocalSession();
     if (!ref.mounted) return;
     _clearUserSessionState(sessionExpired: true);
   }

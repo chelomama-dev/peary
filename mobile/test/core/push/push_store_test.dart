@@ -62,4 +62,19 @@ void main() {
 
     expect(await SecurePushStore().status(), PushStoreStatus.registered);
   });
+
+  test('the tap that started the app is claimed once, also after the next '
+      'start', () async {
+    expect(await SecurePushStore().claimInitialTap('m-1'), isTrue);
+    expect(await SecurePushStore().claimInitialTap('m-1'), isFalse);
+    expect(await SecurePushStore().claimInitialTap('m-2'), isTrue);
+  });
+
+  test('a tap handled in the background cannot start the app later', () async {
+    expect(await SecurePushStore().claimInitialTap('m-1'), isTrue);
+    await SecurePushStore().rememberTap('m-2');
+
+    expect(await SecurePushStore().claimInitialTap('m-2'), isFalse);
+    expect(await SecurePushStore().claimInitialTap('m-1'), isFalse);
+  });
 }

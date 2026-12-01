@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/auth/auth_state.dart';
 import '../core/push/push_messaging.dart';
 import '../core/push/push_registration.dart';
+import '../core/push/push_store.dart';
 import '../core/push/push_target.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../features/calendar/data/calendar_providers.dart';
@@ -52,6 +53,16 @@ class _PushHostState extends ConsumerState<PushHost> {
 
   AuthStatus? get _authStatus => ref.read(authStateProvider).value?.status;
 
+  /// Nobody is signed in, or it could not be read who is.
+  bool get _hasNoSession {
+    final auth = ref.read(authStateProvider);
+    return switch (auth.value?.status) {
+      AuthStatus.signedOut || AuthStatus.unconfigured => true,
+      null => auth.hasError,
+      _ => false,
+    };
+  }
+
   @override
   void initState() {
     super.initState();
@@ -60,7 +71,7 @@ class _PushHostState extends ConsumerState<PushHost> {
 
     _subscriptions
       ..add(messaging.onForegroundMessage.listen(_onForeground))
-      ..add(messaging.onMessageOpened.listen(_onTap));
+      ..add(messaging.onMessageOpened.listen(_onBackgroundTap));
     widget.router.routerDelegate.addListener(_openPendingSoon);
     _lifecycleListener = AppLifecycleListener(
       onResume: () {
@@ -83,17 +94,38 @@ class _PushHostState extends ConsumerState<PushHost> {
   }
 
   Future<void> _takeInitialMessage(PushMessaging messaging) async {
+    final session = _session;
     try {
       final message = await messaging.takeInitialMessage();
-      if (mounted && message != null) _onTap(message);
+      if (message == null) return;
+      final id = message.id;
+      if (id != null && !await _claimInitialTap(id)) return;
+      if (mounted && session == _session) _onTap(message);
     } on Object catch (error) {
       debugPrint('Push initial message failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<bool> _claimInitialTap(String id) async {
+    try {
+      return await ref.read(pushStoreProvider).claimInitialTap(id);
+    } on Object catch (error) {
+      // Opening it twice is better than never.
+      debugPrint('Push tap not claimed: ${error.runtimeType}');
+      return true;
     }
   }
 
   void _onAuth(AsyncValue<AuthState>? previous, AsyncValue<AuthState> next) {
     final status = next.value?.status;
     if (status == AuthStatus.signedIn) {
+      if (previous?.value?.status == AuthStatus.signedOut) {
+        // What came in since the sign-out was for the previous user.
+        unawaited(_registration.clearNotifications());
+      } else if (previous != null && previous.hasError && !previous.isLoading) {
+        // Nor is it known whose session the unreadable one was.
+        unawaited(_registration.release());
+      }
       // Only now: listening while signed out would call /api/me.
       _meSubscription ??= ref.listenManual(
         meProvider,
@@ -104,15 +136,16 @@ class _PushHostState extends ConsumerState<PushHost> {
     }
     _meSubscription?.close();
     _meSubscription = null;
-    if (status != AuthStatus.signedOut) return;
+    if (!_hasNoSession) return;
 
     if (previous?.value?.status == AuthStatus.signedIn) {
-      _session++;
       widget.messengerKey.currentState?.clearSnackBars();
     }
     // Always drop any pending tap when signed out so a different user who signs
     // in next cannot open the previous user's notification.
+    _session++;
     _pending = null;
+    if (status != AuthStatus.signedOut) return;
     unawaited(_registration.release());
   }
 
@@ -125,11 +158,14 @@ class _PushHostState extends ConsumerState<PushHost> {
   void _onForeground(PushMessage message) {
     if (!mounted || _authStatus != AuthStatus.signedIn) return;
     final target = PushTarget.fromData(message.data);
-    if (_isReady) {
+    // Only the open group is on screen. Before the app is ready there is none.
+    final groupId = ref.read(currentGroupIdProvider);
+    if ((message.data['groupId'] ?? groupId) == groupId) {
       switch (target) {
         case TaskPushTarget(:final taskId):
           unawaited(ref.read(tasksListProvider.notifier).refresh());
           ref.invalidate(taskDetailProvider(taskId));
+          ref.invalidate(calendarMonthProvider);
         case EventPushTarget(:final groupId, :final eventId):
           ref.invalidate(calendarMonthProvider);
           ref.invalidate(
@@ -156,11 +192,19 @@ class _PushHostState extends ConsumerState<PushHost> {
       );
   }
 
-  void _onTap(PushMessage message) {
-    if (_authStatus == AuthStatus.signedOut ||
-        _authStatus == AuthStatus.unconfigured) {
-      return;
+  void _onBackgroundTap(PushMessage message) {
+    if (message.id case final id?) {
+      unawaited(
+        ref.read(pushStoreProvider).rememberTap(id).catchError((Object error) {
+          debugPrint('Push tap not remembered: ${error.runtimeType}');
+        }),
+      );
     }
+    _onTap(message);
+  }
+
+  void _onTap(PushMessage message) {
+    if (_hasNoSession) return;
     final target = PushTarget.fromData(message.data);
     if (target == null) return;
     _pending = target;
@@ -184,28 +228,18 @@ class _PushHostState extends ConsumerState<PushHost> {
   Future<void> _openPending() async {
     if (!mounted || _opening || _pending == null || !_isReady) return;
     _opening = true;
-    var skipUnsavedPrompt = false;
     try {
       while (mounted && _pending != null && _isReady) {
         final target = _pending!;
         _pending = null;
-        final discarded = await _open(
-          target,
-          skipUnsavedPrompt: skipUnsavedPrompt,
-        );
-        if (discarded) skipUnsavedPrompt = true;
+        await _open(target);
       }
     } finally {
       _opening = false;
     }
   }
 
-  /// Opens [target], returning `true` when the user confirmed discarding an
-  /// open dirty form so a tap queued behind the dialog does not prompt again.
-  Future<bool> _open(
-    PushTarget target, {
-    required bool skipUnsavedPrompt,
-  }) async {
+  Future<void> _open(PushTarget target) async {
     bool isMember() =>
         ref
             .read(meProvider)
@@ -217,18 +251,27 @@ class _PushHostState extends ConsumerState<PushHost> {
     final session = _session;
     // The group may have been joined since /api/me was last read.
     if (!isMember()) await ref.read(meProvider.notifier).refresh();
-    if (!mounted || session != _session || !_isReady) return false;
+    if (!mounted || session != _session || !_isReady) return;
 
-    var discarded = skipUnsavedPrompt;
-    if (!skipUnsavedPrompt &&
-        ref.read(unsavedChangesGuardProvider).hasUnsavedChanges) {
+    final guard = ref.read(unsavedChangesGuardProvider);
+    final saved = await guard.settled();
+    if (!mounted || session != _session || !_isReady) return;
+    if (!saved) {
+      // Staying there: nor what was tapped meanwhile.
+      _pending = null;
+      return;
+    }
+    if (guard.hasUnsavedChanges) {
       final navigatorContext =
           widget.router.routerDelegate.navigatorKey.currentContext;
       if (navigatorContext != null && navigatorContext.mounted) {
-        discarded = await confirmDiscardChanges(navigatorContext);
-        if (!discarded || !mounted || session != _session || !_isReady) {
-          return false;
+        final discarded = await confirmDiscardChanges(navigatorContext);
+        if (!mounted || session != _session || !_isReady) return;
+        if (!discarded) {
+          _pending = null;
+          return;
         }
+        guard.discardAll();
       }
     }
 
@@ -248,7 +291,6 @@ class _PushHostState extends ConsumerState<PushHost> {
         widget.router.go('/calendar');
         unawaited(widget.router.push(target.location));
     }
-    return discarded;
   }
 
   @override

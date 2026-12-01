@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:peary/core/api/api_client.dart';
 import 'package:peary/core/auth/auth_state.dart';
 import 'package:peary/core/auth/authenticator.dart';
@@ -12,6 +13,7 @@ import 'package:peary/core/config.dart';
 import 'package:peary/core/push/push_messaging.dart';
 import 'package:peary/core/push/push_registration.dart';
 import 'package:peary/core/push/push_store.dart';
+import 'package:peary/features/auth/presentation/sign_in_screen.dart';
 
 import '../../support/fake_push.dart';
 
@@ -28,12 +30,16 @@ class _Storage implements TokenStorage {
   Future<void> clear() async => session = null;
 }
 
-/// Entra with a refresh token it no longer accepts.
-class _DeadGrantOidc implements OidcClient {
+/// Entra, with a refresh token it no longer accepts unless [refreshed] is set.
+class _Oidc implements OidcClient {
+  String? refreshed;
+
   final endedSessions = <String>[];
   Object? endSessionError;
   Completer<void>? endSessionGate;
+  Completer<void>? refreshGate;
   int refreshes = 0;
+  int signIns = 0;
 
   @override
   Future<OidcTokenResult> refreshToken({
@@ -44,6 +50,8 @@ class _DeadGrantOidc implements OidcClient {
     required List<String> scopes,
   }) async {
     refreshes++;
+    await refreshGate?.future;
+    if (refreshed case final token?) return OidcTokenResult(accessToken: token);
     throw const AuthException('caducada', isSessionExpired: true);
   }
 
@@ -67,7 +75,21 @@ class _DeadGrantOidc implements OidcClient {
     required String redirectUrl,
     required String discoveryUrl,
     required List<String> scopes,
-  }) => throw UnimplementedError();
+  }) async {
+    signIns++;
+    // Like AppAuth: it runs one operation at a time, and answers a second one
+    // by failing the first. The second is never answered.
+    final gate = endSessionGate ?? refreshGate;
+    if (gate != null && !gate.isCompleted) {
+      gate.completeError(const AuthException('interrumpido'));
+      return Completer<OidcTokenResult>().future;
+    }
+    return const OidcTokenResult(
+      accessToken: 'access-b',
+      refreshToken: 'refresh-b',
+      idToken: 'id-b',
+    );
+  }
 }
 
 class _Adapter implements HttpClientAdapter {
@@ -93,7 +115,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late _Storage storage;
-  late _DeadGrantOidc oidc;
+  late _Oidc oidc;
   late _Adapter adapter;
   late ProviderContainer container;
 
@@ -107,7 +129,7 @@ void main() {
         idToken: 'id-1',
         expiresAtUtc: accessTokenExpiry,
       );
-    oidc = _DeadGrantOidc();
+    oidc = _Oidc();
     adapter = _Adapter();
     container = ProviderContainer(
       retry: (retryCount, error) => null,
@@ -160,6 +182,122 @@ void main() {
     expect(container.read(authStateProvider).value, signedOut);
     // Without a token there was nothing to send.
     expect(adapter.requests, isEmpty);
+  });
+
+  test('an expired access token is not refreshed to stop the notifications', () async {
+    await start(accessTokenExpiry: now.subtract(const Duration(hours: 1)));
+    oidc.refreshed = 'access-2';
+    final states = <AuthState?>[];
+    container.listen(authStateProvider, (_, next) => states.add(next.value));
+
+    await controller().signOut();
+
+    // It could still be under way when the browser has to end the session.
+    expect(oidc.refreshes, 0);
+    expect(adapter.requests, isEmpty);
+    expect(oidc.endedSessions, ['id-1']);
+    expect(storage.session, isNull);
+    expect(states, [signedOut]);
+  });
+
+  testWidgets('a browser that never answers does not hold the sign-out', (
+    tester,
+  ) async {
+    await start(accessTokenExpiry: now.subtract(const Duration(hours: 1)));
+    oidc.endSessionGate = Completer<void>();
+
+    unawaited(controller().signOut());
+    await tester.pump(const Duration(seconds: 29));
+    expect(container.read(authStateProvider).value, isNot(signedOut));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+
+    expect(container.read(authStateProvider).value, signedOut);
+    expect(storage.session, isNull);
+  });
+
+  group('signing in with the browser still ending the last session', () {
+    Future<void> showSignIn(WidgetTester tester) => tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: SignInScreen()),
+      ),
+    );
+
+    Future<void> signOutWithoutAnswer(WidgetTester tester) async {
+      await start(accessTokenExpiry: now.add(const Duration(hours: 1)));
+      oidc.endSessionGate = Completer<void>();
+      unawaited(controller().signOut());
+      await tester.pump(const Duration(seconds: 31));
+      await showSignIn(tester);
+    }
+
+    testWidgets('says so, and the next try works', (tester) async {
+      await signOutWithoutAnswer(tester);
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Aún se estaba cerrando la sesión anterior. Inténtalo de nuevo.',
+        ),
+        findsOneWidget,
+      );
+      expect(storage.session, isNull);
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+      expect(storage.session?.accessToken, 'access-b');
+      expect(container.read(authStateProvider).value?.isSignedIn, isTrue);
+    });
+
+    testWidgets('recovers from a refresh of the last session too', (
+      tester,
+    ) async {
+      await start(accessTokenExpiry: now.subtract(const Duration(hours: 1)));
+      oidc.refreshGate = Completer<void>();
+      final authenticator = container.read(authenticatorProvider);
+      unawaited(authenticator.getAccessToken());
+      await tester.pump();
+      await authenticator.clearLocalSession();
+      await showSignIn(tester);
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      expect(storage.session?.accessToken, 'access-b');
+    });
+
+    testWidgets('works at once if it has answered, even late', (tester) async {
+      await signOutWithoutAnswer(tester);
+      oidc.endSessionGate!.completeError(const AuthException('tarde'));
+      await tester.pump();
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      expect(storage.session?.accessToken, 'access-b');
+    });
+
+    testWidgets('keeps the new session when it answers after signing in', (
+      tester,
+    ) async {
+      await signOutWithoutAnswer(tester);
+      // Its answer got lost: nothing is under way in the browser any more.
+      final lost = oidc.endSessionGate!;
+      oidc.endSessionGate = null;
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+      expect(storage.session?.accessToken, 'access-b');
+
+      lost.complete();
+      await tester.pumpAndSettle();
+      expect(storage.session?.accessToken, 'access-b');
+      expect(container.read(authStateProvider).value?.isSignedIn, isTrue);
+    });
   });
 
   test('a 401 to the DELETE neither refreshes nor expires the session', () async {

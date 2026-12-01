@@ -168,7 +168,8 @@ class _RecordingTasksRepository implements TasksRepository {
 
   @override
   Future<TaskItem> reopenTask(String groupId, String taskId) async {
-    if (onReopen != null) return onReopen!(taskId);
+    // As the API does, a later read gets the reopened task.
+    if (onReopen != null) return existingTask = await onReopen!(taskId);
     final task = existingTask!;
     return TaskItem(
       taskId: task.taskId,
@@ -542,7 +543,8 @@ void main() {
           reopenedCalled = true;
           return TaskItem(
             taskId: doneTask.taskId,
-            title: doneTask.title,
+            // Somebody else had renamed it.
+            title: 'Cambiar las toallas',
             notes: doneTask.notes,
             assignee: doneTask.assignee,
             dueDate: doneTask.dueDate,
@@ -575,6 +577,7 @@ void main() {
 
       expect(reopenedCalled, isTrue);
       expect(find.text('Tarea reabierta. Ya puedes editarla.'), findsOneWidget);
+      expect(find.text('Cambiar las toallas'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Guardar cambios'),
         200,

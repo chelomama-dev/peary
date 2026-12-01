@@ -50,15 +50,11 @@ class EventFormScreen extends ConsumerStatefulWidget {
   ConsumerState<EventFormScreen> createState() => _EventFormScreenState();
 }
 
-class _EventFormScreenState extends ConsumerState<EventFormScreen> {
-  final _formKey = GlobalKey<FormState>();
+class _EventFormScreenState extends ConsumerState<EventFormScreen>
+    with GuardedForm<EventFormScreen, EventItem> {
   final _titleController = TextEditingController();
   final _locationController = TextEditingController();
   final _notesController = TextEditingController();
-
-  EventItem? _original;
-  bool _initialized = false;
-  bool _saving = false;
 
   /// The start date is only a default: no date asked for or chosen yet.
   bool _defaultDate = false;
@@ -72,7 +68,6 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   TimeOfDay _endTime = const TimeOfDay(hour: 11, minute: 0);
   Set<String> _participants = {};
   int? _reminder;
-  late final UnsavedChangesGuard _unsavedGuard;
 
   /// Problems found on the client, by contract field name.
   Map<String, String> _errors = const {};
@@ -80,8 +75,6 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   @override
   void initState() {
     super.initState();
-    _unsavedGuard = ref.read(unsavedChangesGuardProvider);
-    _unsavedGuard.register(_isDirty);
     final asked = parseApiDate(widget.initialDate);
     _defaultDate = asked == null && !widget.isEditing;
     _startDate = _endDate = asked ?? _groupToday();
@@ -125,15 +118,14 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
   @override
   void dispose() {
-    _unsavedGuard.unregister(_isDirty);
     _titleController.dispose();
     _locationController.dispose();
     _notesController.dispose();
     super.dispose();
   }
 
-  bool _isDirty() {
-    if (_saving) return false;
+  @override
+  bool get hasEdits {
     final title = _titleController.text.trim();
     final location = _trimOrNull(_locationController);
     final notes = _trimOrNull(_notesController);
@@ -149,7 +141,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
           _startTime != const TimeOfDay(hour: 10, minute: 0) ||
           _endTime != const TimeOfDay(hour: 11, minute: 0);
     }
-    final original = _original;
+    final original = this.original;
     if (original == null) return false;
     return title != original.title ||
         location != original.location ||
@@ -167,13 +159,11 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
         );
   }
 
-  void _populate(EventItem event) {
-    if (_initialized) return;
-    _initialized = true;
-    _original = event;
-    _titleController.text = event.title;
-    _locationController.text = event.location ?? '';
-    _notesController.text = event.notes ?? '';
+  @override
+  void fillIn(EventItem event) {
+    setText(_titleController, event.title);
+    setText(_locationController, event.location ?? '');
+    setText(_notesController, event.notes ?? '');
     _startDate = parseApiDate(event.startDate) ?? _startDate;
     _endDate = parseApiDate(event.endDate) ?? _startDate;
     _allDay = event.isAllDay;
@@ -181,6 +171,19 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     _endTime = parseApiTime(event.endTime) ?? _endTime;
     _participants = {for (final p in event.participants) p.userId};
     _reminder = event.reminderMinutesBefore;
+  }
+
+  String get _draftText {
+    String when(DateTime date, TimeOfDay time) => [
+      formatFullDate(date),
+      if (!_allDay) formatApiTime(time),
+    ].join(', ');
+    return [
+      _titleController.text,
+      '${when(_startDate, _startTime)} – ${when(_endDate, _endTime)}',
+      _locationController.text,
+      _notesController.text,
+    ].where((line) => line.trim().isNotEmpty).join('\n');
   }
 
   void _showSnackBar(String message) {
@@ -276,14 +279,13 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
           ? null
           : {for (final m in group.members) m.userId},
     );
-    final fieldsOk = _formKey.currentState?.validate() ?? false;
+    final fieldsOk = formKey.currentState?.validate() ?? false;
     setState(() => _errors = errors);
     if (!fieldsOk || errors.isNotEmpty) return;
 
     final repo = ref.read(eventsRepositoryProvider);
-    setState(() => _saving = true);
-    try {
-      final original = _original;
+    await save(() async {
+      final original = this.original;
       if (original == null) {
         await repo.createEvent(
           widget.groupId,
@@ -318,9 +320,8 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       _showSnackBar(
         original == null ? 'Cita guardada en el calendario.' : 'Cita guardada.',
       );
-      Navigator.of(context).pop();
-    } catch (error) {
-      if (!mounted) return;
+      close();
+    }, onError: (error) async {
       if (error is ApiException && error.isNotFound) {
         await ref
             .read(meProvider.notifier)
@@ -328,9 +329,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
         if (!mounted) return;
       }
       _showSnackBar(formErrorMessage(error, eventFieldErrorEs));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    });
   }
 
   /// Only what changed; the rules of create apply to the result, so a switch
@@ -386,20 +385,15 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       },
     );
     if (confirmed != true || !mounted) return;
-    setState(() => _saving = true);
-    try {
+    await save(() async {
       await ref
           .read(eventsRepositoryProvider)
           .deleteEvent(widget.groupId, event.eventId);
       ref.invalidate(calendarMonthProvider);
       if (!mounted) return;
       _showSnackBar('Has borrado «${event.title}».');
-      Navigator.of(context).pop();
-    } catch (error) {
-      if (!mounted) return;
-      _showSnackBar(userErrorMessage(error));
-      setState(() => _saving = false);
-    }
+      close();
+    }, onError: (error) => _showSnackBar(userErrorMessage(error)));
   }
 
   @override
@@ -413,7 +407,16 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     if (widget.isEditing) {
       final key = (groupId: widget.groupId, eventId: widget.eventId!);
       final eventAsync = ref.watch(eventDetailProvider(key));
-      if (_original == null) {
+      ref.listen(eventDetailProvider(key), (_, next) => showRefreshed(next));
+      if (gone != null) {
+        return buildGone(
+          title: 'Cita',
+          message: 'Esta cita ya no está',
+          draft: _draftText,
+          onRetry: () => ref.invalidate(eventDetailProvider(key)),
+        );
+      }
+      if (original == null) {
         return eventAsync.when(
           loading: () => Scaffold(
             appBar: AppBar(title: const Text('Cita')),
@@ -430,7 +433,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
             ),
           ),
           data: (event) {
-            _populate(event);
+            populate(event);
             return _buildForm(context, group);
           },
         );
@@ -441,7 +444,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
   Widget _buildForm(BuildContext context, GroupDetail? group) {
     final theme = Theme.of(context);
-    final original = _original;
+    final original = this.original;
     final members = group?.members ?? const <GroupMember>[];
     final slots = PearyPalette.assignMemberSlots([
       for (final member in members) member.userId,
@@ -475,12 +478,12 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
             IconButton(
               tooltip: 'Borrar cita',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _saving ? null : () => _confirmDelete(original),
+              onPressed: saving ? null : () => _confirmDelete(original),
             ),
         ],
       ),
       body: Form(
-        key: _formKey,
+        key: formKey,
         // Not lazy: the Form validates only the fields that are built.
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -489,7 +492,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
             children: [
               TextFormField(
                 controller: _titleController,
-                enabled: !_saving,
+                enabled: !saving,
                 maxLength: kEventTitleMaxLength,
                 maxLengthEnforcement: MaxLengthEnforcement.none,
                 textCapitalization: TextCapitalization.sentences,
@@ -511,7 +514,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                 secondary: const Icon(Icons.wb_sunny_outlined),
                 title: const Text('Todo el día'),
                 value: _allDay,
-                onChanged: _saving
+                onChanged: saving
                     ? null
                     : (value) => setState(() {
                         _allDay = value;
@@ -527,12 +530,12 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                 trailing: _allDay
                     ? const Icon(Icons.chevron_right)
                     : TextButton(
-                        onPressed: _saving
+                        onPressed: saving
                             ? null
                             : () => _pickTime(start: true),
                         child: Text(formatApiTime(_startTime)),
                       ),
-                onTap: _saving ? null : () => _pickDate(start: true),
+                onTap: saving ? null : () => _pickDate(start: true),
               ),
               fieldError('startDate'),
               fieldError('startTime'),
@@ -545,12 +548,12 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                 trailing: _allDay
                     ? const Icon(Icons.chevron_right)
                     : TextButton(
-                        onPressed: _saving
+                        onPressed: saving
                             ? null
                             : () => _pickTime(start: false),
                         child: Text(formatApiTime(_endTime)),
                       ),
-                onTap: _saving ? null : () => _pickDate(start: false),
+                onTap: saving ? null : () => _pickDate(start: false),
               ),
               fieldError('endDate'),
               fieldError('endTime'),
@@ -567,7 +570,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
               const SizedBox(height: 8),
               TextFormField(
                 controller: _locationController,
-                enabled: !_saving,
+                enabled: !saving,
                 maxLength: kEventLocationMaxLength,
                 maxLengthEnforcement: MaxLengthEnforcement.none,
                 textCapitalization: TextCapitalization.sentences,
@@ -599,7 +602,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                     FilterChip(
                       label: const Text('Todo el grupo'),
                       selected: _participants.isEmpty,
-                      onSelected: _saving
+                      onSelected: saving
                           ? null
                           : (_) => setState(() => _participants = {}),
                     ),
@@ -616,7 +619,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                               : member.displayName,
                         ),
                         selected: _participants.contains(member.userId),
-                        onSelected: _saving
+                        onSelected: saving
                             ? null
                             : (selected) => setState(() {
                                 _participants = {..._participants};
@@ -644,7 +647,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                     isDense: true,
                     style: theme.textTheme.bodyLarge,
                     value: _allDay ? null : _reminder,
-                    onChanged: (_saving || _allDay)
+                    onChanged: (saving || _allDay)
                         ? null
                         : (value) => setState(() => _reminder = value),
                     items: [
@@ -660,7 +663,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _notesController,
-                enabled: !_saving,
+                enabled: !saving,
                 maxLength: kEventNotesMaxLength,
                 maxLengthEnforcement: MaxLengthEnforcement.none,
                 maxLines: 3,
@@ -686,8 +689,8 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
               ],
               const SizedBox(height: 24),
               FilledButton(
-                onPressed: _saving ? null : () => _save(group),
-                child: _saving
+                onPressed: saving ? null : () => _save(group),
+                child: saving
                     ? const SizedBox(
                         width: 20,
                         height: 20,

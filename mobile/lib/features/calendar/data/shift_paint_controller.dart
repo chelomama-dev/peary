@@ -48,6 +48,7 @@ class ShiftPaintController extends ChangeNotifier {
   /// Days of failed batches not painted again since, by date.
   final Map<String, String?> _failed = {};
   Object? _lastError;
+  bool _abandoned = false;
   bool _disposed = false;
 
   /// The shift type on [date] as the user sees it now.
@@ -146,7 +147,7 @@ class ShiftPaintController extends ChangeNotifier {
 
     Object? error;
     try {
-      for (var i = 0; i < days.length; i += kMaxPaintDays) {
+      for (var i = 0; i < days.length && !_abandoned; i += kMaxPaintDays) {
         final chunk = days.sublist(
           i,
           i + kMaxPaintDays > days.length ? days.length : i + kMaxPaintDays,
@@ -208,6 +209,17 @@ class ShiftPaintController extends ChangeNotifier {
     _lastError = null;
     _notify();
     return flush();
+  }
+
+  /// Whoever painted has signed out: nothing more is sent.
+  void abandon() {
+    _abandoned = true;
+    _timer?.cancel();
+    _pending.clear();
+    _inFlight.clear();
+    _failed.clear();
+    _lastError = null;
+    _notify();
   }
 
   void _clearErrorIfNothingFailed() {

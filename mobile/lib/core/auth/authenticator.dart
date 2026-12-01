@@ -61,7 +61,15 @@ abstract interface class Authenticator {
 
   Future<void> signIn();
 
-  Future<void> signOut();
+  /// The stored ID token, without refreshing it.
+  Future<String?> currentIdToken();
+
+  /// Ends the session, also at the identity provider. [idTokenHint] tells it
+  /// which one if it is not stored any more.
+  Future<void> signOut({String? idTokenHint});
+
+  /// Ends the session on this phone only.
+  Future<void> clearLocalSession();
 }
 
 /// In-memory authenticator used in `DEMO=true` builds and tests (no network).
@@ -90,7 +98,15 @@ class FakeAuthenticator implements Authenticator {
   }
 
   @override
-  Future<void> signOut() async {
+  Future<String?> currentIdToken() async => null;
+
+  @override
+  Future<void> signOut({String? idTokenHint}) async {
+    _signedIn = false;
+  }
+
+  @override
+  Future<void> clearLocalSession() async {
     _signedIn = false;
   }
 }
@@ -113,7 +129,13 @@ class UnconfiguredAuthenticator implements Authenticator {
   Future<void> signIn() async => throw const AuthConfigurationException();
 
   @override
-  Future<void> signOut() async {}
+  Future<String?> currentIdToken() async => null;
+
+  @override
+  Future<void> signOut({String? idTokenHint}) async {}
+
+  @override
+  Future<void> clearLocalSession() async {}
 }
 
 final authenticatorProvider = Provider<Authenticator>((ref) {
