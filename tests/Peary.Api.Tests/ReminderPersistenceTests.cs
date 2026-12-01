@@ -29,6 +29,9 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
         var calendarEvent = await CreateEventAsync(ana, group);
         Assert.Equal(At, (await TaskAsync(task.Id)).ReminderAt);
         Assert.Equal(At, (await EventAsync(calendarEvent.Id)).ReminderAt);
+        // ADR 0002: not another group's, even of the same person
+        var other = await ana.CreateGroupAsync("Otra");
+        var (otherTask, otherEvent) = (await CreateTaskAsync(ana, other), await CreateEventAsync(ana, other));
 
         var response = await ana.Client.PatchAsJsonAsync(
             $"/api/groups/{group.GroupId}", new { timeZone = "Atlantic/Canary" });
@@ -36,6 +39,80 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
         response.EnsureSuccessStatusCode();
         Assert.Equal(At.AddHours(1), (await TaskAsync(task.Id)).ReminderAt);
         Assert.Equal(At.AddHours(1), (await EventAsync(calendarEvent.Id)).ReminderAt);
+        Assert.Equal(At, (await TaskAsync(otherTask.Id)).ReminderAt);
+        Assert.Equal(At, (await EventAsync(otherEvent.Id)).ReminderAt);
+    }
+
+    [Fact]
+    public async Task WhatAChangeOfZoneMoves_IsTheGroups_Open_WithReminder_FromADateOn()
+    {
+        var ana = factory.CreateUser();
+        var (group, other) = (await ana.CreateGroupAsync(), await ana.CreateGroupAsync("Otra"));
+        var (task, calendarEvent) = (await CreateTaskAsync(ana, group), await CreateEventAsync(ana, group));
+        await CreateTaskAsync(ana, other);
+        await CreateEventAsync(ana, other);
+        await ana.CompleteTaskAsync(group, (await CreateTaskAsync(ana, group)).Id);
+        await ana.CreateTaskAsync(group, new { title = "Sin aviso", dueDate = "2090-06-01" });
+        var day = new DateOnly(2090, 6, 1);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tasks = scope.ServiceProvider.GetRequiredService<ITaskRepository>();
+        var events = scope.ServiceProvider.GetRequiredService<IEventRepository>();
+
+        Assert.Equal([task.Id], (await tasks.ListOpenWithReminderAsync(group.GroupId, day, default)).Select(t => t.Id));
+        Assert.Equal(
+            [calendarEvent.Id], (await events.ListWithReminderAsync(group.GroupId, day, default)).Select(e => e.Id));
+        Assert.Empty(await tasks.ListOpenWithReminderAsync(group.GroupId, day.AddDays(1), default));
+        Assert.Empty(await events.ListWithReminderAsync(group.GroupId, day.AddDays(1), default));
+    }
+
+    // With the group saved too, the zone can't change between reading it and saving (PearyDbContext)
+    [Theory]
+    [InlineData("create task")]
+    [InlineData("change task")]
+    [InlineData("complete task")]
+    [InlineData("reopen task")]
+    [InlineData("create event")]
+    [InlineData("change event")]
+    public async Task EverySaveThatSetsAReminder_SavesTheGroupsVersion(string change)
+    {
+        var ana = factory.CreateUser();
+        var group = await ana.CreateGroupAsync();
+        var task = await ana.CreateTaskAsync(group, new
+        {
+            title = "Dentista", dueDate = "2090-06-01", dueTime = "17:30", reminderMinutesBefore = 60, recurrence = "weekly",
+        });
+        var calendarEvent = await CreateEventAsync(ana, group);
+        if (change == "reopen task")
+        {
+            await ana.CompleteTaskAsync(group, task.TaskId);
+        }
+
+        var before = await GroupVersionAsync(group);
+        var path = $"/api/groups/{group.GroupId}";
+        switch (change)
+        {
+            case "create task":
+                await CreateTaskAsync(ana, group);
+                break;
+            case "change task":
+                await MoveAsync(ana, group, new Reminder(ReminderKind.Task, group.GroupId, task.TaskId, At), "dueTime");
+                break;
+            case "complete task":
+                await ana.CompleteTaskAsync(group, task.TaskId);
+                break;
+            case "reopen task":
+                (await ana.Client.PostAsync($"{path}/tasks/{task.TaskId}/reopen", null)).EnsureSuccessStatusCode();
+                break;
+            case "create event":
+                await CreateEventAsync(ana, group);
+                break;
+            default:
+                await MoveAsync(
+                    ana, group, new Reminder(ReminderKind.Event, group.GroupId, calendarEvent.Id, At), "startTime");
+                break;
+        }
+
+        Assert.NotEqual(before, await GroupVersionAsync(group));
     }
 
     [Theory]
@@ -79,30 +156,61 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
         Assert.NotEqual(elsewhere.GroupId, group.GroupId);
     }
 
-    [Fact]
-    public async Task TwoMembersChangingTheSameEvent_DoNotSaveAMix()
+    [Theory]
+    [InlineData(ReminderKind.Task, false)]
+    [InlineData(ReminderKind.Task, true)]
+    [InlineData(ReminderKind.Event, false)]
+    [InlineData(ReminderKind.Event, true)]
+    public async Task TwoMembersChangingTheSameRow_DoNotSaveAMix(ReminderKind kind, bool synchronously)
     {
-        var (_, _, reminder) = await NewReminderAsync(ReminderKind.Event);
+        var (_, _, reminder) = await NewReminderAsync(kind);
         await using var first = factory.Services.CreateAsyncScope();
         await using var second = factory.Services.CreateAsyncScope();
         var (db1, db2) = (
             first.ServiceProvider.GetRequiredService<PearyDbContext>(),
             second.ServiceProvider.GetRequiredService<PearyDbContext>());
-        var one = await db1.Events.SingleAsync(e => e.Id == reminder.ItemId);
-        var two = await db2.Events.SingleAsync(e => e.Id == reminder.ItemId);
+        var task1 = await db1.Tasks.FirstOrDefaultAsync(t => t.Id == reminder.ItemId);
+        var task2 = await db2.Tasks.FirstOrDefaultAsync(t => t.Id == reminder.ItemId);
+        var event1 = await db1.Events.FirstOrDefaultAsync(e => e.Id == reminder.ItemId);
+        var event2 = await db2.Events.FirstOrDefaultAsync(e => e.Id == reminder.ItemId);
 
-        one.Change(one.Details with { StartTime = new TimeOnly(17, 0) }, DateTime.UtcNow, "Europe/Madrid");
-        await db1.SaveChangesAsync();
-        two.Change(two.Details with { ReminderMinutesBefore = 0 }, DateTime.UtcNow, "Europe/Madrid");
+        task1?.Change(task1.Details with { DueTime = new TimeOnly(17, 0) }, DateTime.UtcNow, "Europe/Madrid");
+        event1?.Change(event1.Details with { StartTime = new TimeOnly(17, 0) }, DateTime.UtcNow, "Europe/Madrid");
+        if (synchronously)
+        {
+            db1.SaveChanges();
+        }
+        else
+        {
+            await db1.SaveChangesAsync();
+        }
+
+        task2?.Change(task2.Details with { ReminderMinutesBefore = 0 }, DateTime.UtcNow, "Europe/Madrid");
+        event2?.Change(event2.Details with { ReminderMinutesBefore = 0 }, DateTime.UtcNow, "Europe/Madrid");
 
         await Assert.ThrowsAsync<SaveConflictException>(() => ((IUnitOfWork)db2).SaveChangesAsync(default));
     }
 
-    [Fact]
-    public async Task AReminderSavedWhileTheGroupsZoneChanges_Conflicts()
+    // The changed ones get their first reminder, so the change of zone didn't touch them: it's the group that conflicts
+    [Theory]
+    [InlineData(ReminderKind.Task, true)]
+    [InlineData(ReminderKind.Task, false)]
+    [InlineData(ReminderKind.Event, true)]
+    [InlineData(ReminderKind.Event, false)]
+    public async Task AReminderSavedWhileTheGroupsZoneChanges_Conflicts(ReminderKind kind, bool added)
     {
         var ana = factory.CreateUser();
         var group = await ana.CreateGroupAsync();
+        var day = new DateOnly(2090, 6, 1);
+        var school = new CalendarEventDetails(
+            "Tutoría", null, null, day, new TimeOnly(17, 30), day, new TimeOnly(18, 0), [], null);
+        var task = TaskItem.Create(group.GroupId, Dentist(null), ana.Id, DateTime.UtcNow);
+        var calendarEvent = CalendarEvent.Create(group.GroupId, school, ana.Id, DateTime.UtcNow);
+        await factory.WithDbAsync(async other =>
+        {
+            other.AddRange(task, calendarEvent);
+            await other.SaveChangesAsync();
+        });
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PearyDbContext>();
         var loaded = await db.Groups.SingleAsync(g => g.Id == group.GroupId);
@@ -110,7 +218,24 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
         var response = await ana.Client.PatchAsJsonAsync(
             $"/api/groups/{group.GroupId}", new { timeZone = "Atlantic/Canary" });
         response.EnsureSuccessStatusCode();
-        db.Add(TaskItem.Create(group.GroupId, Dentist(60), ana.Id, DateTime.UtcNow, loaded.TimeZone));
+        switch (kind, added)
+        {
+            case (ReminderKind.Task, true):
+                db.Add(TaskItem.Create(group.GroupId, Dentist(60), ana.Id, DateTime.UtcNow, loaded.TimeZone));
+                break;
+            case (ReminderKind.Task, false):
+                (await db.Tasks.SingleAsync(t => t.Id == task.Id))
+                    .Change(Dentist(60), DateTime.UtcNow, loaded.TimeZone);
+                break;
+            case (_, true):
+                db.Add(CalendarEvent.Create(
+                    group.GroupId, school with { ReminderMinutesBefore = 60 }, ana.Id, DateTime.UtcNow, loaded.TimeZone));
+                break;
+            default:
+                (await db.Events.SingleAsync(e => e.Id == calendarEvent.Id))
+                    .Change(school with { ReminderMinutesBefore = 60 }, DateTime.UtcNow, loaded.TimeZone);
+                break;
+        }
 
         await Assert.ThrowsAsync<SaveConflictException>(() => ((IUnitOfWork)db).SaveChangesAsync(default));
     }
@@ -167,6 +292,8 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
         await WithRemindersAsync(r => r.SetComputedAsync(row with { MinutesBefore = 0 }, At, default));
         await WithRemindersAsync(r => r.SetComputedAsync(row with { TimeZone = "Atlantic/Canary" }, At, default));
         await WithRemindersAsync(r => r.SetComputedAsync(row with { GroupId = Guid.NewGuid() }, At, default));
+        await WithRemindersAsync(r => r.SetComputedAsync(row with { Date = row.Date.AddDays(1) }, At, default));
+        await WithRemindersAsync(r => r.SetComputedAsync(row with { Time = row.Time.AddHours(1) }, At, default));
         Assert.Null((await RowAsync(reminder)).At);
 
         await WithRemindersAsync(r => r.SetComputedAsync(row, At, default));
@@ -174,6 +301,31 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
 
         await WithRemindersAsync(r => r.SetComputedAsync(row, At.AddHours(1), default));
         Assert.Equal(At, (await RowAsync(reminder)).At);
+    }
+
+    [Fact]
+    public async Task ATaskDoneSinceItWasRead_GetsNoInstant()
+    {
+        var (ana, group, reminder) = await NewReminderAsync(ReminderKind.Task);
+        await ForgetInstantAsync(reminder);
+        var row = Assert.Single(await UncomputedAsync(ReminderKind.Task), r => r.ItemId == reminder.ItemId);
+
+        await ana.CompleteTaskAsync(group, reminder.ItemId);
+        await WithRemindersAsync(r => r.SetComputedAsync(row, At, default));
+
+        Assert.Null((await RowAsync(reminder)).At);
+    }
+
+    [Theory]
+    [InlineData(ReminderKind.Task)]
+    [InlineData(ReminderKind.Event)]
+    public async Task TheUncomputed_AreFromADateOn(ReminderKind kind)
+    {
+        var (_, _, reminder) = await NewReminderAsync(kind);
+        await ForgetInstantAsync(reminder);
+
+        Assert.Contains(await UncomputedAsync(kind, new DateOnly(2090, 6, 1)), r => r.ItemId == reminder.ItemId);
+        Assert.DoesNotContain(await UncomputedAsync(kind, new DateOnly(2090, 6, 2)), r => r.ItemId == reminder.ItemId);
     }
 
     // It would save the row with its reminder removed and the instant kept
@@ -266,11 +418,17 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
         return (created.EventId, created.Title);
     }
 
-    private static async Task MoveAsync(TestUser user, GroupResponse group, Reminder reminder)
+    private Task<byte[]> GroupVersionAsync(GroupResponse group) => factory.WithDbAsync(async db =>
+        (byte[])db.Entry(await db.Groups.SingleAsync(g => g.Id == group.GroupId))
+            .Properties.Single(p => p.Metadata.IsConcurrencyToken).CurrentValue!);
+
+    private static async Task MoveAsync(
+        TestUser user, GroupResponse group, Reminder reminder, string field = "reminderMinutesBefore")
     {
         var path = reminder.Kind == ReminderKind.Task ? "tasks" : "events";
         var response = await user.Client.PatchAsJsonAsync(
-            $"/api/groups/{group.GroupId}/{path}/{reminder.ItemId}", new { reminderMinutesBefore = 30 });
+            $"/api/groups/{group.GroupId}/{path}/{reminder.ItemId}",
+            new Dictionary<string, object> { [field] = field == "reminderMinutesBefore" ? 30 : "17:00" });
         response.EnsureSuccessStatusCode();
     }
 
@@ -325,7 +483,7 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
         }
     }
 
-    private async Task<List<UncomputedReminder>> UncomputedAsync(ReminderKind kind)
+    private async Task<List<UncomputedReminder>> UncomputedAsync(ReminderKind kind, DateOnly? from = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var reminders = scope.ServiceProvider.GetRequiredService<IReminderRepository>();
@@ -333,7 +491,7 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
         while (true)
         {
             var page = await reminders.ListUncomputedAsync(
-                kind, new DateOnly(2090, 5, 31), all.LastOrDefault()?.ItemId, 2, default);
+                kind, from ?? new DateOnly(2090, 5, 31), all.LastOrDefault()?.ItemId, 2, default);
             all.AddRange(page);
             if (page.Count < 2)
             {

@@ -21,7 +21,8 @@ public sealed class RepairRemindersHandler(
     /// <summary>The queue is down, rather than something being wrong with one reminder.</summary>
     public const int MaxFailuresInARow = 3;
 
-    private static readonly TimeSpan QueueTimeout = TimeSpan.FromSeconds(15);
+    /// <summary>The most one reminder can hold up the others.</summary>
+    public TimeSpan QueueTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     public async Task<RepairResult> HandleAsync(DateTime now, CancellationToken cancellationToken)
     {

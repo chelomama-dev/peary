@@ -90,6 +90,57 @@ public class ReminderHandlerTests
     }
 
     [Fact]
+    public async Task NothingIsScheduled_WhenTheSaveOfAnyOtherChangeFails()
+    {
+        await EnterGroupAsync();
+        var task = AddTask(60);
+        var weekly = AddTask(60, TaskRecurrence.Weekly);
+        var done = AddTask(60);
+        done.Complete(_caller.ObjectId, Now, null);
+        var calendarEvent = AddEvent(60);
+        var later = new Optional<string?>("18:00");
+        Func<Task>[] changes =
+        [
+            () => ChangeTask().HandleAsync(
+                task.Id, new ChangeTaskRequest(default, default, default, default, later, default, default), default),
+            () => CompleteTask().HandleAsync(weekly.Id, default),
+            () => ReopenTask().HandleAsync(done.Id, default),
+            () => CreateEvent().HandleAsync(
+                new CreateEventRequest("Tutoría", null, null, "2026-11-27", "17:30", null, "18:00", null, 60), default),
+            () => ChangeEvent().HandleAsync(
+                calendarEvent.Id,
+                new ChangeEventRequest(
+                    default, default, default, default, new Optional<string?>("17:00"), default, default, default, default),
+                default),
+            () => ChangeGroup().HandleAsync(new ChangeGroupRequest(null, "Atlantic/Canary"), default),
+        ];
+
+        foreach (var change in changes)
+        {
+            _store.ConflictsToThrow = 1;
+            await Assert.ThrowsAsync<SaveConflictException>(change);
+        }
+
+        Assert.Empty(_scheduler.Scheduled);
+    }
+
+    // Yesterday's here is still to come somewhere: 24 hours between the farthest zones, and more
+    [Fact]
+    public async Task ChangingTheGroupsZone_MovesWhatWasYesterdays()
+    {
+        await EnterGroupAsync();
+        var yesterday = DateOnly.FromDateTime(Now).AddDays(-1);
+        var task = AddTask(0, on: yesterday);
+        var calendarEvent = AddEvent(0, yesterday);
+        var old = AddTask(0, on: yesterday.AddDays(-1));
+
+        await ChangeGroup().HandleAsync(new ChangeGroupRequest(null, "Pacific/Pago_Pago"), default);
+
+        Assert.Equal((Utc(25, 4, 30), Utc(25, 4, 30)), (task.ReminderAt, calendarEvent.ReminderAt));
+        Assert.Equal(Utc(23, 16, 30), old.ReminderAt);
+    }
+
+    [Fact]
     public async Task ChangingATask_SchedulesTheNewInstant_WithAnyFieldOfIt()
     {
         await EnterGroupAsync();
@@ -198,11 +249,11 @@ public class ReminderHandlerTests
         await new GroupAccess(_caller, _store, _context).EnterAsync(group.Id, false, default);
     }
 
-    private TaskItem AddTask(int? reminder, TaskRecurrence recurrence = TaskRecurrence.None)
+    private TaskItem AddTask(int? reminder, TaskRecurrence recurrence = TaskRecurrence.None, DateOnly? on = null)
     {
         var task = TaskItem.Create(
             _context.GroupId,
-            new TaskDetails("Dentista", null, null, Friday, new TimeOnly(17, 30), recurrence, reminder),
+            new TaskDetails("Dentista", null, null, on ?? Friday, new TimeOnly(17, 30), recurrence, reminder),
             _caller.ObjectId,
             Now,
             Madrid);

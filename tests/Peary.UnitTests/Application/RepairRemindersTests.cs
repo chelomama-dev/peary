@@ -80,7 +80,9 @@ public class RepairRemindersTests
     {
         var madrid = Uncomputed(ReminderKind.Task, Today.AddDays(1), "Europe/Madrid");
         var canary = Uncomputed(ReminderKind.Event, Today.AddDays(1), "Atlantic/Canary");
-        Uncomputed(ReminderKind.Task, Today.AddDays(-10), "Europe/Madrid");
+        Uncomputed(ReminderKind.Task, Today.AddDays(-2), "Europe/Madrid");
+        // Still to come in Pago Pago: 17:30 is 04:30 of today there, an hour before
+        var yesterday = Uncomputed(ReminderKind.Event, Today.AddDays(-1), "Pacific/Pago_Pago");
 
         await RepairAsync();
 
@@ -88,8 +90,45 @@ public class RepairRemindersTests
             [
                 (madrid, new DateTime(2026, 11, 28, 15, 30, 0, DateTimeKind.Utc)),
                 (canary, new DateTime(2026, 11, 28, 16, 30, 0, DateTimeKind.Utc)),
+                (yesterday, new DateTime(2026, 11, 27, 3, 30, 0, DateTimeKind.Utc)),
             ],
-            _reminders.Computed);
+            _reminders.Computed.OrderByDescending(c => c.Reminder == madrid).ThenByDescending(c => c.At));
+    }
+
+    [Fact]
+    public async Task ComputesMoreThanABatch_EachOnce()
+    {
+        var rows = Enumerable.Range(0, (2 * RepairRemindersHandler.BatchSize) + 5)
+            .Select(_ => Uncomputed(ReminderKind.Task, Today.AddDays(1), "Europe/Madrid")).ToList();
+
+        await RepairAsync();
+
+        Assert.Equal(rows.Select(r => r.ItemId).Order(), _reminders.Computed.Select(c => c.Reminder.ItemId).Order());
+    }
+
+    [Fact]
+    public async Task FailuresThatAreNotInARow_DoNotEndTheRun()
+    {
+        var tasks = Enumerable.Range(1, 10).Select(i => AddTask(Today.AddDays(i))).ToList();
+        _queue.FailFor = r => tasks.FindIndex(t => t.Id == r.ItemId) % 2 == 0 ? new TimeoutException() : null;
+
+        Assert.Equal(new RepairResult(5, false), await RepairAsync());
+    }
+
+    [Fact]
+    public async Task AQueueThatHangs_IsAFailure()
+    {
+        AddTask();
+        _queue.Hang = true;
+        var handler = new RepairRemindersHandler(_reminders, _queue, _logger)
+        {
+            QueueTimeout = TimeSpan.FromMilliseconds(100),
+        };
+
+        Assert.Equal(
+            new RepairResult(0, false),
+            await handler.HandleAsync(Now, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(TimeSpan.FromSeconds(15), new RepairRemindersHandler(_reminders, _queue, _logger).QueueTimeout);
     }
 
     [Fact]

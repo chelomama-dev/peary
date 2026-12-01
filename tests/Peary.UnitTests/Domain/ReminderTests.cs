@@ -35,6 +35,9 @@ public class ReminderTests
     [InlineData("2026-10-25", "02:30", 0, Madrid, "2026-10-25T00:30:00Z")]
     [InlineData("2026-10-25", "03:00", 0, Madrid, "2026-10-25T02:00:00Z")]
     [InlineData("2026-10-25", "01:30", 0, "Europe/Dublin", "2026-10-25T00:30:00Z")]
+    // Far west of UTC, the change is many hours after the local time read as UTC
+    [InlineData("2026-03-08", "03:30", 0, "America/Los_Angeles", "2026-03-08T10:30:00Z")]
+    [InlineData("2026-03-08", "02:30", 0, "America/Los_Angeles", "2026-03-08T10:30:00Z")]
     // The minutes are real ones: 60 before 03:00 (+1) is the second 02:00
     [InlineData("2026-10-25", "03:00", 60, Madrid, "2026-10-25T01:00:00Z")]
     // A week before, and a week across the change: 168 hours

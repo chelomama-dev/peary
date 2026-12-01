@@ -33,6 +33,8 @@ internal sealed class FakeReminderQueue : IReminderQueue
 /// <summary>The marks and lists of the database, over a <see cref="FakeStore"/>.</summary>
 internal sealed class FakeReminders(FakeStore store) : IReminderRepository
 {
+    private int _uncomputedPages;
+
     public Exception? FailMarkSent { get; set; }
     public bool HangMarkSent { get; set; }
     public CancellationToken MarkSentToken { get; private set; }
@@ -80,14 +82,18 @@ internal sealed class FakeReminders(FakeStore store) : IReminderRepository
     }
 
     public Task<IReadOnlyList<UncomputedReminder>> ListUncomputedAsync(
-        ReminderKind kind, DateOnly from, Guid? afterId, int take, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<UncomputedReminder>>(
+        ReminderKind kind, DateOnly from, Guid? afterId, int take, CancellationToken cancellationToken)
+    {
+        // A run that goes around in circles
+        Assert.True(++_uncomputedPages < 100);
+        return Task.FromResult<IReadOnlyList<UncomputedReminder>>(
         [
             .. Uncomputed.Where(r => r.Kind == kind && r.Date >= from)
                 .OrderBy(r => r.ItemId)
                 .Where(r => afterId is not { } id || r.ItemId.CompareTo(id) > 0)
                 .Take(take),
         ]);
+    }
 
     public Task SetComputedAsync(UncomputedReminder reminder, DateTime at, CancellationToken cancellationToken)
     {
