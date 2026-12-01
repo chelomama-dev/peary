@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/core/api/api_exception.dart';
+import 'package:peary/core/formatting/date_formatting.dart';
+import 'package:peary/features/calendar/data/calendar_dates.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
 import 'package:peary/features/calendar/data/shift_paint_controller.dart';
+import 'package:peary/features/calendar/data/shift_validation.dart';
 
 const _debounce = Duration(milliseconds: 20);
 
@@ -80,6 +83,29 @@ void main() {
     ]);
     expect(controller.hasUnsavedChanges, isFalse);
     expect(controller.typeOn('2026-12-03'), 'N');
+  });
+
+  test('abandoned halfway, the next batch is not sent', () async {
+    server.gate = Completer<void>();
+    for (var day = 0; day < kMaxPaintDays + 1; day++) {
+      controller.paint(
+        formatApiDate(addDays(DateTime(2026, 12, 2), day)),
+        'N',
+      );
+    }
+    final flush = controller.flush();
+    await _wait();
+    controller.abandon();
+    server.gate!.complete();
+
+    expect(await flush, isNull);
+    expect(server.batches, hasLength(1));
+    expect(controller.hasUnsavedChanges, isFalse);
+
+    controller.paint('2026-12-02', 'L');
+    await _wait();
+    expect(server.batches, hasLength(1));
+    expect(errors, isEmpty);
   });
 
   test('each tap restarts the debounce', () async {

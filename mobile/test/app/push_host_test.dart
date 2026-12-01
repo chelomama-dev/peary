@@ -1538,6 +1538,74 @@ void main() {
     });
   });
 
+  group('what is left to paint when the session ends', () {
+    Future<_App> paint(WidgetTester tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text('Calendario'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Pintar mis turnos'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tool-eraser')));
+      await tester.pump();
+      return app;
+    }
+
+    Future<void> tapDay(WidgetTester tester, String day) async {
+      await tester.tap(find.text(day).first);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('is not sent', (tester) async {
+      final app = await paint(tester);
+      await tapDay(tester, '15');
+
+      await app.session.handleSessionExpired();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Iniciar sesión'), findsOneWidget);
+      expect(app.shifts.painted, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('is not sent again if it had failed', (tester) async {
+      final app = await paint(tester);
+      app.shifts.failPaintWith = _offline;
+      await tapDay(tester, '15');
+      await tester.pumpAndSettle();
+      expect(app.shifts.painted, hasLength(1));
+
+      await app.session.handleSessionExpired();
+      await tester.pumpAndSettle();
+
+      expect(app.shifts.painted, hasLength(1));
+    });
+
+    testWidgets('is not sent for the next user after a slow batch', (
+      tester,
+    ) async {
+      final app = await paint(tester);
+      final gate = app.shifts.paintGate = Completer<void>();
+      await tapDay(tester, '15');
+      await tester.pump(const Duration(seconds: 1));
+      await tapDay(tester, '16');
+      // "Listo": waits for that batch before sending the rest.
+      await tester.tap(find.text('Listo'));
+      await tester.pump();
+
+      await app.session.handleSessionExpired();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(app.shifts.painted, hasLength(1));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+  });
+
   group('a tap while saving', () {
     for (final MapEntry(key: name, value: startSaving) in _saves.entries) {
       testWidgets('$name opens it once saved, without asking', (tester) async {

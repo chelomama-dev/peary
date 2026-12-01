@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/api/api_exception.dart';
+import '../../../core/auth/auth_state.dart';
 import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
@@ -47,6 +48,9 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
   /// Kept to refresh the calendar once `ref` is gone (see [dispose]).
   late final ProviderContainer _container;
 
+  /// Outlives the screen while what is left is being sent.
+  late final ProviderSubscription<AsyncValue<AuthState>> _session;
+
   /// Something was sent since the calendar was last refreshed.
   bool _calendarStale = false;
 
@@ -75,6 +79,10 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     );
     _controller.addListener(_hideSolvedError);
     _container = ProviderScope.containerOf(context, listen: false);
+    _session = _container.listen(authStateProvider, (_, next) {
+      // What was painted must not go out with the next user's token.
+      if (next.value?.status == AuthStatus.signedOut) _controller.abandon();
+    });
     final types = ref.read(myShiftTypesProvider).value;
     if (types != null) _tool = _toolAmong(types);
     _lifecycle = AppLifecycleListener(
@@ -97,8 +105,8 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     final controller = _controller..removeListener(_hideSolvedError);
     _hideErrorSnackBar();
     if (controller.hasUnsavedChanges || controller.lastError != null) {
-      // Leaving some other way (sign out, a notification): save what's left,
-      // also what failed before, and tell if that doesn't work.
+      // Leaving some other way (a notification): save what's left, also what
+      // failed before, and tell if that doesn't work.
       controller.onError = null;
       _calendarStale = true;
       final messenger = _messenger;
@@ -107,11 +115,13 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
           if (error != null && messenger.mounted) {
             messenger.showSnackBar(SnackBar(content: Text(_notSaved(error))));
           }
+          _session.close();
           controller.dispose();
           _refreshCalendar();
         }),
       );
     } else {
+      _session.close();
       controller.dispose();
       _refreshCalendar();
     }
