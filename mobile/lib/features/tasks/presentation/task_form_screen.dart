@@ -86,6 +86,16 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
         _reminderMinutesBefore != original.reminderMinutesBefore;
   }
 
+  String get _draftText => [
+    _titleController.text,
+    if (_dueDate case final date?)
+      [
+        formatFullDate(date),
+        if (_dueTime case final time?) formatApiTime(time),
+      ].join(', '),
+    _notesController.text,
+  ].where((line) => line.trim().isNotEmpty).join('\n');
+
   void _showSnackBar(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -267,6 +277,14 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
       final provider = taskDetailProvider(widget.taskId!);
       ref.listen(provider, (_, next) => showRefreshed(next));
       final taskAsync = ref.watch(provider);
+      if (gone != null) {
+        return buildGone(
+          title: 'Tarea',
+          message: 'Esta tarea ya no está',
+          draft: _draftText,
+          onRetry: () => ref.invalidate(provider),
+        );
+      }
       // Once loaded, a refresh that fails must not take the form away.
       if (original == null) {
         return taskAsync.when(

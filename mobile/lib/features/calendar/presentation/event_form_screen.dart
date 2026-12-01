@@ -173,6 +173,19 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen>
     _reminder = event.reminderMinutesBefore;
   }
 
+  String get _draftText {
+    String when(DateTime date, TimeOfDay time) => [
+      formatFullDate(date),
+      if (!_allDay) formatApiTime(time),
+    ].join(', ');
+    return [
+      _titleController.text,
+      '${when(_startDate, _startTime)} – ${when(_endDate, _endTime)}',
+      _locationController.text,
+      _notesController.text,
+    ].where((line) => line.trim().isNotEmpty).join('\n');
+  }
+
   void _showSnackBar(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -395,6 +408,14 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen>
       final key = (groupId: widget.groupId, eventId: widget.eventId!);
       final eventAsync = ref.watch(eventDetailProvider(key));
       ref.listen(eventDetailProvider(key), (_, next) => showRefreshed(next));
+      if (gone != null) {
+        return buildGone(
+          title: 'Cita',
+          message: 'Esta cita ya no está',
+          draft: _draftText,
+          onRetry: () => ref.invalidate(eventDetailProvider(key)),
+        );
+      }
       if (original == null) {
         return eventAsync.when(
           loading: () => Scaffold(

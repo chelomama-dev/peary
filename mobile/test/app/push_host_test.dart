@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1491,6 +1492,123 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No se ha podido cargar el calendario'), findsNothing);
+    });
+  });
+
+  group('what is open has gone', () {
+    const notFound = ApiException(statusCode: 404, message: 'No está.');
+
+    /// What "Copiar" put on the clipboard.
+    String? copied;
+
+    setUp(() {
+      copied = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          });
+    });
+    tearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    testWidgets('a task says so, and comes back with "Reintentar"', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text(_boiler));
+      await tester.pumpAndSettle();
+      app.tasks.readError = notFound;
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      expect(find.text('Esta tarea ya no está'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(find.byTooltip('Eliminar tarea'), findsNothing);
+      expect(find.text('Copiar'), findsNothing);
+
+      app.tasks.readError = null;
+      await tester.tap(find.text('Reintentar'));
+      await tester.pumpAndSettle();
+      expect(_taskScreen(_boiler), findsOneWidget);
+    });
+
+    testWidgets('a task of a group the user left says so', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text(_boiler));
+      await tester.pumpAndSettle();
+      app.tasks.readError = notFound;
+      app.me.leftGroupId = DemoStore.casaGroupId;
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Esta tarea ya no está'), findsOneWidget);
+    });
+
+    testWidgets('a task with a draft lets it be copied', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text(_boiler));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Mi título');
+      await tester.enterText(find.byType(TextFormField).at(1), 'Mis notas');
+      app.tasks.readError = notFound;
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      expect(find.text('Esta tarea ya no está'), findsOneWidget);
+      expect(find.textContaining('Mis notas'), findsOneWidget);
+
+      await tester.tap(find.text('Copiar'));
+      await tester.pump();
+      expect(copied, contains('Mi título'));
+      expect(copied, contains('Mis notas'));
+      await tester.pumpAndSettle();
+
+      // A tap still asks: it is the only copy.
+      app.messaging.opened.add(_taskPush(_breadId));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
+
+    testWidgets('an event says so', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await _forms['an event']!(tester);
+      app.events.readError = notFound;
+
+      app.messaging.foreground.add(_eventPush());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Esta cita ya no está'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(find.byTooltip('Borrar cita'), findsNothing);
+      expect(find.text('Copiar'), findsNothing);
+    });
+
+    testWidgets('an event with a draft lets it be copied', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await _forms['an event']!(tester);
+      await tester.enterText(find.byType(TextFormField).first, 'Mi cita');
+      app.events.readError = notFound;
+
+      app.messaging.foreground.add(_eventPush());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copiar'));
+      await tester.pumpAndSettle();
+
+      expect(copied, contains('Mi cita'));
     });
   });
 

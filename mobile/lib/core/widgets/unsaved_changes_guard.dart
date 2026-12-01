@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../api/api_exception.dart';
+import 'error_view.dart';
 
 /// Tracks the open forms so programmatic navigation (such as tapping a push
 /// notification) can wait for their saves and ask before discarding edits.
@@ -70,12 +74,64 @@ mixin GuardedForm<W extends ConsumerStatefulWidget, Item> on ConsumerState<W> {
     fillIn(item);
   }
 
-  /// Shows newer data unless the user has edits of their own.
+  /// Why [original] is not there any more (deleted, or its group left).
+  ApiException? gone;
+
+  /// Shows newer data unless the user has edits of their own. A refresh that
+  /// fails changes nothing, unless it says that the item has [gone].
   void showRefreshed(AsyncValue<Item> next) {
-    if (next.isLoading || next.hasError || original == null) return;
-    if (hasUnsavedChanges) return;
-    setState(() => populate(next.value as Item));
+    if (next.isLoading || original == null) return;
+    if (next.hasError) {
+      final error = next.error;
+      if (error is! ApiException || !error.isNotFound) return;
+      setState(() => gone = error);
+      return;
+    }
+    setState(() {
+      gone = null;
+      if (!hasUnsavedChanges) populate(next.value as Item);
+    });
   }
+
+  /// Instead of the form, when its item has [gone]. What was not saved, the
+  /// [draft], is there to copy.
+  Widget buildGone({
+    required String title,
+    required String message,
+    required String draft,
+    required VoidCallback onRetry,
+  }) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        ErrorView(title: message, error: gone!, onRetry: onRetry),
+        if (hasUnsavedChanges)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Lo que no has guardado',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(draft),
+                  TextButton.icon(
+                    onPressed: () =>
+                        Clipboard.setData(ClipboardData(text: draft)),
+                    icon: const Icon(Icons.copy),
+                    label: const Text('Copiar'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 
   void _discard() {
     if (original case final item?) {
