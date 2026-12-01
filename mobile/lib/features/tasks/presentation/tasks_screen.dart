@@ -9,6 +9,7 @@ import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../../core/widgets/stale_notice.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../groups/presentation/group_switcher.dart';
@@ -238,6 +239,8 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                   .setAssignee(value);
             },
           ),
+          if (tasksAsync.value?.isStale ?? false)
+            StaleNotice(onRetry: _refresh),
           Expanded(
             child: tasksAsync.when(
               loading: () => const LoadingView(message: 'Cargando tareas…'),

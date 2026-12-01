@@ -291,6 +291,7 @@ class TasksListState {
     required this.nextCursor,
     this.isLoadingMore = false,
     this.loadMoreError,
+    this.isStale = false,
   });
 
   static const TasksListState empty = TasksListState(
@@ -303,6 +304,9 @@ class TasksListState {
   final bool isLoadingMore;
   final Object? loadMoreError;
 
+  /// The last refresh failed: what was saved before it may be missing.
+  final bool isStale;
+
   bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
 
   TasksListState copyWith({
@@ -310,6 +314,7 @@ class TasksListState {
     String? Function()? nextCursor,
     bool? isLoadingMore,
     Object? Function()? loadMoreError,
+    bool? isStale,
   }) {
     return TasksListState(
       items: items ?? this.items,
@@ -317,6 +322,7 @@ class TasksListState {
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       loadMoreError:
           loadMoreError != null ? loadMoreError() : this.loadMoreError,
+      isStale: isStale ?? this.isStale,
     );
   }
 }
@@ -399,8 +405,12 @@ class TasksListNotifier extends AsyncNotifier<TasksListState> {
         return null;
       }
     }
-    // Whoever asked for it tells the user; the list stays.
-    if (next.hasError && state.hasValue) return next.error;
+    // The list stays, saying that it is an old one.
+    final current = state.value;
+    if (next.hasError && current != null) {
+      state = AsyncData(current.copyWith(isLoadingMore: false, isStale: true));
+      return next.error;
+    }
     state = next;
     return next.hasError ? next.error : null;
   }
@@ -454,6 +464,7 @@ class TasksListNotifier extends AsyncNotifier<TasksListState> {
         TasksListState(
           items: merged,
           nextCursor: page.nextCursor,
+          isStale: latest.isStale,
         ),
       );
       return null;

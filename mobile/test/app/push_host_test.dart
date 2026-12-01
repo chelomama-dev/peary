@@ -1231,6 +1231,24 @@ void main() {
       expect(app.devices.calls, ['PUT install-1 android fid-1']);
     });
 
+    testWidgets('keeps everything when it can be read after all', (
+      tester,
+    ) async {
+      final app = _App();
+      app.auth.readError = StateError('keystore');
+      app.pushStore.current = PushStoreStatus.registered;
+      app.messaging.tray.add('mine');
+      await app.start(tester);
+
+      app.auth.readError = null;
+      app.container.invalidate(authStateProvider);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nueva tarea'), findsOneWidget);
+      expect(app.messaging.tray, ['mine']);
+      expect(app.messaging.native, ['register']);
+    });
+
     testWidgets('a tap still being read when nobody was signed in is not for '
         'whoever signs in', (tester) async {
       final app = _App(signedIn: false);
@@ -1463,7 +1481,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(_boiler), findsOneWidget);
-      expect(find.text('Reintentar'), findsNothing);
+      expect(find.text('Algo ha salido mal'), findsNothing);
     });
 
     testWidgets('pull to refresh keeps the task list and tells the error', (
@@ -1609,6 +1627,109 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(copied, contains('Mi cita'));
+    });
+  });
+
+  group('a save whose refresh fails', () {
+    const notice = 'Puede que falten los últimos cambios.';
+
+    testWidgets('a new task: says so until "Reintentar" works', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await _openNewTask(tester);
+      await tester.enterText(find.byType(TextFormField).first, 'Regar');
+      app.tasks.readError = _offline;
+      await _tapSave(tester, 'Crear tarea');
+      await tester.pumpAndSettle();
+      expect(find.text('Regar'), findsNothing);
+      expect(find.text(notice), findsOneWidget);
+
+      await tester.tap(find.text('Reintentar'));
+      await tester.pumpAndSettle();
+      expect(find.text(notice), findsOneWidget);
+
+      app.tasks.readError = null;
+      await tester.tap(find.text('Reintentar'));
+      await tester.pumpAndSettle();
+      expect(find.text(notice), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Regar'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Regar'), findsOneWidget);
+    });
+
+    testWidgets('a deleted task: says so', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text(_bread));
+      await tester.pumpAndSettle();
+      app.tasks.readError = _offline;
+      await tester.tap(find.byTooltip('Eliminar tarea'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(notice), findsOneWidget);
+    });
+
+    testWidgets('a task: completing another one does not take it away', (
+      tester,
+    ) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      app.tasks.readError = _offline;
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      expect(find.text(notice), findsOneWidget);
+
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tarea completada.'), findsOneWidget);
+      expect(find.text(notice), findsOneWidget);
+    });
+
+    testWidgets('a new event: says so until "Reintentar" works', (
+      tester,
+    ) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text('Calendario'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nueva cita'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Dentista');
+      app.events.readError = _offline;
+      await _tapSave(tester, 'Guardar cita');
+      await tester.pumpAndSettle();
+      expect(find.text('Dentista'), findsNothing);
+      expect(find.text(notice), findsOneWidget);
+
+      app.events.readError = null;
+      await tester.tap(find.text('Reintentar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dentista'), findsOneWidget);
+      expect(find.text(notice), findsNothing);
+    });
+
+    testWidgets('a deleted event: says so', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await _forms['an event']!(tester);
+      app.events.readError = _offline;
+      await tester.tap(find.byTooltip('Borrar cita'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Borrar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(notice), findsOneWidget);
     });
   });
 

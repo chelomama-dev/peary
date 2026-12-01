@@ -10,6 +10,7 @@ import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../../core/widgets/stale_notice.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../groups/presentation/group_switcher.dart';
@@ -307,6 +308,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               ],
             ),
           ),
+          if (dataAsync.hasError && dataAsync.hasValue)
+            SliverToBoxAdapter(
+              child: StaleNotice(onRetry: () => _refresh(key)),
+            ),
           ...dataAsync.when(
             skipLoadingOnRefresh: true,
             // A refresh that fails keeps what is there.

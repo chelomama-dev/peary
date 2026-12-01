@@ -633,6 +633,60 @@ void main() {
       expect(finalState.loadMoreError, isNull);
     });
 
+    test('a refresh that fails during loadMore lets it be tried again, and the '
+        'list stays stale', () async {
+      final store = DemoStore(now: DateTime(2026, 11, 25, 12, 0));
+      var firstPages = 0;
+      var page2 = Completer<TasksPage>();
+      final tasksRepo = _ControllableTasksRepository(
+        onListTasks: (
+          groupId, {
+          status = TaskStatus.open,
+          assignee,
+          cursor,
+          limit = 50,
+        }) async {
+          if (cursor != null) return page2.future;
+          if (++firstPages > 1) throw const ApiException(message: 'Sin red.');
+          return TasksPage(
+            items: [_makeTask(id: '1', title: 'Uno', dueDate: '2026-11-25')],
+            nextCursor: 'cursor',
+          );
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [
+          meRepositoryProvider.overrideWithValue(DemoMeRepository(store)),
+          groupsRepositoryProvider.overrideWithValue(
+            DemoGroupsRepository(store),
+          ),
+          tasksRepositoryProvider.overrideWithValue(tasksRepo),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(meProvider.future);
+      await container.read(tasksListProvider.future);
+      final notifier = container.read(tasksListProvider.notifier);
+
+      final dropped = notifier.loadMore();
+      expect(await notifier.refresh(), isA<ApiException>());
+      page2.complete(const TasksPage(items: [], nextCursor: null));
+      await dropped;
+      page2 = Completer()
+        ..complete(
+          TasksPage(
+            items: [_makeTask(id: '2', title: 'Dos', dueDate: '2026-11-26')],
+            nextCursor: null,
+          ),
+        );
+      await notifier.loadMore();
+
+      final list = container.read(tasksListProvider).value!;
+      expect(list.items.map((t) => t.taskId), ['1', '2']);
+      expect(list.isLoadingMore, isFalse);
+      expect(list.isStale, isTrue);
+    });
+
     test(
         'completeTask under me filter falls back to refresh when meProvider has not loaded',
         () async {
