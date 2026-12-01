@@ -38,6 +38,17 @@ class _LoggingAuthenticator extends FakeAuthenticator {
 
   final List<String> log;
 
+  /// Holds and fails reading the stored session.
+  Completer<void>? readGate;
+  Object? readError;
+
+  @override
+  Future<bool> isSignedIn() async {
+    await readGate?.future;
+    if (readError case final error?) throw error;
+    return super.isSignedIn();
+  }
+
   @override
   Future<void> signOut() {
     log.add('signOut');
@@ -214,9 +225,11 @@ class _App {
   late final RecordingShiftsRepository shifts;
   late ProviderContainer container;
 
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {bool settle = true}) async {
     await tester.pumpWidget(
       ProviderScope(
+        // Another start is another process.
+        key: UniqueKey(),
         retry: (retryCount, error) => null,
         overrides: [
           authenticatorProvider.overrideWithValue(auth),
@@ -242,7 +255,7 @@ class _App {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
   }
 
   AuthController get session => container.read(authStateProvider.notifier);
@@ -263,8 +276,13 @@ class _App {
   );
 }
 
-PushMessage _taskPush(String taskId, {String? groupId, String? type}) =>
-    PushMessage(
+PushMessage _taskPush(
+  String taskId, {
+  String? groupId,
+  String? type,
+  String? id,
+}) => PushMessage(
+      id: id,
       title: 'Lucía te ha asignado',
       body: 'Una tarea',
       data: {
@@ -912,6 +930,121 @@ void main() {
     );
   });
 
+  group('a tap replayed after the process died', () {
+    testWidgets('is ignored when it had started the app', (tester) async {
+      final app = _App();
+      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      await app.start(tester);
+      expect(_taskScreen(_boiler), findsOneWidget);
+
+      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      await app.start(tester);
+
+      expect(find.text('Nueva tarea'), findsOneWidget);
+      expect(_taskScreen(_boiler), findsNothing);
+    });
+
+    testWidgets('is ignored when it had opened in the background', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      app.messaging.opened.add(_taskPush(_boilerId, id: 'm-1'));
+      await tester.pumpAndSettle();
+
+      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      await app.start(tester);
+
+      expect(_taskScreen(_boiler), findsNothing);
+    });
+
+    testWidgets('is ignored for the next user too', (tester) async {
+      final app = _App()..me.userIdOverride = 'user-a';
+      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      await app.start(tester);
+      await app.session.signOut();
+      await tester.pumpAndSettle();
+      app.me.userIdOverride = 'user-b';
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      await app.start(tester);
+
+      expect(find.text('Nueva tarea'), findsOneWidget);
+      expect(_taskScreen(_boiler), findsNothing);
+    });
+
+    testWidgets('a new one opens', (tester) async {
+      final app = _App();
+      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      await app.start(tester);
+
+      app.messaging.initialMessage = _taskPush(_breadId, id: 'm-2');
+      await app.start(tester);
+
+      expect(_taskScreen(_bread), findsOneWidget);
+    });
+  });
+
+  group('a session that could not be read', () {
+    testWidgets('drops the tap that started the app', (tester) async {
+      final app = _App()..messaging.initialMessage = _taskPush(_boilerId);
+      app.auth.readError = StateError('keystore');
+      await app.start(tester);
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nueva tarea'), findsOneWidget);
+      expect(_taskScreen(_boiler), findsNothing);
+    });
+
+    testWidgets('drops a tap that came before it failed', (tester) async {
+      final app = _App();
+      final gate = app.auth.readGate = Completer<void>();
+      app.auth.readError = StateError('keystore');
+      await app.start(tester, settle: false);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsNothing);
+    });
+
+    testWidgets('drops a tap on the sign-in screen', (tester) async {
+      final app = _App();
+      app.auth.readError = StateError('keystore');
+      await app.start(tester);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pump();
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsNothing);
+    });
+
+    testWidgets('a tap still being read when nobody was signed in is not for '
+        'whoever signs in', (tester) async {
+      final app = _App(signedIn: false);
+      app.messaging.initialMessage = _taskPush(_boilerId);
+      final gate = app.messaging.initialMessageGate = Completer<void>();
+      await app.start(tester);
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsNothing);
+    });
+  });
+
   group('the screen is already open', () {
     for (final tap in [true, false]) {
       testWidgets('an untouched task shows the new data after a '
@@ -1389,6 +1522,28 @@ void main() {
 
       // After discarding, the form is gone, so the queued second tap opens.
       expect(_taskScreen(_bread), findsOneWidget);
+    });
+
+    testWidgets('a second tap while the discard dialog is open does not ask '
+        'again after «Seguir editando»', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      await _openNewTask(tester);
+      await tester.enterText(find.byType(TextFormField).first, 'Sin guardar');
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      app.messaging.opened.add(_taskPush(_breadId));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Seguir editando'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(_taskScreen('Sin guardar'), findsOneWidget);
+      // A later tap does ask.
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
     });
 
     testWidgets('dirty event form asks before navigating', (tester) async {

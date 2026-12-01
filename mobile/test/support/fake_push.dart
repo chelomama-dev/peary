@@ -154,4 +154,17 @@ class InMemoryPushStore implements PushStore {
   Future<void> setStatus(PushStoreStatus value) async {
     current = value;
   }
+
+  String? initialTap;
+  String? lastTap;
+
+  @override
+  Future<bool> claimInitialTap(String messageId) async {
+    if (messageId == initialTap || messageId == lastTap) return false;
+    initialTap = messageId;
+    return true;
+  }
+
+  @override
+  Future<void> rememberTap(String messageId) async => lastTap = messageId;
 }

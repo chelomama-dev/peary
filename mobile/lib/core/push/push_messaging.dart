@@ -2,7 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// A push notification as the app sees it.
 class PushMessage {
-  const PushMessage({this.data = const {}, this.title, this.body});
+  const PushMessage({this.id, this.data = const {}, this.title, this.body});
+
+  /// The provider's id of the message; not personal data.
+  final String? id;
 
   /// The payload that says which screen to open.
   final Map<String, dynamic> data;

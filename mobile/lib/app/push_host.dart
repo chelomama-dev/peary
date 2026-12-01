@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/auth/auth_state.dart';
 import '../core/push/push_messaging.dart';
 import '../core/push/push_registration.dart';
+import '../core/push/push_store.dart';
 import '../core/push/push_target.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../features/calendar/data/calendar_providers.dart';
@@ -52,6 +53,16 @@ class _PushHostState extends ConsumerState<PushHost> {
 
   AuthStatus? get _authStatus => ref.read(authStateProvider).value?.status;
 
+  /// Nobody is signed in, or it could not be read who is.
+  bool get _hasNoSession {
+    final auth = ref.read(authStateProvider);
+    return switch (auth.value?.status) {
+      AuthStatus.signedOut || AuthStatus.unconfigured => true,
+      null => auth.hasError,
+      _ => false,
+    };
+  }
+
   @override
   void initState() {
     super.initState();
@@ -60,7 +71,7 @@ class _PushHostState extends ConsumerState<PushHost> {
 
     _subscriptions
       ..add(messaging.onForegroundMessage.listen(_onForeground))
-      ..add(messaging.onMessageOpened.listen(_onTap));
+      ..add(messaging.onMessageOpened.listen(_onBackgroundTap));
     widget.router.routerDelegate.addListener(_openPendingSoon);
     _lifecycleListener = AppLifecycleListener(
       onResume: () {
@@ -83,9 +94,15 @@ class _PushHostState extends ConsumerState<PushHost> {
   }
 
   Future<void> _takeInitialMessage(PushMessaging messaging) async {
+    final session = _session;
     try {
       final message = await messaging.takeInitialMessage();
-      if (mounted && message != null) _onTap(message);
+      if (message == null) return;
+      final id = message.id;
+      if (id != null && !await ref.read(pushStoreProvider).claimInitialTap(id)) {
+        return;
+      }
+      if (mounted && session == _session) _onTap(message);
     } on Object catch (error) {
       debugPrint('Push initial message failed: ${error.runtimeType}');
     }
@@ -104,15 +121,16 @@ class _PushHostState extends ConsumerState<PushHost> {
     }
     _meSubscription?.close();
     _meSubscription = null;
-    if (status != AuthStatus.signedOut) return;
+    if (!_hasNoSession) return;
 
     if (previous?.value?.status == AuthStatus.signedIn) {
-      _session++;
       widget.messengerKey.currentState?.clearSnackBars();
     }
     // Always drop any pending tap when signed out so a different user who signs
     // in next cannot open the previous user's notification.
+    _session++;
     _pending = null;
+    if (status != AuthStatus.signedOut) return;
     unawaited(_registration.release());
   }
 
@@ -156,11 +174,19 @@ class _PushHostState extends ConsumerState<PushHost> {
       );
   }
 
-  void _onTap(PushMessage message) {
-    if (_authStatus == AuthStatus.signedOut ||
-        _authStatus == AuthStatus.unconfigured) {
-      return;
+  void _onBackgroundTap(PushMessage message) {
+    if (message.id case final id?) {
+      unawaited(
+        ref.read(pushStoreProvider).rememberTap(id).catchError((Object error) {
+          debugPrint('Push tap not remembered: ${error.runtimeType}');
+        }),
+      );
     }
+    _onTap(message);
+  }
+
+  void _onTap(PushMessage message) {
+    if (_hasNoSession) return;
     final target = PushTarget.fromData(message.data);
     if (target == null) return;
     _pending = target;
@@ -212,14 +238,21 @@ class _PushHostState extends ConsumerState<PushHost> {
     final guard = ref.read(unsavedChangesGuardProvider);
     final saved = await guard.settled();
     if (!mounted || session != _session || !_isReady) return;
-    if (!saved) return;
+    if (!saved) {
+      // Staying there: nor what was tapped meanwhile.
+      _pending = null;
+      return;
+    }
     if (guard.hasUnsavedChanges) {
       final navigatorContext =
           widget.router.routerDelegate.navigatorKey.currentContext;
       if (navigatorContext != null && navigatorContext.mounted) {
         final discarded = await confirmDiscardChanges(navigatorContext);
         if (!mounted || session != _session || !_isReady) return;
-        if (!discarded) return;
+        if (!discarded) {
+          _pending = null;
+          return;
+        }
         guard.discardAll();
       }
     }

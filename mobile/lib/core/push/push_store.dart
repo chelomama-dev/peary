@@ -24,6 +24,13 @@ abstract interface class PushStore {
   Future<PushStoreStatus> status();
 
   Future<void> setStatus(PushStoreStatus value);
+
+  /// Takes the notification whose tap started the app. `false` if it was
+  /// handled before: Android hands it out again when it recreates a killed app.
+  Future<bool> claimInitialTap(String messageId);
+
+  /// A notification tapped with the app in the background was handled.
+  Future<void> rememberTap(String messageId);
 }
 
 class SecurePushStore implements PushStore {
@@ -31,6 +38,11 @@ class SecurePushStore implements PushStore {
 
   static const _idKey = 'peary_installation_id_v1';
   static const _statusKey = 'peary_push_status_v1';
+
+  // Two, because it is the first one that Android keeps for the task, however
+  // many come later.
+  static const _initialTapKey = 'peary_push_initial_tap_v1';
+  static const _lastTapKey = 'peary_push_last_tap_v1';
 
   final FlutterSecureStorage _storage;
   Future<String>? _installationId;
@@ -77,6 +89,20 @@ class SecurePushStore implements PushStore {
       value == PushStoreStatus.none
       ? _storage.delete(key: _statusKey)
       : _storage.write(key: _statusKey, value: value.name);
+
+  @override
+  Future<bool> claimInitialTap(String messageId) async {
+    if (messageId == await _storage.read(key: _initialTapKey) ||
+        messageId == await _storage.read(key: _lastTapKey)) {
+      return false;
+    }
+    await _storage.write(key: _initialTapKey, value: messageId);
+    return true;
+  }
+
+  @override
+  Future<void> rememberTap(String messageId) =>
+      _storage.write(key: _lastTapKey, value: messageId);
 }
 
 final pushStoreProvider = Provider<PushStore>((ref) => SecurePushStore());
