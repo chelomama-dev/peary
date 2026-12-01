@@ -8,6 +8,7 @@ namespace Peary.Application.Reminders;
 /// <summary>What became of a reminder's message. Whatever it was, the message is done with.</summary>
 public enum ReminderOutcome
 {
+    /// <summary>Some phone got it, or may have.</summary>
     Sent,
 
     /// <summary>More than <see cref="SendReminderHandler.MaxDelay"/> late.</summary>
@@ -22,7 +23,7 @@ public enum ReminderOutcome
     /// <summary>The message came again.</summary>
     AlreadySent,
 
-    /// <summary>No member to tell, or none of them has a phone.</summary>
+    /// <summary>No member to tell, or none of them has a phone that works.</summary>
     NoRecipients,
 
     /// <summary>Firebase isn't configured.</summary>
@@ -53,9 +54,19 @@ public sealed class SendReminderHandler(
     /// <summary>The most one recipient can hold up the others.</summary>
     public TimeSpan RecipientTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
+    /// <summary>The most one message takes, all its recipients together. Shorter than the worker keeps its lock.</summary>
+    public TimeSpan MessageTimeout { get; init; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>The most that marking it takes, once sent and whatever the rest took.</summary>
+    public TimeSpan MarkTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
     /// <exception cref="ReminderNotSentException">It must be tried again.</exception>
-    public async Task<ReminderOutcome> HandleAsync(Reminder reminder, CancellationToken cancellationToken)
+    public async Task<ReminderOutcome> HandleAsync(Reminder reminder, CancellationToken stoppingToken)
     {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        timeout.CancelAfter(MessageTimeout);
+        var cancellationToken = timeout.Token;
+
         var now = time.UtcNow();
         if (now - reminder.At > MaxDelay)
         {
@@ -98,26 +109,27 @@ public sealed class SendReminderHandler(
                 [reminder.Kind == ReminderKind.Task ? "taskId" : "eventId"] = reminder.ItemId.ToString(),
             });
 
-        var (sent, failed) = (0, 0);
+        var (sent, failed) = (false, false);
         foreach (var userId in Recipients(item, group))
         {
-            switch (await SendAsync(push, userId, message, reminder, cancellationToken))
+            if (cancellationToken.IsCancellationRequested)
             {
-                case true:
-                    sent++;
-                    break;
-                case null:
-                    failed++;
-                    break;
+                failed = true;
+                break;
             }
+
+            var result = await SendAsync(push, userId, message, reminder, cancellationToken);
+            sent |= result.MayHaveArrived;
+            failed |= result.SomeFailed;
         }
 
-        if (sent == 0)
+        if (!sent)
         {
-            return failed == 0 ? ReminderOutcome.NoRecipients : throw new ReminderNotSentException();
+            return failed ? throw new ReminderNotSentException() : ReminderOutcome.NoRecipients;
         }
 
-        // Someone got it: trying again for the ones who failed would send it to everyone again
+        // Someone got it, or may have, even if the host is stopping or the time ran out: trying again for the ones who
+        // failed would send it to everyone again
         await MarkSentAsync(reminder);
         return ReminderOutcome.Sent;
     }
@@ -154,8 +166,7 @@ public sealed class SendReminderHandler(
     private static IEnumerable<Guid> Recipients(Item item, Group group) =>
         item.For.Count == 0 ? group.Members.Select(m => m.UserId) : item.For.Where(group.IsMember);
 
-    /// <returns>Whether they had a phone to send it to; null if it failed.</returns>
-    private async Task<bool?> SendAsync(
+    private async Task<UserPushResult> SendAsync(
         UserPush push, Guid userId, PushMessage message, Reminder reminder, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -164,22 +175,23 @@ public sealed class SendReminderHandler(
         {
             return await push.SendAsync(userId, message, timeout.Token);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception)
         {
             // Only the type: a message could echo a push token, a title or a name
             logger.LogWarning(
                 "Sending the reminder of {Kind} {ItemId} of group {GroupId} to user {UserId} failed: {ErrorType}.",
                 reminder.Kind, reminder.ItemId, reminder.GroupId, userId, exception.GetType().Name);
-            return null;
+            return new UserPushResult([PushOutcome.Failed]);
         }
     }
 
-    // Not the host's token, and no failure: the push is sent, so delivering the message again would send it again
+    // Not the message's time, nor the host's, and no failure: the push is sent, so delivering the message again would send it again
     private async Task MarkSentAsync(Reminder reminder)
     {
         try
         {
-            await reminders.MarkSentAsync(reminder, CancellationToken.None);
+            using var timeout = new CancellationTokenSource(MarkTimeout);
+            await reminders.MarkSentAsync(reminder, timeout.Token).WaitAsync(timeout.Token);
         }
         catch (Exception exception)
         {

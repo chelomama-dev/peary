@@ -16,20 +16,20 @@ public sealed class FakePushSender : IPushSender
     /// </summary>
     public ConcurrentDictionary<string, Func<Task<bool>>> Behaviours { get; } = new();
 
-    public async Task<IReadOnlyCollection<string>> SendAsync(
+    public async Task<IReadOnlyDictionary<string, PushOutcome>> SendAsync(
         IReadOnlyList<string> pushTokens, PushMessage message, CancellationToken cancellationToken)
     {
         _sent.Enqueue((pushTokens, message));
-        List<string> dead = [];
+        var outcomes = pushTokens.ToDictionary(t => t, _ => PushOutcome.Accepted);
         foreach (var token in pushTokens)
         {
             if (Behaviours.TryGetValue(token, out var behaviour) && await behaviour())
             {
-                dead.Add(token);
+                outcomes[token] = PushOutcome.Dead;
             }
         }
 
-        return dead;
+        return outcomes;
     }
 
     /// <summary>The sends that included any of these tokens, in order.</summary>

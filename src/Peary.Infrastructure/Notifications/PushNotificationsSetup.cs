@@ -1,6 +1,7 @@
 using FirebaseAdmin;
 using FirebaseAdmin.Messaging;
 using Google.Apis.Auth.OAuth2;
+using Google.Apis.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -45,7 +46,12 @@ internal static class PushNotificationsSetup
 
             // A name of its own: Firebase apps are global to the process
             var app = FirebaseApp.Create(
-                new AppOptions { Credential = account.ToGoogleCredential(), ProjectId = projectId },
+                new AppOptions
+                {
+                    Credential = account.ToGoogleCredential(),
+                    ProjectId = projectId,
+                    HttpClientFactory = new AttemptHttpClientFactory(),
+                },
                 $"peary-{Guid.NewGuid():N}");
             return FirebaseMessaging.GetMessaging(app);
         }
@@ -57,6 +63,12 @@ internal static class PushNotificationsSetup
                 $"({exception.GetType().Name}). Fix the path or the file, or remove the setting to run without push " +
                 "notifications.");
         }
+    }
+
+    private sealed class AttemptHttpClientFactory : HttpClientFactory
+    {
+        protected override HttpMessageHandler CreateHandler(CreateHttpClientArgs args) =>
+            new FcmAttemptHandler(base.CreateHandler(args));
     }
 
     /// <summary>One line at startup, so a missing setting doesn't pass for a push that got lost.</summary>

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Peary.Application.Common;
 using Peary.Application.Notifications;
 using Peary.Application.Reminders;
@@ -295,17 +296,142 @@ public class SendReminderTests
         Assert.All(_logger.Entries, e => Assert.DoesNotContain("Dentista", e.Message));
     }
 
+    // Trying again would send it again to the phone that has it
     [Fact]
-    public async Task AHostThatStops_IsNotAFailureOfARecipient()
+    public async Task OnePhoneOfARecipientThatGotIt_IsEnough()
+    {
+        AddPhone(_luis, "tablet");
+        _sender.Outcomes["tablet"] = PushOutcome.Failed;
+        var task = AddTask(_luis);
+
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        Assert.Equal(DueAt, task.ReminderSentFor);
+    }
+
+    [Fact]
+    public async Task WhenEveryPhoneIsRefused_NobodyGotIt()
+    {
+        _sender.Outcomes["luis"] = PushOutcome.Failed;
+        var task = AddTask(_luis);
+
+        await Assert.ThrowsAsync<ReminderNotSentException>(() => SendAsync(task));
+        Assert.Null(task.ReminderSentFor);
+    }
+
+    [Fact]
+    public async Task APhoneThatMayHaveGotIt_IsNotSentItAgain()
+    {
+        _sender.Outcomes["luis"] = PushOutcome.Unanswered;
+        var task = AddTask(_luis);
+
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        Assert.Equal(DueAt, task.ReminderSentFor);
+    }
+
+    [Fact]
+    public async Task ARecipientWithOnlyDeadPhones_IsNothingToRetry_AndTheyAreForgotten()
+    {
+        _sender.DeadTokens.Add("luis");
+        var task = AddTask(_luis);
+
+        Assert.Equal(ReminderOutcome.NoRecipients, await SendAsync(task));
+        Assert.Null(task.ReminderSentFor);
+        Assert.DoesNotContain(_store.Devices, d => d.UserId == _luis);
+    }
+
+    // It's sent: a failure here would send it again to the other phone
+    [Fact]
+    public async Task ADeadPhoneThatCannotBeForgotten_DoesNotUndoTheOthers()
+    {
+        AddPhone(_luis, "dead");
+        _sender.DeadTokens.Add("dead");
+        _store.FailRemovingDevices = new InvalidOperationException();
+
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(AddTask(_luis)));
+    }
+
+    // Delivering it again would send it again to the ones who have it
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AHostThatStops_OrTheTimeOut_InTheMiddle_MarksWhatWasSent_AndSendsNoMore(bool stops)
     {
         using var stopping = new CancellationTokenSource();
-        _sender.HangFor = _ => true;
-        stopping.CancelAfter(50);
+        var task = AddTask(assignee: null);
+        var handler = NewHandler(messageTimeout: stops ? null : TimeSpan.FromMilliseconds(200));
+        _sender.WhileSending = () =>
+        {
+            if (stops)
+            {
+                stopping.Cancel();
+            }
+            else
+            {
+                Thread.Sleep(400);
+            }
+        };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            NewHandler().HandleAsync(MessageOf(AddTask(_luis)), stopping.Token));
+        Assert.Equal(
+            ReminderOutcome.Sent,
+            await handler.HandleAsync(MessageOf(task), stopping.Token).WaitAsync(TimeSpan.FromSeconds(10)));
 
-        Assert.Empty(_logger.Entries);
+        Assert.Single(_sender.Sent);
+        Assert.Equal(DueAt, task.ReminderSentFor);
+        Assert.False(_reminders.MarkSentToken.IsCancellationRequested);
+        Assert.True(_reminders.MarkSentToken.CanBeCanceled);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AHostThatStops_OrTheTimeOut_BeforeAnyoneGotIt_IsRetried(bool stops)
+    {
+        using var stopping = new CancellationTokenSource();
+        var task = AddTask(assignee: null);
+        var handler = NewHandler(messageTimeout: stops ? null : TimeSpan.FromMilliseconds(200));
+        // The first one has no phone anymore; the others aren't tried
+        _sender.DeadTokens.Add("ana");
+        _sender.WhileSending = () =>
+        {
+            if (stops)
+            {
+                stopping.Cancel();
+            }
+            else
+            {
+                Thread.Sleep(400);
+            }
+        };
+
+        await Assert.ThrowsAsync<ReminderNotSentException>(() => handler.HandleAsync(MessageOf(task), stopping.Token));
+
+        Assert.Single(_sender.Sent);
+        Assert.Null(task.ReminderSentFor);
+    }
+
+    [Fact]
+    public async Task AMarkThatHangs_IsAbandoned()
+    {
+        _reminders.HangMarkSent = true;
+        var handler = new SendReminderHandler(
+            _store, _store, _store, _reminders, _time, _logger,
+            new UserPush(_store, _sender, NullLogger<UserPush>.Instance))
+        {
+            MarkTimeout = TimeSpan.FromMilliseconds(100),
+        };
+
+        Assert.Equal(
+            ReminderOutcome.Sent,
+            await handler.HandleAsync(MessageOf(AddTask(_luis)), default).WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public void TheLimits_AreFifteenSecondsEach_ThreeMinutesInAll_AndTenSecondsToMark()
+    {
+        var handler = NewHandler();
+        Assert.Equal(
+            (TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(10)),
+            (handler.RecipientTimeout, handler.MessageTimeout, handler.MarkTimeout));
     }
 
     [Fact]
@@ -330,12 +456,15 @@ public class SendReminderTests
     private Task<ReminderOutcome> SendAsync(Reminder reminder, TimeSpan? timeout = null) =>
         NewHandler(timeout).HandleAsync(reminder, CancellationToken.None);
 
-    private SendReminderHandler NewHandler(TimeSpan? timeout = null)
+    private SendReminderHandler NewHandler(TimeSpan? timeout = null, TimeSpan? messageTimeout = null)
     {
-        var push = new UserPush(_store, _sender);
-        return timeout is { } value
-            ? new SendReminderHandler(_store, _store, _store, _reminders, _time, _logger, push) { RecipientTimeout = value }
-            : new SendReminderHandler(_store, _store, _store, _reminders, _time, _logger, push);
+        var push = new UserPush(_store, _sender, NullLogger<UserPush>.Instance);
+        var defaults = new SendReminderHandler(_store, _store, _store, _reminders, _time, _logger, push);
+        return new SendReminderHandler(_store, _store, _store, _reminders, _time, _logger, push)
+        {
+            RecipientTimeout = timeout ?? defaults.RecipientTimeout,
+            MessageTimeout = messageTimeout ?? defaults.MessageTimeout,
+        };
     }
 
     private static Reminder MessageOf(TaskItem task) =>

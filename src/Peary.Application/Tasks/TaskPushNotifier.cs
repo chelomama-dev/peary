@@ -50,6 +50,7 @@ public sealed class TaskPushNotifier(
                 });
 
             await push.SendAsync(assigneeId, message, timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
         }
         catch (Exception exception)
         {

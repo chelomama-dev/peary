@@ -34,6 +34,8 @@ internal sealed class FakeReminderQueue : IReminderQueue
 internal sealed class FakeReminders(FakeStore store) : IReminderRepository
 {
     public Exception? FailMarkSent { get; set; }
+    public bool HangMarkSent { get; set; }
+    public CancellationToken MarkSentToken { get; private set; }
     public List<UncomputedReminder> Uncomputed { get; } = [];
     public List<(UncomputedReminder Reminder, DateTime At)> Computed { get; } = [];
 
@@ -43,15 +45,20 @@ internal sealed class FakeReminders(FakeStore store) : IReminderRepository
         return Task.CompletedTask;
     }
 
-    public Task MarkSentAsync(Reminder reminder, CancellationToken cancellationToken)
+    public async Task MarkSentAsync(Reminder reminder, CancellationToken cancellationToken)
     {
+        MarkSentToken = cancellationToken;
         if (FailMarkSent is not null)
         {
             throw FailMarkSent;
         }
 
+        if (HangMarkSent)
+        {
+            await Task.Delay(Timeout.Infinite, CancellationToken.None);
+        }
+
         Mark(reminder, nameof(TaskItem.ReminderSentFor));
-        return Task.CompletedTask;
     }
 
     public Task<IReadOnlyList<Reminder>> ListUnscheduledAsync(

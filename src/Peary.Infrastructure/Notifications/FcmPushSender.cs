@@ -8,47 +8,20 @@ namespace Peary.Infrastructure.Notifications;
 /// Pushes through Firebase Cloud Messaging, as a notification the phone shows by itself plus the data the app opens
 /// the right screen with (docs/api.md, "Push notifications").
 /// </summary>
+/// <param name="messaging">Of a Firebase app whose HTTP goes through <see cref="FcmAttemptHandler"/>.</param>
 public sealed class FcmPushSender(FirebaseMessaging messaging, ILogger<FcmPushSender> logger) : IPushSender
 {
     /// <summary>The app creates this notification channel; Android shows the notification on it.</summary>
     public const string AndroidChannelId = "peary_default";
 
-    /// <summary>The most FCM takes in one multicast.</summary>
-    private const int MaxTokensPerCall = 500;
-
-    public async Task<IReadOnlyCollection<string>> SendAsync(
+    public async Task<IReadOnlyDictionary<string, PushOutcome>> SendAsync(
         IReadOnlyList<string> pushTokens, PushMessage message, CancellationToken cancellationToken)
     {
-        List<string> dead = [];
-        List<string> errors = [];
-        foreach (var tokens in pushTokens.Chunk(MaxTokensPerCall))
-        {
-            var batch = await messaging.SendEachForMulticastAsync(ToFcm(tokens, message), cancellationToken);
+        // One by one, as the SDK's own multicast does: that one doesn't tell a phone that may have got it, when the
+        // time runs out, from one that didn't
+        var results = await Task.WhenAll(pushTokens.Select(t => SendAsync(t, message, cancellationToken)));
 
-            // One response per token, in the order sent
-            foreach (var (token, response) in tokens.Zip(batch.Responses))
-            {
-                if (response.IsSuccess)
-                {
-                    continue;
-                }
-
-                // Only this one. A bad message gets InvalidArgument, and a credential of another project gets
-                // SenderIdMismatch: our own mistake would forget every phone
-                if (response.Exception?.MessagingErrorCode is MessagingErrorCode.Unregistered)
-                {
-                    dead.Add(token);
-                }
-                else
-                {
-                    // The codes only: FCM's messages can echo what was sent
-                    errors.Add(response.Exception?.MessagingErrorCode?.ToString()
-                        ?? response.Exception?.ErrorCode.ToString()
-                        ?? "Unknown");
-                }
-            }
-        }
-
+        var errors = results.Select(r => r.Error).OfType<string>().ToList();
         if (errors.Count > 0)
         {
             logger.LogWarning(
@@ -56,13 +29,47 @@ public sealed class FcmPushSender(FirebaseMessaging messaging, ILogger<FcmPushSe
                 errors.Count, pushTokens.Count, string.Join(", ", errors.Distinct()));
         }
 
-        return dead;
+        return pushTokens.Zip(results).ToDictionary(p => p.First, p => p.Second.Outcome);
     }
 
-    private static MulticastMessage ToFcm(IReadOnlyList<string> tokens, PushMessage message) => new()
+    /// <returns>The outcome, and an error to log: the codes only, as FCM's messages can echo what was sent.</returns>
+    private async Task<(PushOutcome Outcome, string? Error)> SendAsync(
+        string pushToken, PushMessage message, CancellationToken cancellationToken)
+    {
+        var attempt = FcmAttemptHandler.Begin();
+        try
+        {
+            await messaging.SendAsync(ToFcm(pushToken, message), cancellationToken).WaitAsync(cancellationToken);
+            return (PushOutcome.Accepted, null);
+        }
+        catch (OperationCanceledException)
+        {
+            return attempt.Unanswered
+                ? (PushOutcome.Unanswered, nameof(PushOutcome.Unanswered))
+                : (PushOutcome.Failed, "TimedOut");
+        }
+        // Only this one. A bad message gets InvalidArgument, and a credential of another project gets
+        // SenderIdMismatch: our own mistake would forget every phone
+        catch (FirebaseMessagingException exception)
+            when (exception.MessagingErrorCode is MessagingErrorCode.Unregistered)
+        {
+            return (PushOutcome.Dead, null);
+        }
+        catch (FirebaseMessagingException exception)
+        {
+            return (
+                PushOutcome.Failed, exception.MessagingErrorCode?.ToString() ?? exception.ErrorCode.ToString());
+        }
+        catch (Exception exception)
+        {
+            return (PushOutcome.Failed, exception.GetType().Name);
+        }
+    }
+
+    private static Message ToFcm(string pushToken, PushMessage message) => new()
     {
         // The app registers Firebase Installation IDs (docs/api.md), not the deprecated registration tokens
-        Fids = tokens,
+        Fid = pushToken,
         Notification = new Notification { Title = message.Title, Body = message.Body },
         Data = message.Data,
         Android = new AndroidConfig
