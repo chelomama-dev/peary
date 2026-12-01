@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +11,14 @@ import 'api_exception.dart';
 
 const String _authRetriedExtraKey = '_pearyAuthRetried';
 const String _bestEffortAuthExtraKey = '_pearyBestEffortAuth';
+
+/// A file of up to 10 MB on a slow network: dio's send timeout covers the whole
+/// body, and the answer comes once the server has stored it.
+const Duration _uploadSendTimeout = Duration(minutes: 5);
+const Duration _uploadReceiveTimeout = Duration(minutes: 2);
+
+/// Between two chunks of a download, not for the whole of it.
+const Duration _downloadReceiveTimeout = Duration(minutes: 1);
 
 /// Builds the configured [Dio] instance.
 ///
@@ -140,7 +151,10 @@ Dio createDio({
           return;
         }
 
+        final data = error.requestOptions.data;
         final retryOptions = error.requestOptions.copyWith(
+          // A multipart body can only be sent once.
+          data: data is FormData ? data.clone() : data,
           headers: <String, dynamic>{
             ...error.requestOptions.headers,
             'Authorization': 'Bearer $refreshedToken',
@@ -248,6 +262,70 @@ class ApiClient {
     return _guard(() async {
       await dio.put<void>(path, data: data);
     });
+  }
+
+  Future<Map<String, dynamic>> postMultipart(
+    String path,
+    FormData data, {
+    ProgressCallback? onSendProgress,
+    CancelToken? cancelToken,
+  }) async {
+    return _guard(() async {
+      final response = await dio.post<Map<String, dynamic>>(
+        path,
+        data: data,
+        onSendProgress: onSendProgress,
+        cancelToken: cancelToken,
+        options: Options(
+          sendTimeout: _uploadSendTimeout,
+          receiveTimeout: _uploadReceiveTimeout,
+        ),
+      );
+      return _requireJsonMap(response);
+    });
+  }
+
+  /// The body of a file, whatever its type.
+  Future<Uint8List> getBytes(
+    String path, {
+    ProgressCallback? onReceiveProgress,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      final response = await dio.get<List<int>>(
+        path,
+        onReceiveProgress: onReceiveProgress,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: _downloadReceiveTimeout,
+          headers: const {'Accept': '*/*'},
+        ),
+      );
+      final data = response.data;
+      if (data == null) {
+        throw ApiException(
+          statusCode: response.statusCode,
+          message: 'La respuesta del servidor llegó vacía.',
+        );
+      }
+      return data is Uint8List ? data : Uint8List.fromList(data);
+    } on DioException catch (error) {
+      _decodeProblem(error.response);
+      throw ApiException.fromDioException(error);
+    }
+  }
+
+  /// With a bytes response, an error's ProblemDetails arrives as bytes too.
+  void _decodeProblem(Response<dynamic>? response) {
+    final data = response?.data;
+    if (response == null || data is! List<int>) return;
+    try {
+      response.data = jsonDecode(utf8.decode(data));
+    } on FormatException {
+      // Not ProblemDetails: the status says enough.
+      response.data = null;
+    }
   }
 
   Future<void> deleteNoContent(
