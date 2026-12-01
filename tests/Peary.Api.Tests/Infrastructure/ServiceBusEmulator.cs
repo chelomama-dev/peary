@@ -59,10 +59,3 @@ public sealed class ServiceBusEmulator : IAsyncLifetime
         File.Delete(_configPath);
     }
 }
-
-/// <summary>Apart from <see cref="ApiCollection"/>: only its tests need the emulator.</summary>
-[CollectionDefinition(Name)]
-public sealed class ServiceBusCollection : ICollectionFixture<ServiceBusEmulator>
-{
-    public const string Name = "ServiceBus";
-}

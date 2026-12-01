@@ -8,6 +8,7 @@ using Peary.Infrastructure.BackgroundJobs;
 using Peary.Infrastructure.Notifications;
 using Peary.Infrastructure.Persistence;
 using Peary.Infrastructure.Persistence.Repositories;
+using Peary.Infrastructure.Reminders;
 
 namespace Peary.Infrastructure;
 
@@ -38,6 +39,7 @@ public static class DependencyInjection
         builder.Services.AddHostedService<ExpiredInvitationsPurger>();
 
         builder.AddFirebasePushNotifications();
+        builder.AddServiceBusReminders();
 
         return builder;
     }

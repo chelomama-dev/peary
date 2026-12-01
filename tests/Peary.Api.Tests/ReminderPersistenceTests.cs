@@ -236,6 +236,8 @@ public class ReminderPersistenceTests(PearyApiFactory factory)
     {
         var ana = factory.CreateUser();
         var group = await ana.CreateGroupAsync();
+        // Nothing but the test marks its rows
+        factory.Reminders.Behaviours[group.GroupId] = () => throw new TimeoutException();
         var created = kind == ReminderKind.Task ? await CreateTaskAsync(ana, group) : await CreateEventAsync(ana, group);
         return (ana, group, new Reminder(kind, group.GroupId, created.Id, At));
     }
