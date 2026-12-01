@@ -1,8 +1,11 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/config.dart';
+import '../../../core/demo/demo_store.dart';
 import 'attachment_dtos.dart';
 
 /// A file ready to be uploaded: a photo already shrunk and without metadata,
@@ -110,3 +113,56 @@ class HttpAttachmentsRepository implements AttachmentsRepository {
     };
   }
 }
+
+/// In memory, for `DEMO=true`.
+class DemoAttachmentsRepository implements AttachmentsRepository {
+  const DemoAttachmentsRepository(this._store);
+
+  final DemoStore _store;
+
+  @override
+  Future<List<Attachment>> list(String groupId, String taskId) async =>
+      _store.listAttachments(groupId, taskId);
+
+  @override
+  Future<Attachment> upload(
+    String groupId,
+    String taskId,
+    AttachmentFile file, {
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final created =
+        _store.addAttachment(groupId, taskId, file.fileName, file.bytes);
+    onProgress?.call(1);
+    return created;
+  }
+
+  @override
+  Future<Uint8List> download(
+    String groupId,
+    String taskId,
+    String attachmentId, {
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final bytes = _store.attachmentContent(groupId, taskId, attachmentId);
+    onProgress?.call(1);
+    return bytes;
+  }
+
+  @override
+  Future<void> delete(
+    String groupId,
+    String taskId,
+    String attachmentId,
+  ) async =>
+      _store.deleteAttachment(groupId, taskId, attachmentId);
+}
+
+final attachmentsRepositoryProvider = Provider<AttachmentsRepository>((ref) {
+  if (ref.watch(appConfigProvider).demoMode) {
+    return DemoAttachmentsRepository(ref.watch(demoStoreProvider));
+  }
+  return HttpAttachmentsRepository(ref.watch(apiClientProvider));
+});

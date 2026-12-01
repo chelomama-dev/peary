@@ -2,9 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image/image.dart' as img;
 
 import '../api/api_exception.dart';
 import '../formatting/date_formatting.dart';
+import '../../features/attachments/data/attachment_dtos.dart';
 import '../../features/calendar/data/event_dtos.dart';
 import '../../features/calendar/data/event_validation.dart';
 import '../../features/calendar/data/shift_dtos.dart';
@@ -16,12 +18,13 @@ import '../../features/tasks/data/task_dtos.dart';
 import '../../features/tasks/data/task_grouping.dart';
 import '../../features/tasks/data/task_validation.dart';
 
+part 'demo_attachments.dart';
 part 'demo_calendar.dart';
 
 /// Shared in-memory store backing the demo repositories when `DEMO=true`.
 ///
 /// All fixtures are made up and shaped after the examples in `docs/api.md`.
-class DemoStore with _DemoCalendar {
+class DemoStore with _DemoCalendar, _DemoAttachments {
   DemoStore({
     DateTime? now,
     DateTime Function()? clock,
@@ -29,6 +32,7 @@ class DemoStore with _DemoCalendar {
   })  : _fixedNow = now,
         _clockProvider = clock {
     _seed(startWithoutGroups: startWithoutGroups);
+    _seedAttachments();
     _seedCalendar(withGroups: !startWithoutGroups);
   }
 
@@ -57,6 +61,7 @@ class DemoStore with _DemoCalendar {
   final Map<String, GroupDetail> _invitedGroups = {};
   final List<PendingInvitation> _invitations = [];
   final Map<String, List<GroupInvitation>> _groupInvitationsByGroup = {};
+  @override
   final Map<String, List<TaskItem>> _tasksByGroup = {};
   final Map<String, int> _taskSeriesDayOfMonth = {};
   final Map<String, String> _taskNextTaskId = {};
@@ -535,6 +540,7 @@ class DemoStore with _DemoCalendar {
       final removedTasks = _tasksByGroup.remove(groupId);
       if (removedTasks != null) {
         for (final task in removedTasks) {
+          _removeAttachmentsOf(task.taskId);
           _taskSeriesDayOfMonth.remove(task.taskId);
           _taskNextTaskId.remove(task.taskId);
         }
@@ -581,6 +587,7 @@ class DemoStore with _DemoCalendar {
             completedBy: task.completedBy,
             createdBy: task.createdBy,
             createdAt: task.createdAt,
+            attachmentCount: task.attachmentCount,
             updatedAt: nowUtc,
           );
         }
@@ -848,6 +855,7 @@ class DemoStore with _DemoCalendar {
     );
   }
 
+  @override
   TaskItem getTask(String groupId, String taskId) {
     final tasks = _requireGroupTasks(groupId);
     for (final task in tasks) {
@@ -985,6 +993,7 @@ class DemoStore with _DemoCalendar {
       completedBy: existing.completedBy,
       createdBy: existing.createdBy,
       createdAt: existing.createdAt,
+      attachmentCount: existing.attachmentCount,
       updatedAt: _now.toUtc(),
     );
     tasks[index] = updated;
@@ -1015,6 +1024,7 @@ class DemoStore with _DemoCalendar {
       );
     }
     tasks.removeAt(index);
+    _removeAttachmentsOf(taskId);
     _taskSeriesDayOfMonth.remove(taskId);
     _taskNextTaskId.remove(taskId);
   }
@@ -1058,6 +1068,7 @@ class DemoStore with _DemoCalendar {
       completedBy: caller,
       createdBy: existing.createdBy,
       createdAt: existing.createdAt,
+      attachmentCount: existing.attachmentCount,
       updatedAt: nowUtc,
     );
     tasks[index] = completed;
@@ -1143,6 +1154,7 @@ class DemoStore with _DemoCalendar {
       completedBy: null,
       createdBy: existing.createdBy,
       createdAt: existing.createdAt,
+      attachmentCount: existing.attachmentCount,
       updatedAt: _now.toUtc(),
     );
     tasks[index] = reopened;
