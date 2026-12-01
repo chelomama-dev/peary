@@ -31,7 +31,6 @@ class _Storage implements TokenStorage {
 /// Entra, with a refresh token it no longer accepts unless [refreshed] is set.
 class _Oidc implements OidcClient {
   String? refreshed;
-  Completer<void>? refreshGate;
 
   final endedSessions = <String>[];
   Object? endSessionError;
@@ -47,7 +46,6 @@ class _Oidc implements OidcClient {
     required List<String> scopes,
   }) async {
     refreshes++;
-    await refreshGate?.future;
     if (refreshed case final token?) return OidcTokenResult(accessToken: token);
     throw const AuthException('caducada', isSessionExpired: true);
   }
@@ -167,7 +165,7 @@ void main() {
     expect(adapter.requests, isEmpty);
   });
 
-  test('an expired access token is refreshed to stop the notifications', () async {
+  test('an expired access token is not refreshed to stop the notifications', () async {
     await start(accessTokenExpiry: now.subtract(const Duration(hours: 1)));
     oidc.refreshed = 'access-2';
     final states = <AuthState?>[];
@@ -175,32 +173,12 @@ void main() {
 
     await controller().signOut();
 
-    expect(adapter.requests, ['DELETE Bearer access-2']);
+    // It could still be under way when the browser has to end the session.
+    expect(oidc.refreshes, 0);
+    expect(adapter.requests, isEmpty);
     expect(oidc.endedSessions, ['id-1']);
     expect(storage.session, isNull);
     expect(states, [signedOut]);
-  });
-
-  testWidgets('a refresh that never answers does not hold the sign-out', (
-    tester,
-  ) async {
-    await start(accessTokenExpiry: now.subtract(const Duration(hours: 1)));
-    final gate = oidc.refreshGate = Completer<void>();
-    oidc.refreshed = 'access-2';
-
-    unawaited(controller().signOut());
-    await tester.pump(const Duration(seconds: 4));
-    expect(container.read(authStateProvider).value, isNot(signedOut));
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
-    expect(container.read(authStateProvider).value, signedOut);
-    expect(oidc.endedSessions, ['id-1']);
-
-    // Too late: it neither brings the session back nor sends anything.
-    gate.complete();
-    await tester.pump();
-    expect(storage.session, isNull);
-    expect(adapter.requests, isNot(contains(startsWith('DELETE'))));
   });
 
   testWidgets('a browser that never answers does not hold the sign-out', (

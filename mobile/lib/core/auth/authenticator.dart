@@ -48,11 +48,14 @@ class AuthConfigurationException implements Exception {
 /// (Microsoft Entra External ID) stays isolated from the rest of the app.
 abstract interface class Authenticator {
   /// Returns an access token for the Peary API, refreshing silently when
-  /// expired or when [forceRefresh] is `true`.
+  /// expired or when [forceRefresh] is `true`, unless [allowRefresh] is `false`.
   ///
   /// Returns `null` when no session is available (or in anonymous/demo setups
   /// that do not attach a bearer token).
-  Future<String?> getAccessToken({bool forceRefresh = false});
+  Future<String?> getAccessToken({
+    bool forceRefresh = false,
+    bool allowRefresh = true,
+  });
 
   Future<bool> isSignedIn();
 
@@ -80,7 +83,10 @@ class FakeAuthenticator implements Authenticator {
   bool _signedIn;
 
   @override
-  Future<String?> getAccessToken({bool forceRefresh = false}) async =>
+  Future<String?> getAccessToken({
+    bool forceRefresh = false,
+    bool allowRefresh = true,
+  }) async =>
       _signedIn ? accessToken : null;
 
   @override
@@ -111,7 +117,10 @@ class UnconfiguredAuthenticator implements Authenticator {
   const UnconfiguredAuthenticator();
 
   @override
-  Future<String?> getAccessToken({bool forceRefresh = false}) async => null;
+  Future<String?> getAccessToken({
+    bool forceRefresh = false,
+    bool allowRefresh = true,
+  }) async => null;
 
   @override
   Future<bool> isSignedIn() async => false;

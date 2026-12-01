@@ -370,12 +370,19 @@ class EntraAuthenticator implements Authenticator {
   }
 
   @override
-  Future<String?> getAccessToken({bool forceRefresh = false}) async {
+  Future<String?> getAccessToken({
+    bool forceRefresh = false,
+    bool allowRefresh = true,
+  }) async {
     final session = await _loadSession();
     if (session == null) return null;
 
     if (!forceRefresh && session.isAccessTokenValid(_now(), _expiryLeeway)) {
       return session.accessToken;
+    }
+
+    if (!allowRefresh) {
+      return null;
     }
 
     if (!session.hasRefreshToken) {
