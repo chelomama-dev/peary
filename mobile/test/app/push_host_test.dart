@@ -15,6 +15,7 @@ import 'package:peary/core/formatting/date_formatting.dart';
 import 'package:peary/core/push/devices_repository.dart';
 import 'package:peary/core/push/push_messaging.dart';
 import 'package:peary/core/push/push_store.dart';
+import 'package:peary/features/attachments/data/attachments_repository.dart';
 import 'package:peary/features/calendar/data/event_dtos.dart';
 import 'package:peary/features/calendar/data/events_repository.dart';
 import 'package:peary/features/calendar/data/shifts_repository.dart';
@@ -265,6 +266,9 @@ class _App {
           meRepositoryProvider.overrideWithValue(me),
           groupsRepositoryProvider.overrideWithValue(groups),
           tasksRepositoryProvider.overrideWithValue(tasks),
+          attachmentsRepositoryProvider.overrideWithValue(
+            DemoAttachmentsRepository(store),
+          ),
           invitationsRepositoryProvider.overrideWithValue(
             DemoInvitationsRepository(store),
           ),

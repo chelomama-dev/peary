@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/attachments/data/attachment_session.dart';
 import '../../features/calendar/data/calendar_providers.dart';
 import '../../features/groups/data/groups_repository.dart';
 import '../../features/invitations/data/invitations_repository.dart';
@@ -96,7 +97,8 @@ class AuthController extends AsyncNotifier<AuthState> {
     // DELETE is running, which would otherwise skip Entra's browser endSession.
     final idTokenHint = await authenticator.currentIdToken();
     // First, while the token is still valid: stop this user's notifications
-    // to this phone. Best effort, it never keeps the user signed in.
+    // to this phone and cancel any in-flight attachment transfers. Best effort.
+    ref.read(attachmentSessionProvider).end();
     await ref.read(pushRegistrationProvider).signOut();
     try {
       await authenticator.signOut(idTokenHint: idTokenHint);
@@ -129,6 +131,7 @@ class AuthController extends AsyncNotifier<AuthState> {
         sessionExpired: sessionExpired,
       ),
     );
+    ref.read(attachmentSessionProvider).end();
     ref.read(meProvider.notifier).reset();
     ref.invalidate(selectedGroupIdProvider);
     ref.invalidate(currentGroupIdProvider);

@@ -80,6 +80,7 @@ class TaskItem {
     required this.createdBy,
     required this.createdAt,
     required this.updatedAt,
+    this.attachmentCount = 0,
   });
 
   factory TaskItem.fromJson(Map<String, dynamic> json) =>
@@ -98,6 +99,10 @@ class TaskItem {
 
   final TaskRecurrence recurrence;
   final int? reminderMinutesBefore;
+
+  /// Read only. Defaults to none for an API that doesn't send it yet.
+  @JsonKey(defaultValue: 0)
+  final int attachmentCount;
   final TaskStatus status;
   final DateTime? completedAt;
   final TaskUserRef? completedBy;

@@ -7,6 +7,7 @@ import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../../core/widgets/unsaved_changes_guard.dart';
+import '../../attachments/presentation/task_attachments_section.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../data/task_dtos.dart';
@@ -633,6 +634,15 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
               ),
             ),
             if (existingTask != null) ...[
+              if (ref.watch(currentGroupIdProvider) case final groupId?) ...[
+                const SizedBox(height: 24),
+                const Divider(),
+                const SizedBox(height: 12),
+                TaskAttachmentsSection(
+                  groupId: groupId,
+                  taskId: existingTask.taskId,
+                ),
+              ],
               const SizedBox(height: 24),
               const Divider(),
               const SizedBox(height: 8),
