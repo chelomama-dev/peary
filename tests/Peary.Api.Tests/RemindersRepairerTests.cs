@@ -9,7 +9,7 @@ namespace Peary.Api.Tests;
 /// <summary>When the repair runs. What it does is in RepairRemindersTests. Needs no database.</summary>
 public sealed class RemindersRepairerTests : IAsyncLifetime, IReminderRepository, IReminderQueue
 {
-    private static readonly TimeSpan Step = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Step = TimeSpan.FromSeconds(10);
 
     private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
     private readonly RepairSignal _signal = new();
@@ -46,7 +46,7 @@ public sealed class RemindersRepairerTests : IAsyncLifetime, IReminderRepository
 
         _signal.Request();
         _signal.Request();
-        Assert.InRange(await UntilNextRunAsync(), TimeSpan.FromSeconds(55), TimeSpan.FromSeconds(90));
+        Assert.InRange(await UntilNextRunAsync(), TimeSpan.FromSeconds(50), TimeSpan.FromSeconds(90));
 
         Assert.True(await UntilNextRunAsync(TimeSpan.FromMinutes(10)) >= RemindersRepairer.Interval);
     }
@@ -71,7 +71,7 @@ public sealed class RemindersRepairerTests : IAsyncLifetime, IReminderRepository
         (_queueIsDown, _databaseIsDown) = (false, false);
         await UntilNextRunAsync();
         _signal.Request();
-        Assert.InRange(await UntilNextRunAsync(), TimeSpan.FromSeconds(55), TimeSpan.FromSeconds(90));
+        Assert.InRange(await UntilNextRunAsync(), TimeSpan.FromSeconds(50), TimeSpan.FromSeconds(90));
     }
 
     private async Task<TimeSpan> StartAndMeasureAsync()

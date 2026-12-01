@@ -32,6 +32,8 @@ public sealed partial class ReminderWorker(
                 ReceiveMode = ServiceBusReceiveMode.PeekLock,
                 AutoCompleteMessages = false,
                 MaxConcurrentCalls = 1,
+                // More than a message takes (SendReminderHandler) and waits to be retried
+                MaxAutoLockRenewalDuration = TimeSpan.FromMinutes(5),
             });
         processor.ProcessMessageAsync += HandleAsync;
         processor.ProcessErrorAsync += args =>
@@ -56,7 +58,17 @@ public sealed partial class ReminderWorker(
     /// <summary>One message. Never throws because of it.</summary>
     public async Task HandleAsync(ProcessMessageEventArgs args)
     {
-        var reminder = ReminderMessage.TryParse(args.Message.Body);
+        Reminder? reminder;
+        try
+        {
+            reminder = ReminderMessage.TryParse(args.Message.Body);
+        }
+        catch (NotSupportedException)
+        {
+            // Its body isn't bytes
+            reminder = null;
+        }
+
         if (reminder is null)
         {
             LogMalformed(args.Message.SequenceNumber);
