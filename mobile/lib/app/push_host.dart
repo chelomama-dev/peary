@@ -111,6 +111,10 @@ class _PushHostState extends ConsumerState<PushHost> {
   void _onAuth(AsyncValue<AuthState>? previous, AsyncValue<AuthState> next) {
     final status = next.value?.status;
     if (status == AuthStatus.signedIn) {
+      if (previous?.value?.status == AuthStatus.signedOut) {
+        // What came in since the sign-out was for the previous user.
+        unawaited(_registration.clearNotifications());
+      }
       // Only now: listening while signed out would call /api/me.
       _meSubscription ??= ref.listenManual(
         meProvider,
@@ -143,11 +147,14 @@ class _PushHostState extends ConsumerState<PushHost> {
   void _onForeground(PushMessage message) {
     if (!mounted || _authStatus != AuthStatus.signedIn) return;
     final target = PushTarget.fromData(message.data);
-    if (_isReady) {
+    // Only the open group is on screen. Before the app is ready there is none.
+    final groupId = ref.read(currentGroupIdProvider);
+    if ((message.data['groupId'] ?? groupId) == groupId) {
       switch (target) {
         case TaskPushTarget(:final taskId):
           unawaited(ref.read(tasksListProvider.notifier).refresh());
           ref.invalidate(taskDetailProvider(taskId));
+          ref.invalidate(calendarMonthProvider);
         case EventPushTarget(:final groupId, :final eventId):
           ref.invalidate(calendarMonthProvider);
           ref.invalidate(

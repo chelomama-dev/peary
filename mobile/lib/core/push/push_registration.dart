@@ -112,7 +112,7 @@ class PushRegistration {
     if (_messaging.platform == null) return;
     _signingOut = false;
     _endSession();
-    unawaited(_clearNotifications());
+    unawaited(clearNotifications());
     await _onProvider(() async {
       if (await _readStatusToRelease() == PushStoreStatus.none) return;
       await _unregisterFromProvider();
@@ -139,7 +139,7 @@ class PushRegistration {
     await _store.setStatus(PushStoreStatus.none);
   }
 
-  Future<void> _clearNotifications() async {
+  Future<void> clearNotifications() async {
     try {
       await _messaging.clearNotifications();
     } on Object catch (error) {

@@ -24,6 +24,9 @@ class FakePushMessaging implements PushMessaging {
   Object? unregisterError;
   int permissionRequests = 0;
   int notificationClears = 0;
+
+  /// Notifications waiting in the system tray.
+  final tray = <String>[];
   Object? clearError;
 
   /// While set, the next calls wait for it before finishing.
@@ -72,6 +75,7 @@ class FakePushMessaging implements PushMessaging {
   @override
   Future<void> clearNotifications() async {
     notificationClears++;
+    tray.clear();
     if (clearError case final error?) throw error;
   }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:peary/app/app.dart';
@@ -352,6 +353,32 @@ Future<void> _fillInShiftType(WidgetTester tester) async {
   await tester.enterText(find.byType(TextFormField).at(1), 'B');
 }
 
+/// How to open each form.
+final _forms = <String, Future<void> Function(WidgetTester tester)>{
+  'a new task': _openNewTask,
+  'a task': (tester) async {
+    await tester.tap(find.text(_bread));
+    await tester.pumpAndSettle();
+  },
+  'a new event': _openNewEvent,
+  'an event': (tester) async {
+    await _openNewEvent(tester);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    final router = GoRouter.of(tester.element(find.text('Nueva cita')));
+    unawaited(
+      router.push('/groups/${DemoStore.casaGroupId}/events/$_tutoriaId'),
+    );
+    await tester.pumpAndSettle();
+  },
+  'a new shift type': _openNewShiftType,
+  'a shift type': (tester) async {
+    await _openShiftTypes(tester);
+    await tester.tap(find.text('Noche'));
+    await tester.pumpAndSettle();
+  },
+};
+
 final _saves = <String, _Saving>{
   'a new task': (tester, app, {error}) async {
     await _openNewTask(tester);
@@ -463,6 +490,45 @@ void main() {
 
       expect(app.log, ['DELETE install-1', 'signOut', 'unregister']);
       expect(find.text('Iniciar sesión'), findsOneWidget);
+    });
+
+    testWidgets('signing out takes the notice on screen away', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      expect(find.text('Ver'), findsOneWidget);
+
+      await app.session.signOut();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('signing in clears the tray of what came in meanwhile', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      await app.session.signOut();
+      await tester.pumpAndSettle();
+      app.messaging.tray.add('late');
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      expect(app.messaging.tray, isEmpty);
+    });
+
+    testWidgets('starting the app signed in leaves the tray alone', (
+      tester,
+    ) async {
+      final app = _App();
+      app.messaging.tray.add('mine');
+
+      await app.start(tester);
+
+      expect(app.messaging.tray, ['mine']);
     });
 
     testWidgets('signing out works offline', (tester) async {
@@ -595,6 +661,76 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(app.events.listEventsCalls, greaterThan(listBefore));
+    });
+  });
+
+  group('what a foreground push refreshes', () {
+    testWidgets('a task push, the calendar too', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text('Calendario'));
+      await tester.pumpAndSettle();
+      app.store.createTask(
+        DemoStore.casaGroupId,
+        CreateTaskRequest(
+          title: 'Sacar la basura',
+          dueDate: formatApiDate(todayInTimeZone('Europe/Madrid')),
+        ),
+      );
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Sacar la basura', skipOffstage: false),
+        findsOneWidget,
+      );
+    });
+
+    for (final type in ['taskAssigned', 'somethingNew']) {
+      testWidgets('$type of another group, not this group\'s list', (
+        tester,
+      ) async {
+        final app = _App();
+        await app.start(tester);
+        app.store.createTask(
+          DemoStore.casaGroupId,
+          const CreateTaskRequest(
+            title: 'Sacar la basura',
+            dueDate: '2026-11-20',
+          ),
+        );
+
+        app.messaging.foreground.add(
+          _taskPush('t-1', groupId: DemoStore.playaGroupId, type: type),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sacar la basura'), findsNothing);
+
+        app.messaging.foreground.add(_taskPush('t-1', type: type));
+        await tester.pumpAndSettle();
+        expect(find.text('Sacar la basura'), findsOneWidget);
+      });
+    }
+
+    testWidgets('nothing without a group yet', (tester) async {
+      final app = _App(
+        store: DemoStore(
+          now: DateTime(2026, 11, 28, 12),
+          startWithoutGroups: true,
+        ),
+      );
+      await app.start(tester);
+      app.tasks.readError = _offline;
+
+      app.messaging.foreground.add(
+        _taskPush('t-1', groupId: DemoStore.abuelaGroupId),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lucía te ha asignado\nUna tarea'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -1432,6 +1568,60 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  for (final MapEntry(key: name, value: open) in _forms.entries) {
+    group('$name on screen', () {
+      testWidgets('with edits, asks before opening a tap', (tester) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        await open(tester);
+        await tester.enterText(find.byType(TextFormField).first, 'Borrador');
+
+        app.messaging.opened.add(_taskPush(_boilerId));
+        await tester.pumpAndSettle();
+        expect(find.text('¿Descartar los cambios?'), findsOneWidget);
+        await tester.tap(find.text('Descartar'));
+        await tester.pumpAndSettle();
+
+        expect(_taskScreen(_boiler), findsOneWidget);
+      });
+
+      testWidgets('untouched, opens a tap at once', (tester) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        await open(tester);
+        expect(find.byType(TextFormField), findsWidgets);
+
+        app.messaging.opened.add(_taskPush(_boilerId));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(_taskScreen(_boiler), findsOneWidget);
+      });
+
+      testWidgets('once left with edits, has nothing to ask about', (
+        tester,
+      ) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        await open(tester);
+        await tester.enterText(find.byType(TextFormField).first, 'Borrador');
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+        expect(_taskScreen('Borrador'), findsNothing);
+
+        app.messaging.opened.add(_taskPush(_boilerId));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(_taskScreen(_boiler), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    });
+  }
 
   group('unsaved changes guard', () {
     testWidgets('dirty task form asks before navigating; cancelling keeps it', (
