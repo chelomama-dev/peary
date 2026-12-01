@@ -215,6 +215,8 @@ internal sealed class FakePushSender : IPushSender
     public List<(IReadOnlyList<string> Tokens, PushMessage Message)> Sent { get; } = [];
     public HashSet<string> DeadTokens { get; } = [];
     public Exception? Failure { get; set; }
+    public Func<IReadOnlyList<string>, Exception?> FailFor { get; set; } = _ => null;
+    public Func<IReadOnlyList<string>, bool> HangFor { get; set; } = _ => false;
     public Action? WhileSending { get; set; }
     public bool Hang { get; set; }
     public bool IgnoreCancellation { get; set; }
@@ -224,12 +226,12 @@ internal sealed class FakePushSender : IPushSender
         IReadOnlyList<string> pushTokens, PushMessage message, CancellationToken cancellationToken)
     {
         ReceivedToken = cancellationToken;
-        if (Failure is not null)
+        if ((Failure ?? FailFor(pushTokens)) is { } failure)
         {
-            throw Failure;
+            throw failure;
         }
 
-        if (Hang)
+        if (Hang || HangFor(pushTokens))
         {
             await Task.Delay(
                 System.Threading.Timeout.Infinite, IgnoreCancellation ? CancellationToken.None : cancellationToken);

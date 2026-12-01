@@ -133,6 +133,13 @@ internal sealed class FakeStore
         Guid groupId, Guid userId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<TaskItem>>([.. Tasks.Where(t => t.GroupId == groupId && t.AssigneeId == userId)]);
 
+    public Task<IReadOnlyList<TaskItem>> ListOpenWithReminderAsync(
+        Guid groupId, DateOnly from, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TaskItem>>(
+        [
+            .. Tasks.Where(t => t.GroupId == groupId && !t.IsDone && t.ReminderMinutesBefore != null && t.DueDate >= from),
+        ]);
+
     public void Add(TaskItem task) => Tasks.Add(task);
 
     public void Remove(TaskItem task) => Tasks.Remove(task);
@@ -152,6 +159,11 @@ internal sealed class FakeStore
         Guid groupId, Guid userId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<CalendarEvent>>(
             [.. Events.Where(e => e.GroupId == groupId && e.Participants.Any(p => p.UserId == userId))]);
+
+    public Task<IReadOnlyList<CalendarEvent>> ListWithReminderAsync(
+        Guid groupId, DateOnly from, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<CalendarEvent>>(
+            [.. Events.Where(e => e.GroupId == groupId && e.ReminderMinutesBefore != null && e.StartDate >= from)]);
 
     public void Add(CalendarEvent calendarEvent) => Events.Add(calendarEvent);
 

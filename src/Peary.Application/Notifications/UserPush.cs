@@ -8,13 +8,14 @@ namespace Peary.Application.Notifications;
 /// </summary>
 public sealed class UserPush(IDeviceRepository devices, IPushSender sender)
 {
+    /// <returns>Whether there was a phone to send it to.</returns>
     /// <param name="cancellationToken">The caller's time budget: the send is abandoned when it runs out.</param>
-    public async Task SendAsync(Guid userId, PushMessage message, CancellationToken cancellationToken)
+    public async Task<bool> SendAsync(Guid userId, PushMessage message, CancellationToken cancellationToken)
     {
         var phones = await devices.ListForUserAsync(userId, cancellationToken);
         if (phones.Count == 0)
         {
-            return;
+            return false;
         }
 
         // Taken before sending: a phone may register a new token meanwhile, and only the one sent is dead
@@ -29,5 +30,7 @@ public sealed class UserPush(IDeviceRepository devices, IPushSender sender)
         {
             await devices.RemoveIfTokenIsAsync(installationId, pushToken, cancellationToken);
         }
+
+        return true;
     }
 }

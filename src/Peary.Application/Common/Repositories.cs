@@ -110,6 +110,10 @@ public interface ITaskRepository
     /// <summary>Every task of the group assigned to this user, open or done, to change them.</summary>
     Task<IReadOnlyList<TaskItem>> ListAssignedToAsync(Guid groupId, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>The group's open tasks with a reminder, due on <paramref name="from"/> or later, to change them.</summary>
+    Task<IReadOnlyList<TaskItem>> ListOpenWithReminderAsync(
+        Guid groupId, DateOnly from, CancellationToken cancellationToken);
+
     void Add(TaskItem task);
 
     void Remove(TaskItem task);
@@ -172,6 +176,10 @@ public interface IEventRepository
     /// <summary>Every event of the group this user takes part in, to change them.</summary>
     Task<IReadOnlyList<CalendarEvent>> ListWithParticipantAsync(
         Guid groupId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The group's events with a reminder that start on <paramref name="from"/> or later, to change them.</summary>
+    Task<IReadOnlyList<CalendarEvent>> ListWithReminderAsync(
+        Guid groupId, DateOnly from, CancellationToken cancellationToken);
 
     void Add(CalendarEvent calendarEvent);
 

@@ -21,8 +21,16 @@ internal sealed class EventConfiguration : IEntityTypeConfiguration<CalendarEven
         builder.Property(e => e.EndTime).HasPrecision(0);
         builder.Ignore(e => e.Details);
 
+        // Its date, time and reminder give one instant: two members changing one each must not save a mix
+        builder.HasVersion();
+
         // The list: a group's events that overlap a range of dates
         builder.HasIndex(e => new { e.GroupId, e.StartDate, e.EndDate });
+
+        // The repair of the reminders (see TaskConfiguration)
+        builder.HasIndex(e => new { e.ReminderAt, e.Id }).HasFilter("[ReminderAt] IS NOT NULL");
+        builder.HasIndex(e => e.Id, "IX_Events_UncomputedReminder")
+            .HasFilter("[ReminderMinutesBefore] IS NOT NULL AND [ReminderAt] IS NULL");
 
         builder.HasMany(e => e.Participants)
             .WithOne()

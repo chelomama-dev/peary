@@ -24,7 +24,7 @@ internal sealed class TaskConfiguration : IEntityTypeConfiguration<TaskItem>
 
         // Two members completing the same task at once must not both create its next one: the second save fails
         // and runs again (ConflictRetry), then answers 409 because it's already done
-        builder.Property<byte[]>("Version").IsRowVersion().IsRequired();
+        builder.HasVersion();
 
         // The lists (docs/api.md, "List tasks"): a group's open tasks by date and time, its done tasks by completion
         builder.HasIndex(t => new { t.GroupId, t.Status, t.DueDate, t.DueTime, t.CreatedAt });
@@ -33,6 +33,12 @@ internal sealed class TaskConfiguration : IEntityTypeConfiguration<TaskItem>
         builder.HasIndex(t => new { t.GroupId, t.DueDate });
         // "assignee=me" and unassigning someone who leaves
         builder.HasIndex(t => new { t.GroupId, t.AssigneeId });
+
+        // The repair of the reminders (ADR 0005), over every group: the ones still to come, and the rows from before
+        // reminders were sent, which have no instant
+        builder.HasIndex(t => new { t.ReminderAt, t.Id }).HasFilter("[ReminderAt] IS NOT NULL");
+        builder.HasIndex(t => t.Id, "IX_Tasks_UncomputedReminder")
+            .HasFilter("[ReminderMinutesBefore] IS NOT NULL AND [ReminderAt] IS NULL AND [Status] = 'Open'");
 
         // Deleting a group deletes its tasks
         builder.HasOne<Group>().WithMany().HasForeignKey(t => t.GroupId).OnDelete(DeleteBehavior.Cascade);

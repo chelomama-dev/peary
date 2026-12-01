@@ -81,8 +81,17 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<DateTime?>("ReminderAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("ReminderMinutesBefore")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("ReminderScheduledFor")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReminderSentFor")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date");
@@ -99,11 +108,21 @@ namespace Peary.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedById");
 
+                    b.HasIndex("ReminderAt", "Id")
+                        .HasFilter("[ReminderAt] IS NOT NULL");
+
                     b.HasIndex("GroupId", "StartDate", "EndDate");
+
+                    b.HasIndex(new[] { "Id" }, "IX_Events_UncomputedReminder")
+                        .HasFilter("[ReminderMinutesBefore] IS NOT NULL AND [ReminderAt] IS NULL");
 
                     b.ToTable("Events", (string)null);
                 });
@@ -327,8 +346,17 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(16)");
 
+                    b.Property<DateTime?>("ReminderAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("ReminderMinutesBefore")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("ReminderScheduledFor")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReminderSentFor")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -344,11 +372,9 @@ namespace Peary.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<byte[]>("Version")
+                    b.Property<Guid>("Version")
                         .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
@@ -362,9 +388,15 @@ namespace Peary.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("GroupId", "DueDate");
 
+                    b.HasIndex("ReminderAt", "Id")
+                        .HasFilter("[ReminderAt] IS NOT NULL");
+
                     b.HasIndex("GroupId", "Status", "CompletedAt");
 
                     b.HasIndex("GroupId", "Status", "DueDate", "DueTime", "CreatedAt");
+
+                    b.HasIndex(new[] { "Id" }, "IX_Tasks_UncomputedReminder")
+                        .HasFilter("[ReminderMinutesBefore] IS NOT NULL AND [ReminderAt] IS NULL AND [Status] = 'Open'");
 
                     b.ToTable("Tasks", (string)null);
                 });

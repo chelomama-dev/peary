@@ -175,7 +175,7 @@ public class TaskHandlerTests
         var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
 
         var first = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
-        await new ReopenTaskHandler(_context, _store, Responses, _store, _time).HandleAsync(task.Id, CancellationToken.None);
+        await new ReopenTaskHandler(_context, _store, _store, Responses, new RecordingScheduler(), _store, _time).HandleAsync(task.Id, CancellationToken.None);
         var second = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
 
         Assert.Equal(first.Next!.TaskId, second.Next!.TaskId);
@@ -496,13 +496,17 @@ public class TaskHandlerTests
         return task;
     }
 
-    private CreateTaskHandler NewCreateHandler() => new(_context, _store, _store, Responses, _notifier, _store, _time);
+    private CreateTaskHandler NewCreateHandler() =>
+        new(_context, _store, _store, Responses, _notifier, new RecordingScheduler(), _store, _time);
 
-    private ChangeTaskHandler NewChangeHandler() => new(_context, _store, _store, Responses, _notifier, _store, _time);
+    private ChangeTaskHandler NewChangeHandler() =>
+        new(_context, _store, _store, Responses, _notifier, new RecordingScheduler(), _store, _time);
 
-    private CompleteTaskHandler NewCompleteHandler() => new(_context, _store, _store, Responses, _store, _time);
+    private CompleteTaskHandler NewCompleteHandler() =>
+        new(_context, _store, _store, Responses, new RecordingScheduler(), _store, _time);
 
-    private ReopenTaskHandler NewReopenHandler() => new(_context, _store, Responses, _store, _time);
+    private ReopenTaskHandler NewReopenHandler() =>
+        new(_context, _store, _store, Responses, new RecordingScheduler(), _store, _time);
 
     private sealed class RecordingNotifier : ITaskNotifier
     {

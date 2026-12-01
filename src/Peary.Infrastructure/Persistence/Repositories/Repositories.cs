@@ -160,6 +160,15 @@ internal sealed class TaskRepository(PearyDbContext db) : ITaskRepository
         Guid groupId, Guid userId, CancellationToken cancellationToken) =>
         await db.Tasks.Where(t => t.GroupId == groupId && t.AssigneeId == userId).ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<TaskItem>> ListOpenWithReminderAsync(
+        Guid groupId, DateOnly from, CancellationToken cancellationToken) =>
+        await db.Tasks
+            .Where(t => t.GroupId == groupId
+                && t.Status == TaskItemStatus.Open
+                && t.DueDate >= from
+                && t.ReminderMinutesBefore != null)
+            .ToListAsync(cancellationToken);
+
     public void Add(TaskItem task) => db.Tasks.Add(task);
 
     public void Remove(TaskItem task) => db.Tasks.Remove(task);
@@ -304,6 +313,12 @@ internal sealed class EventRepository(PearyDbContext db) : IEventRepository
         Guid groupId, Guid userId, CancellationToken cancellationToken) =>
         await db.Events
             .Where(e => e.GroupId == groupId && e.Participants.Any(p => p.UserId == userId))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<CalendarEvent>> ListWithReminderAsync(
+        Guid groupId, DateOnly from, CancellationToken cancellationToken) =>
+        await db.Events
+            .Where(e => e.GroupId == groupId && e.StartDate >= from && e.ReminderMinutesBefore != null)
             .ToListAsync(cancellationToken);
 
     public void Add(CalendarEvent calendarEvent) => db.Events.Add(calendarEvent);
