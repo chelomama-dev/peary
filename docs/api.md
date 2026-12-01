@@ -610,6 +610,20 @@ Sent with FCM to every registered device of the recipients. The `data` payload l
 The title and body come already written in Spanish. For `taskAssigned`, the title is the group's name and the body
 "Lucía te ha asignado: Recoger la secadora" ("Alguien te ha asignado: …" if the name is `null`).
 
+For `taskReminder` and `eventReminder` the title is the group's name too, and the body says what and when, in the
+group's time zone: "Dentista de Pablo, hoy a las 17:30" ("mañana a las 17:30", or "el 28/11 a las 17:30" further
+ahead; for an event, the time it starts).
+
+Reminders ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md)):
+
+- Recipients are the ones at the time it is sent, members of the group only, whoever set the reminder.
+- A done or deleted task, or a deleted event, sends none. Reopening a task sends it if its time is still to come.
+- A reminder whose time has already passed when it is saved isn't sent. Changing the date, the time or the reminder
+  moves it; moved to a later time, it is sent again.
+- It can be a minute or two late. If it would be more than an hour late, it isn't sent. Very rarely it may arrive twice.
+
+Every push uses the Android channel `peary_default`, which the app creates.
+
 Completing a task that repeats, or reopening one, assigns nobody: the next task keeps its assignee and sends no
 `taskAssigned`. Sending is best effort: a push that fails never fails the request that caused it.
 
@@ -637,3 +651,6 @@ Completing a task that repeats, or reopening one, assigns nobody: the next task 
 - 2026-11-30: `pushToken` carries the Firebase Installation ID, as FCM deprecates registration tokens (checked
   2026-11-30; same name and format, and no phone had registered yet); the title and body of `taskAssigned`, and
   that completing or reopening a task doesn't send it (questions from the push PRs).
+- 2026-12-01: the title and body of the reminders, and when they are and aren't sent
+  ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md)); the Android channel `peary_default`,
+  already in use. Not implemented yet.
