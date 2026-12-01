@@ -83,6 +83,18 @@ class _FlakyMeRepository extends DemoMeRepository {
   }
 }
 
+class _GatedGroupsRepository extends DemoGroupsRepository {
+  _GatedGroupsRepository(super.store);
+
+  Completer<void>? gate;
+
+  @override
+  Future<GroupDetail> getGroup(String groupId) async {
+    await gate?.future;
+    return super.getGroup(groupId);
+  }
+}
+
 class _CountingTasksRepository extends DemoTasksRepository {
   _CountingTasksRepository(super.store);
 
@@ -209,6 +221,7 @@ class _App {
     devices = FakeDevicesRepository(log: log);
     auth = _LoggingAuthenticator(log, signedIn: signedIn);
     me = _FlakyMeRepository(this.store);
+    groups = _GatedGroupsRepository(this.store);
     tasks = _CountingTasksRepository(this.store);
     events = _CountingEventsRepository(this.store);
     shifts = RecordingShiftsRepository(this.store);
@@ -221,6 +234,7 @@ class _App {
   late final FakeDevicesRepository devices;
   late final _LoggingAuthenticator auth;
   late final _FlakyMeRepository me;
+  late final _GatedGroupsRepository groups;
   late final _CountingTasksRepository tasks;
   late final _CountingEventsRepository events;
   late final RecordingShiftsRepository shifts;
@@ -238,9 +252,7 @@ class _App {
           pushStoreProvider.overrideWithValue(pushStore),
           devicesRepositoryProvider.overrideWithValue(devices),
           meRepositoryProvider.overrideWithValue(me),
-          groupsRepositoryProvider.overrideWithValue(
-            DemoGroupsRepository(store),
-          ),
+          groupsRepositoryProvider.overrideWithValue(groups),
           tasksRepositoryProvider.overrideWithValue(tasks),
           invitationsRepositoryProvider.overrideWithValue(
             DemoInvitationsRepository(store),
@@ -1218,6 +1230,27 @@ void main() {
       });
     }
 
+    testWidgets('a foreground push keeps the cursor of an untouched task', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.showKeyboard(find.byType(EditableText).first);
+      final controller = tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .controller;
+      const inTheMiddle = TextSelection.collapsed(offset: 3);
+      controller.selection = inTheMiddle;
+      await tester.pump();
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(controller.selection, inTheMiddle);
+    });
+
     testWidgets('a foreground push keeps the draft of a task', (tester) async {
       final app = _App();
       await app.start(tester);
@@ -1507,6 +1540,53 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('a second one is dropped too if the save fails', (
+      tester,
+    ) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      final gate = await _saves['a new task']!(tester, app, error: _offline);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pump();
+      app.messaging.opened.add(_taskPush(_breadId));
+      await tester.pump();
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen('Borrador'), findsOneWidget);
+      expect(find.text('Sin conexión.'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('the sharing question does not come up over what was opened', (
+      tester,
+    ) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      for (final type in await app.shifts.listShiftTypes()) {
+        await app.shifts.deleteShiftType(type.shiftTypeId);
+      }
+      await app.container
+          .read(currentGroupProvider.notifier)
+          .setSharesShifts(false);
+      await _openNewShiftType(tester);
+      await _fillInShiftType(tester);
+      final loading = app.groups.gate = Completer<void>();
+      app.container.invalidate(currentGroupProvider);
+      await _tapSave(tester, 'Crear turno');
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pump();
+      loading.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(_taskScreen(_boiler), findsOneWidget);
+    });
 
     testWidgets('an event opens over the calendar once saved', (tester) async {
       usePhoneScreen(tester);

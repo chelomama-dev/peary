@@ -68,10 +68,10 @@ mixin GuardedForm<W extends ConsumerStatefulWidget, Item> on ConsumerState<W> {
     fillIn(item);
   }
 
-  /// Shows newer data unless the user is in the middle of something.
+  /// Shows newer data unless the user has edits of their own.
   void showRefreshed(AsyncValue<Item> next) {
     if (next.isLoading || next.hasError || original == null) return;
-    if (saving || hasUnsavedChanges) return;
+    if (hasUnsavedChanges) return;
     setState(() => populate(next.value as Item));
   }
 
