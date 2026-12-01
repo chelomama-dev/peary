@@ -63,6 +63,9 @@ class _FlakyMeRepository extends DemoMeRepository {
   bool failing = false;
   int calls = 0;
   String? userIdOverride;
+
+  /// A group of the demo the user is no longer in.
+  String? leftGroupId;
   Completer<void>? gate;
 
   @override
@@ -71,13 +74,14 @@ class _FlakyMeRepository extends DemoMeRepository {
     await gate?.future;
     if (failing) throw const ApiException(message: 'Sin conexión.');
     final response = await super.getMe();
-    final override = userIdOverride;
-    if (override == null) return response;
     return MeResponse(
-      userId: override,
+      userId: userIdOverride ?? response.userId,
       name: response.name,
       email: response.email,
-      groups: response.groups,
+      groups: [
+        for (final group in response.groups)
+          if (group.groupId != leftGroupId) group,
+      ],
       invitations: response.invitations,
     );
   }
@@ -1371,6 +1375,60 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No se ha podido cargar el calendario'), findsNothing);
+    });
+  });
+
+  group('the calendar of a group the user is no longer in', () {
+    Future<_App> openCalendar(WidgetTester tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text('Calendario'));
+      await tester.pumpAndSettle();
+      expect(find.text('Casa'), findsOneWidget);
+      app.events.readError = const ApiException(
+        statusCode: 404,
+        message: 'No está.',
+      );
+      app.me.leftGroupId = DemoStore.casaGroupId;
+      return app;
+    }
+
+    testWidgets('opens another group after a push', (tester) async {
+      final app = await openCalendar(tester);
+
+      app.messaging.foreground.add(_eventPush());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Casa'), findsNothing);
+      expect(app.groupId, isNot(DemoStore.casaGroupId));
+    });
+
+    testWidgets('opens another group after pulling to refresh, and tells why', (
+      tester,
+    ) async {
+      final app = await openCalendar(tester);
+
+      await tester.fling(find.text('L').first, const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Casa'), findsNothing);
+      expect(app.groupId, isNot(DemoStore.casaGroupId));
+      expect(find.widgetWithText(SnackBar, 'No está.'), findsOneWidget);
+    });
+
+    testWidgets('a refresh that fails tells what failed', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text('Calendario'));
+      await tester.pumpAndSettle();
+      app.events.readError = _offline;
+
+      await tester.fling(find.text('L').first, const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sin conexión.'), findsOneWidget);
     });
   });
 
