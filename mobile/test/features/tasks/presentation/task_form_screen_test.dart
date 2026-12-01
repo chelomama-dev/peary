@@ -168,7 +168,8 @@ class _RecordingTasksRepository implements TasksRepository {
 
   @override
   Future<TaskItem> reopenTask(String groupId, String taskId) async {
-    if (onReopen != null) return onReopen!(taskId);
+    // As the API does, a later read gets the reopened task.
+    if (onReopen != null) return existingTask = await onReopen!(taskId);
     final task = existingTask!;
     return TaskItem(
       taskId: task.taskId,

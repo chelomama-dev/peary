@@ -399,6 +399,8 @@ class TasksListNotifier extends AsyncNotifier<TasksListState> {
         return null;
       }
     }
+    // Whoever asked for it tells the user; the list stays.
+    if (next.hasError && state.hasValue) return next.error;
     state = next;
     return next.hasError ? next.error : null;
   }

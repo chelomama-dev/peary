@@ -46,37 +46,26 @@ class ShiftTypeFormScreen extends ConsumerStatefulWidget {
       _ShiftTypeFormScreenState();
 }
 
-class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
+class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen>
+    with GuardedForm<ShiftTypeFormScreen, ShiftType> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _codeController = TextEditingController();
 
-  ShiftType? _original;
-  bool _initialized = false;
-  bool _saving = false;
   String _color = PearyPalette.shiftSwatchValues.first;
   bool _noHours = false;
   TimeOfDay _start = const TimeOfDay(hour: 7, minute: 0);
   TimeOfDay _end = const TimeOfDay(hour: 15, minute: 0);
-  late final UnsavedChangesGuard _unsavedGuard;
-
-  @override
-  void initState() {
-    super.initState();
-    _unsavedGuard = ref.read(unsavedChangesGuardProvider);
-    _unsavedGuard.register(_isDirty);
-  }
 
   @override
   void dispose() {
-    _unsavedGuard.unregister(_isDirty);
     _nameController.dispose();
     _codeController.dispose();
     super.dispose();
   }
 
-  bool _isDirty() {
-    if (_saving) return false;
+  @override
+  bool get hasEdits {
     final name = _nameController.text.trim();
     final code = _codeController.text.trim();
     if (!widget.isEditing) {
@@ -87,7 +76,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
           _start != const TimeOfDay(hour: 7, minute: 0) ||
           _end != const TimeOfDay(hour: 15, minute: 0);
     }
-    final original = _original;
+    final original = this.original;
     if (original == null) return false;
     return name != original.name ||
         code != original.code ||
@@ -98,12 +87,10 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
                 formatApiTime(_end) != original.endTime));
   }
 
-  void _populate(ShiftType type) {
-    if (_initialized) return;
-    _initialized = true;
-    _original = type;
-    _nameController.text = type.name;
-    _codeController.text = type.code;
+  @override
+  void fillIn(ShiftType type) {
+    setText(_nameController, type.name);
+    setText(_codeController, type.code);
     _color = type.color.toUpperCase();
     _noHours = !type.hasHours;
     _start = parseApiTime(type.startTime) ?? _start;
@@ -134,11 +121,11 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
     final endTime = _noHours ? null : formatApiTime(_end);
     final notifier = ref.read(myShiftTypesProvider.notifier);
 
-    setState(() => _saving = true);
-    try {
-      final original = _original;
+    var askAboutSharing = false;
+    await save(() async {
+      final original = this.original;
       if (original == null) {
-        final wasFirst = mine.isEmpty;
+        askAboutSharing = mine.isEmpty;
         await notifier.create(
           CreateShiftTypeRequest(
             name: name,
@@ -149,12 +136,9 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
           ),
         );
         if (!mounted) return;
-        if (wasFirst) {
-          // Saved: no spinner behind the question.
-          setState(() => _saving = false);
-          await _offerSharing();
-        }
-        if (!mounted) return;
+        finish();
+        // Saved: no spinner behind the question.
+        if (askAboutSharing) return;
         _showSnackBar('Turno «$name» creado.');
       } else {
         final hoursChanged =
@@ -177,13 +161,16 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
         if (!mounted) return;
         _showSnackBar('Turno «$name» guardado.');
       }
-      if (mounted) Navigator.of(context).pop();
-    } catch (error) {
-      if (!mounted) return;
+      close();
+    }, onError: (error) {
+      askAboutSharing = false;
       _showSnackBar(formErrorMessage(error, shiftTypeFieldErrorEs));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    });
+    if (!askAboutSharing || !mounted) return;
+    await _offerSharing();
+    if (!mounted) return;
+    _showSnackBar('Turno «$name» creado.');
+    close();
   }
 
   /// After the first shift type, ask once whether the open group should see
@@ -200,7 +187,8 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
     } catch (_) {
       return; // Without the group there's nothing to offer; never guess.
     }
-    if (!mounted) return;
+    // A notification may have opened another screen meanwhile.
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
     final meId = ref.read(meProvider).value?.userId;
     if (groupId == null || group.groupId != groupId) return;
     final me = group.members.where((m) => m.userId == meId).firstOrNull;
@@ -238,7 +226,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
           final type = types
               .where((t) => t.shiftTypeId == widget.shiftTypeId)
               .firstOrNull;
-          if (type == null && _original == null) {
+          if (type == null && original == null) {
             return Scaffold(
               appBar: AppBar(title: Text(title)),
               body: ErrorView(
@@ -252,7 +240,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
               ),
             );
           }
-          if (type != null) _populate(type);
+          if (type != null && original == null) populate(type);
         }
         return _buildForm(context, title, types);
       },
@@ -292,7 +280,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _nameController,
-                enabled: !_saving,
+                enabled: !saving,
                 maxLength: kShiftTypeNameMaxLength,
                 maxLengthEnforcement: MaxLengthEnforcement.none,
                 textCapitalization: TextCapitalization.sentences,
@@ -309,7 +297,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _codeController,
-                enabled: !_saving,
+                enabled: !saving,
                 maxLength: kShiftTypeCodeMaxLength,
                 maxLengthEnforcement: MaxLengthEnforcement.enforced,
                 textCapitalization: TextCapitalization.characters,
@@ -337,7 +325,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
                       },
                       selected: hex == _color,
                       colors: palette.shiftColorsFor(hex),
-                      onTap: _saving
+                      onTap: saving
                           ? null
                           : () => setState(() => _color = hex),
                     ),
@@ -349,7 +337,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
                 title: const Text('Sin horario'),
                 subtitle: const Text('Para días como Libre o Vacaciones.'),
                 value: _noHours,
-                onChanged: _saving ? null : (v) => setState(() => _noHours = v),
+                onChanged: saving ? null : (v) => setState(() => _noHours = v),
               ),
               if (!_noHours) ...[
                 ListTile(
@@ -358,7 +346,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
                   title: const Text('Entrada'),
                   subtitle: Text(formatApiTime(_start)),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: _saving ? null : () => _pickTime(start: true),
+                  onTap: saving ? null : () => _pickTime(start: true),
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -371,7 +359,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
                         : formatApiTime(_end),
                   ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: _saving ? null : () => _pickTime(start: false),
+                  onTap: saving ? null : () => _pickTime(start: false),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -383,8 +371,8 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen> {
               ],
               const SizedBox(height: 24),
               FilledButton(
-                onPressed: _saving ? null : () => _save(types),
-                child: _saving
+                onPressed: saving ? null : () => _save(types),
+                child: saving
                     ? const SizedBox(
                         width: 20,
                         height: 20,

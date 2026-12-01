@@ -24,6 +24,7 @@ import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
 
+import '../features/calendar/presentation/calendar_test_app.dart';
 import '../support/fake_push.dart';
 
 const _boiler = 'Revisar la presión de la caldera';
@@ -74,11 +75,62 @@ class _CountingTasksRepository extends DemoTasksRepository {
   _CountingTasksRepository(super.store);
 
   int getTaskCalls = 0;
+  Object? readError;
+
+  /// Holds and fails what is saved.
+  Completer<void>? saveGate;
+  Object? saveError;
+
+  Future<void> _save() async {
+    await saveGate?.future;
+    if (saveError case final error?) throw error;
+  }
 
   @override
-  Future<TaskItem> getTask(String groupId, String taskId) {
+  Future<TaskItem> getTask(String groupId, String taskId) async {
     getTaskCalls++;
+    if (readError case final error?) throw error;
     return super.getTask(groupId, taskId);
+  }
+
+  @override
+  Future<TasksPage> listTasks(
+    String groupId, {
+    TaskStatus status = TaskStatus.open,
+    String? assignee,
+    String? cursor,
+    int limit = 50,
+  }) async {
+    if (readError case final error?) throw error;
+    return super.listTasks(
+      groupId,
+      status: status,
+      assignee: assignee,
+      cursor: cursor,
+      limit: limit,
+    );
+  }
+
+  @override
+  Future<TaskItem> createTask(String groupId, CreateTaskRequest request) async {
+    await _save();
+    return super.createTask(groupId, request);
+  }
+
+  @override
+  Future<TaskItem> updateTask(
+    String groupId,
+    String taskId,
+    UpdateTaskRequest request,
+  ) async {
+    await _save();
+    return super.updateTask(groupId, taskId, request);
+  }
+
+  @override
+  Future<void> deleteTask(String groupId, String taskId) async {
+    await _save();
+    return super.deleteTask(groupId, taskId);
   }
 }
 
@@ -87,20 +139,51 @@ class _CountingEventsRepository extends DemoEventsRepository {
 
   int listEventsCalls = 0;
   int getEventCalls = 0;
+  Object? readError;
+
+  /// Holds and fails what is saved.
+  Completer<void>? saveGate;
+  Object? saveError;
+
+  Future<void> _save() async {
+    await saveGate?.future;
+    if (saveError case final error?) throw error;
+  }
+
+  @override
+  Future<EventItem> createEvent(
+    String groupId,
+    CreateEventRequest request,
+  ) async {
+    await _save();
+    return super.createEvent(groupId, request);
+  }
+
+  @override
+  Future<EventItem> updateEvent(
+    String groupId,
+    String eventId,
+    UpdateEventRequest request,
+  ) async {
+    await _save();
+    return super.updateEvent(groupId, eventId, request);
+  }
 
   @override
   Future<List<EventItem>> listEvents(
     String groupId, {
     required String from,
     required String to,
-  }) {
+  }) async {
     listEventsCalls++;
+    if (readError case final error?) throw error;
     return super.listEvents(groupId, from: from, to: to);
   }
 
   @override
-  Future<EventItem> getEvent(String groupId, String eventId) {
+  Future<EventItem> getEvent(String groupId, String eventId) async {
     getEventCalls++;
+    if (readError case final error?) throw error;
     return super.getEvent(groupId, eventId);
   }
 }
@@ -116,6 +199,7 @@ class _App {
     me = _FlakyMeRepository(this.store);
     tasks = _CountingTasksRepository(this.store);
     events = _CountingEventsRepository(this.store);
+    shifts = RecordingShiftsRepository(this.store);
   }
 
   final DemoStore store;
@@ -127,6 +211,7 @@ class _App {
   late final _FlakyMeRepository me;
   late final _CountingTasksRepository tasks;
   late final _CountingEventsRepository events;
+  late final RecordingShiftsRepository shifts;
   late ProviderContainer container;
 
   Future<void> start(WidgetTester tester) async {
@@ -147,9 +232,7 @@ class _App {
             DemoInvitationsRepository(store),
           ),
           eventsRepositoryProvider.overrideWithValue(events),
-          shiftsRepositoryProvider.overrideWithValue(
-            DemoShiftsRepository(store),
-          ),
+          shiftsRepositoryProvider.overrideWithValue(shifts),
         ],
         child: Consumer(
           builder: (context, ref, _) {
@@ -165,6 +248,19 @@ class _App {
   AuthController get session => container.read(authStateProvider.notifier);
 
   String? get groupId => container.read(currentGroupIdProvider);
+
+  /// Somebody else renames what is on screen.
+  void renameTask(String title) => store.updateTask(
+    DemoStore.casaGroupId,
+    _boilerId,
+    UpdateTaskRequest(title: PatchField.value(title)),
+  );
+
+  void renameEvent(String title) => store.updateEvent(
+    DemoStore.casaGroupId,
+    _tutoriaId,
+    UpdateEventRequest(title: title),
+  );
 }
 
 PushMessage _taskPush(String taskId, {String? groupId, String? type}) =>
@@ -730,6 +826,231 @@ void main() {
     );
   });
 
+  group('the screen is already open', () {
+    for (final tap in [true, false]) {
+      testWidgets('an untouched task shows the new data after a '
+          '${tap ? 'tap' : 'foreground push'}', (tester) async {
+        final app = _App();
+        await app.start(tester);
+        app.messaging.opened.add(_taskPush(_boilerId));
+        await tester.pumpAndSettle();
+        app.renameTask('Título nuevo');
+
+        (tap ? app.messaging.opened : app.messaging.foreground).add(
+          _taskPush(_boilerId),
+        );
+        await tester.pumpAndSettle();
+
+        expect(_taskScreen('Título nuevo'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('an untouched event shows the new data after a '
+          '${tap ? 'tap' : 'foreground push'}', (tester) async {
+        final app = _App();
+        await app.start(tester);
+        app.messaging.opened.add(_eventPush());
+        await tester.pumpAndSettle();
+        app.renameEvent('Título nuevo');
+
+        (tap ? app.messaging.opened : app.messaging.foreground).add(
+          _eventPush(),
+        );
+        await tester.pumpAndSettle();
+
+        expect(_taskScreen('Título nuevo'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a foreground push keeps the draft of a task', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
+      app.renameTask('Título nuevo');
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen('Mi borrador'), findsOneWidget);
+    });
+
+    testWidgets('a foreground push keeps the draft of an event', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      app.messaging.opened.add(_eventPush());
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
+      app.renameEvent('Título nuevo');
+
+      app.messaging.foreground.add(_eventPush());
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen('Mi borrador'), findsOneWidget);
+    });
+
+    testWidgets('«Descartar» drops the draft of that same task', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
+      app.renameTask('Título nuevo');
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Descartar'));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen('Título nuevo'), findsOneWidget);
+    });
+
+    testWidgets('«Descartar» drops the draft even if the refresh fails', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
+      app.tasks.readError = const ApiException(message: 'Sin conexión.');
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Descartar'));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsOneWidget);
+    });
+
+    testWidgets('a refresh that fails keeps the task being edited', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
+      app.tasks.readError = const ApiException(message: 'Sin conexión.');
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen('Mi borrador'), findsOneWidget);
+    });
+
+    testWidgets('a refresh that fails keeps the task list', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      app.tasks.readError = const ApiException(message: 'Sin conexión.');
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_boiler), findsOneWidget);
+      expect(find.text('Reintentar'), findsNothing);
+    });
+
+    testWidgets('pull to refresh keeps the task list and tells the error', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      app.tasks.readError = const ApiException(message: 'Sin conexión.');
+
+      await tester.fling(find.text(_boiler), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+
+      expect(find.text(_boiler), findsOneWidget);
+      expect(find.text('Sin conexión.'), findsOneWidget);
+    });
+
+    testWidgets('a refresh that fails keeps the calendar', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text('Calendario'));
+      await tester.pumpAndSettle();
+      app.events.readError = const ApiException(message: 'Sin conexión.');
+
+      app.messaging.foreground.add(_eventPush());
+      await tester.pumpAndSettle();
+
+      expect(find.text('No se ha podido cargar el calendario'), findsNothing);
+    });
+  });
+
+  group('a tap while painting', () {
+    Future<void> eraseADay(WidgetTester tester) async {
+      usePhoneScreen(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Calendario'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Pintar mis turnos'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tool-eraser')));
+      await tester.pump();
+      await tester.tap(find.text('15').first);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('opens it without asking, and saves what was painted', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      await eraseADay(tester);
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(app.shifts.painted.single.single.shiftTypeId, isNull);
+    });
+
+    testWidgets('sends again the days whose save had failed', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      app.shifts.failPaintWith = const ApiException(message: 'Sin conexión.');
+      await eraseADay(tester);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(find.text('Reintentar'), findsOneWidget);
+      app.shifts.failPaintWith = null;
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(app.shifts.painted, hasLength(2));
+      expect(app.shifts.painted.last, app.shifts.painted.first);
+      expect(find.textContaining('No se han guardado'), findsNothing);
+    });
+
+    testWidgets('tells when the days could not be saved', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      app.shifts.failPaintWith = const ApiException(message: 'Sin conexión.');
+      await eraseADay(tester);
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(
+        find.text('No se han guardado los últimos días. Sin conexión.'),
+        findsOneWidget,
+      );
+      // The controller that would send them again is gone.
+      expect(find.text('Reintentar'), findsNothing);
+    });
+  });
+
   group('unsaved changes guard', () {
     testWidgets('dirty task form asks before navigating; cancelling keeps it', (
       tester,
@@ -869,32 +1190,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(TextFormField, 'Guardia'), findsOneWidget);
-    });
-
-    testWidgets('paint screen with unsaved days asks before navigating', (
-      tester,
-    ) async {
-      final app = _App();
-      await app.start(tester);
-
-      await tester.tap(find.text('Calendario'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Pintar mis turnos'));
-      await tester.pumpAndSettle();
-      // Tap a day cell to create an unsaved change before debounce fires.
-      await tester.tap(find.text('15').first);
-      await tester.pump(const Duration(milliseconds: 100));
-
-      app.messaging.opened.add(_taskPush(_boilerId));
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.text('¿Descartar los cambios?'), findsOneWidget);
-      await tester.tap(find.text('Seguir editando'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Pintar mis turnos'), findsOneWidget);
-      expect(_taskScreen(_boiler), findsNothing);
     });
   });
 }

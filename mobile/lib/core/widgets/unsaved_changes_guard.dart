@@ -1,23 +1,127 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-typedef DirtyCheck = bool Function();
-
-/// Tracks open screens with unsaved edits so programmatic navigation (such as
-/// tapping a push notification) can ask before discarding them.
+/// Tracks the open forms so programmatic navigation (such as tapping a push
+/// notification) can wait for their saves and ask before discarding edits.
 class UnsavedChangesGuard {
-  final Set<DirtyCheck> _checks = {};
+  final Set<GuardedForm> _forms = {};
 
-  bool get hasUnsavedChanges => _checks.any((check) => check());
+  bool get hasUnsavedChanges => _forms.any((form) => form.hasUnsavedChanges);
 
-  void register(DirtyCheck check) => _checks.add(check);
+  /// Waits for the save under way, if any. `false` if it failed and its form
+  /// is still there with the error.
+  Future<bool> settled() async {
+    for (final form in _forms.toList()) {
+      if (!await (form._save ?? Future.value(true))) return false;
+    }
+    return true;
+  }
 
-  void unregister(DirtyCheck check) => _checks.remove(check);
+  void discardAll() {
+    for (final form in _forms) {
+      form._discard();
+    }
+  }
 }
 
 final unsavedChangesGuardProvider = Provider<UnsavedChangesGuard>(
   (ref) => UnsavedChangesGuard(),
 );
+
+/// A form that creates or changes an [Item], known to [UnsavedChangesGuard].
+mixin GuardedForm<W extends ConsumerStatefulWidget, Item> on ConsumerState<W> {
+  late final UnsavedChangesGuard _guard;
+  Future<bool>? _save;
+
+  /// Saved or discarded: what is still on screen is on its way out.
+  bool _finished = false;
+
+  /// What is being changed, once loaded; `null` for something new.
+  Item? original;
+
+  /// Whether the fields differ from [original], or from an empty form.
+  bool get hasEdits;
+
+  /// Fills the fields in with [item].
+  void fillIn(Item item);
+
+  bool get saving => _save != null;
+
+  bool get hasUnsavedChanges => !_finished && hasEdits;
+
+  @override
+  void initState() {
+    super.initState();
+    _guard = ref.read(unsavedChangesGuardProvider).._forms.add(this);
+  }
+
+  @override
+  void dispose() {
+    _guard._forms.remove(this);
+    super.dispose();
+  }
+
+  void populate(Item item) {
+    original = item;
+    fillIn(item);
+  }
+
+  /// Shows newer data unless the user is in the middle of something.
+  void showRefreshed(AsyncValue<Item> next) {
+    if (next.isLoading || next.hasError || original == null) return;
+    if (saving || hasUnsavedChanges) return;
+    setState(() => populate(next.value as Item));
+  }
+
+  void _discard() {
+    if (original case final item?) {
+      setState(() => populate(item));
+    } else {
+      _finished = true;
+    }
+  }
+
+  /// Runs [action] with [saving] on.
+  Future<void> save(
+    Future<void> Function() action, {
+    required FutureOr<void> Function(Object error) onError,
+  }) async {
+    final done = Completer<bool>();
+    // A block: setState refuses a closure that returns a future.
+    setState(() {
+      _save = done.future;
+    });
+    var ok = true;
+    try {
+      await action();
+    } catch (error) {
+      if (!mounted) return;
+      ok = false;
+      await onError(error);
+    } finally {
+      if (mounted) setState(() => _save = null);
+      done.complete(ok);
+    }
+  }
+
+  /// Everything is saved: there is nothing left to lose.
+  void finish() => _finished = true;
+
+  /// Finishes and goes back, unless another screen is on top by now.
+  void close() {
+    finish();
+    final navigator = Navigator.of(context);
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? false;
+    if (isCurrent && navigator.canPop()) navigator.pop();
+  }
+}
+
+/// Keeps the cursor where it is if there is nothing to change.
+void setText(TextEditingController controller, String text) {
+  if (controller.text != text) controller.text = text;
+}
 
 /// Asks the user whether to discard unsaved edits. Returns `true` only when
 /// they confirm.

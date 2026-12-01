@@ -309,6 +309,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           ),
           ...dataAsync.when(
             skipLoadingOnRefresh: true,
+            // A refresh that fails keeps what is there.
+            skipError: true,
             loading: () => [
               const SliverToBoxAdapter(
                 child: LoadingView(message: 'Cargando calendario…'),

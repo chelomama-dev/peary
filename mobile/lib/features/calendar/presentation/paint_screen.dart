@@ -10,7 +10,6 @@ import '../../../core/formatting/date_formatting.dart';
 import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
-import '../../../core/widgets/unsaved_changes_guard.dart';
 import '../data/calendar_dates.dart';
 import '../data/calendar_formatting.dart';
 import '../data/calendar_providers.dart';
@@ -42,7 +41,6 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
 
   late final ShiftPaintController _controller;
   late final AppLifecycleListener _lifecycle;
-  late final UnsavedChangesGuard _unsavedGuard;
   late DateTime _today;
   late DateTime _month;
 
@@ -57,7 +55,7 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
   bool _leaving = false;
 
   /// The "Reintentar" on screen, if any. It must not outlive [_controller].
-  ScaffoldMessengerState? _messenger;
+  late ScaffoldMessengerState _messenger;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _errorSnackBar;
 
   bool _monthLoading = true;
@@ -76,8 +74,6 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
       onSaved: () => _calendarStale = true,
     );
     _controller.addListener(_hideSolvedError);
-    _unsavedGuard = ref.read(unsavedChangesGuardProvider);
-    _unsavedGuard.register(_isDirty);
     _container = ProviderScope.containerOf(context, listen: false);
     final types = ref.read(myShiftTypesProvider).value;
     if (types != null) _tool = _toolAmong(types);
@@ -89,20 +85,28 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     _loadMonth();
   }
 
-  bool _isDirty() => !_leaving && _controller.hasUnsavedChanges;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.of(context);
+  }
 
   @override
   void dispose() {
-    _unsavedGuard.unregister(_isDirty);
     _lifecycle.dispose();
     final controller = _controller..removeListener(_hideSolvedError);
     _hideErrorSnackBar();
-    if (controller.hasUnsavedChanges) {
-      // Leaving some other way (sign out, a deep link): save what's left.
+    if (controller.hasUnsavedChanges || controller.lastError != null) {
+      // Leaving some other way (sign out, a notification): save what's left,
+      // also what failed before, and tell if that doesn't work.
       controller.onError = null;
       _calendarStale = true;
+      final messenger = _messenger;
       unawaited(
-        controller.flush().whenComplete(() {
+        controller.retry().then((error) {
+          if (error != null && messenger.mounted) {
+            messenger.showSnackBar(SnackBar(content: Text(_notSaved(error))));
+          }
           controller.dispose();
           _refreshCalendar();
         }),
@@ -161,16 +165,16 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     _loadMonth();
   }
 
+  String _notSaved(Object error) =>
+      'No se han guardado los últimos días. ${userErrorMessage(error)}';
+
   void _showSaveError(Object error) {
     _calendarStale = true; // Part of it may have been saved.
     if (!mounted) return;
-    final messenger = _messenger = ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar();
-    final snackBar = _errorSnackBar = messenger.showSnackBar(
+    _messenger.hideCurrentSnackBar();
+    final snackBar = _errorSnackBar = _messenger.showSnackBar(
       SnackBar(
-        content: Text(
-          'No se han guardado los últimos días. ${userErrorMessage(error)}',
-        ),
+        content: Text(_notSaved(error)),
         action: SnackBarAction(
           label: 'Reintentar',
           onPressed: () => unawaited(_controller.retry()),
@@ -195,7 +199,7 @@ class _PaintScreenState extends ConsumerState<PaintScreen> {
     _errorSnackBar = null;
     // Later: the route can go away while the tree is being built.
     scheduleMicrotask(() {
-      if (_messenger?.mounted ?? false) snackBar.close();
+      if (_messenger.mounted) snackBar.close();
     });
   }
 

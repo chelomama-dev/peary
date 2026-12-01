@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';
@@ -42,39 +41,27 @@ class TaskFormScreen extends ConsumerStatefulWidget {
   ConsumerState<TaskFormScreen> createState() => _TaskFormScreenState();
 }
 
-class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
+class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
+    with GuardedForm<TaskFormScreen, TaskItem> {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _notesController = TextEditingController();
 
-  bool _initialized = false;
-  bool _saving = false;
-
-  TaskItem? _originalTask;
   String? _assigneeId;
   DateTime? _dueDate;
   TimeOfDay? _dueTime;
   TaskRecurrence _recurrence = TaskRecurrence.none;
   int? _reminderMinutesBefore;
-  late final UnsavedChangesGuard _unsavedGuard;
-
-  @override
-  void initState() {
-    super.initState();
-    _unsavedGuard = ref.read(unsavedChangesGuardProvider);
-    _unsavedGuard.register(_isDirty);
-  }
 
   @override
   void dispose() {
-    _unsavedGuard.unregister(_isDirty);
     _titleController.dispose();
     _notesController.dispose();
     super.dispose();
   }
 
-  bool _isDirty() {
-    if (_saving) return false;
+  @override
+  bool get hasEdits {
     final title = _titleController.text.trim();
     final rawNotes = _notesController.text.trim();
     final notes = rawNotes.isEmpty ? null : rawNotes;
@@ -89,7 +76,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
           _recurrence != TaskRecurrence.none ||
           _reminderMinutesBefore != null;
     }
-    final original = _originalTask;
+    final original = this.original;
     if (original == null) return false;
     return title != original.title ||
         notes != original.notes ||
@@ -106,18 +93,18 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _populateFromTask(TaskItem task) {
-    if (_initialized) return;
-    _initialized = true;
-    _originalTask = task;
-    _titleController.text = task.title;
-    _notesController.text = task.notes ?? '';
+  @override
+  void fillIn(TaskItem task) {
+    setText(_titleController, task.title);
+    setText(_notesController, task.notes ?? '');
     _assigneeId = task.assignee?.userId;
     _dueDate = parseApiDate(task.dueDate);
     _dueTime = parseApiTime(task.dueTime);
     _recurrence = task.recurrence;
     _reminderMinutesBefore = task.reminderMinutesBefore;
   }
+
+  void _showError(Object error) => _showSnackBar(userErrorMessage(error));
 
   DateTime _clampDueDate(DateTime date) {
     if (date.isBefore(kTaskMinDueDate)) return kTaskMinDueDate;
@@ -182,9 +169,9 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     final recurrence = _recurrence;
     final reminder = _reminderMinutesBefore;
 
-    setState(() => _saving = true);
-    try {
-      if (!widget.isEditing) {
+    await save(() async {
+      final original = this.original;
+      if (original == null) {
         await ref.read(tasksListProvider.notifier).createTask(
               CreateTaskRequest(
                 title: title,
@@ -196,12 +183,10 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                 reminderMinutesBefore: reminder,
               ),
             );
-        if (!mounted) return;
-        context.pop();
+        if (mounted) close();
         return;
       }
 
-      final original = _originalTask!;
       final patch = UpdateTaskRequest(
         title: title != original.title
             ? PatchField.value(title)
@@ -232,38 +217,18 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
             .updateTask(original.taskId, patch);
         ref.invalidate(taskDetailProvider(original.taskId));
       }
-      if (!mounted) return;
-      context.pop();
-    } catch (error) {
-      if (!mounted) return;
-      _showSnackBar(userErrorMessage(error));
-    } finally {
-      if (mounted) {
-        setState(() => _saving = false);
-      }
-    }
+      if (mounted) close();
+    }, onError: _showError);
   }
 
-  Future<void> _reopenTask(TaskItem task) async {
-    setState(() => _saving = true);
-    try {
-      final reopened =
-          await ref.read(tasksListProvider.notifier).reopenTask(task.taskId);
-      ref.invalidate(taskDetailProvider(task.taskId));
-      if (!mounted) return;
-      setState(() {
-        _originalTask = reopened;
-      });
-      _showSnackBar('Tarea reabierta. Ya puedes editarla.');
-    } catch (error) {
-      if (!mounted) return;
-      _showSnackBar(userErrorMessage(error));
-    } finally {
-      if (mounted) {
-        setState(() => _saving = false);
-      }
-    }
-  }
+  Future<void> _reopenTask(TaskItem task) => save(() async {
+    final reopened =
+        await ref.read(tasksListProvider.notifier).reopenTask(task.taskId);
+    ref.invalidate(taskDetailProvider(task.taskId));
+    if (!mounted) return;
+    original = reopened;
+    _showSnackBar('Tarea reabierta. Ya puedes editarla.');
+  }, onError: _showError);
 
   Future<void> _deleteTask(TaskItem task) async {
     final confirmed = await showDialog<bool>(
@@ -289,19 +254,10 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     );
 
     if (confirmed != true || !mounted) return;
-    setState(() => _saving = true);
-    try {
+    await save(() async {
       await ref.read(tasksListProvider.notifier).deleteTask(task.taskId);
-      if (!mounted) return;
-      context.pop();
-    } catch (error) {
-      if (!mounted) return;
-      _showSnackBar(userErrorMessage(error));
-    } finally {
-      if (mounted) {
-        setState(() => _saving = false);
-      }
-    }
+      if (mounted) close();
+    }, onError: _showError);
   }
 
   @override
@@ -309,42 +265,39 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     final groupAsync = ref.watch(currentGroupProvider);
 
     if (widget.isEditing) {
-      final taskAsync = ref.watch(taskDetailProvider(widget.taskId!));
-      return taskAsync.when(
-        loading: () => Scaffold(
-          appBar: AppBar(title: const Text('Tarea')),
-          body: const LoadingView(message: 'Cargando tarea…'),
-        ),
-        error: (error, _) => Scaffold(
-          appBar: AppBar(title: const Text('Tarea')),
-          body: ErrorView(
-            error: error,
-            onRetry: () => ref.invalidate(taskDetailProvider(widget.taskId!)),
+      final provider = taskDetailProvider(widget.taskId!);
+      ref.listen(provider, (_, next) => showRefreshed(next));
+      final taskAsync = ref.watch(provider);
+      // Once loaded, a refresh that fails must not take the form away.
+      if (original == null) {
+        return taskAsync.when(
+          loading: () => Scaffold(
+            appBar: AppBar(title: const Text('Tarea')),
+            body: const LoadingView(message: 'Cargando tarea…'),
           ),
-        ),
-        data: (task) {
-          _populateFromTask(task);
-          return _buildFormScaffold(
-            context,
-            groupAsync: groupAsync,
-            existingTask: _originalTask ?? task,
-          );
-        },
-      );
+          error: (error, _) => Scaffold(
+            appBar: AppBar(title: const Text('Tarea')),
+            body: ErrorView(
+              error: error,
+              onRetry: () => ref.invalidate(provider),
+            ),
+          ),
+          data: (task) {
+            populate(task);
+            return _buildFormScaffold(context, groupAsync: groupAsync);
+          },
+        );
+      }
     }
 
-    return _buildFormScaffold(
-      context,
-      groupAsync: groupAsync,
-      existingTask: null,
-    );
+    return _buildFormScaffold(context, groupAsync: groupAsync);
   }
 
   Widget _buildFormScaffold(
     BuildContext context, {
     required AsyncValue<GroupDetail?> groupAsync,
-    required TaskItem? existingTask,
   }) {
+    final existingTask = original;
     final theme = Theme.of(context);
     final group = groupAsync.value;
     final members = group?.members ?? const <GroupMember>[];
@@ -353,7 +306,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     final groupTimeZone = group?.timeZone;
 
     final isDone = existingTask?.isDone ?? false;
-    final readOnly = _saving || isDone;
+    final readOnly = saving || isDone;
 
     final memberIds = members.map((m) => m.userId).toSet();
     final hasValidMemberAssignee =
@@ -386,7 +339,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
             IconButton(
               tooltip: 'Eliminar tarea',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _saving ? null : () => _deleteTask(existingTask),
+              onPressed: saving ? null : () => _deleteTask(existingTask),
             ),
         ],
       ),
@@ -417,7 +370,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                       const SizedBox(height: 10),
                       FilledButton.tonalIcon(
                         onPressed:
-                            _saving ? null : () => _reopenTask(existingTask),
+                            saving ? null : () => _reopenTask(existingTask),
                         icon: const Icon(Icons.replay),
                         label: const Text('Reabrir tarea'),
                       ),
@@ -685,10 +638,10 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
             const SizedBox(height: 24),
             if (!isDone)
               FilledButton(
-                onPressed: _saving
+                onPressed: saving
                     ? null
                     : () => _save(effectiveAssigneeId: effectiveAssigneeId),
-                child: _saving
+                child: saving
                     ? const SizedBox(
                         height: 18,
                         width: 18,

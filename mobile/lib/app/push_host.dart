@@ -184,28 +184,18 @@ class _PushHostState extends ConsumerState<PushHost> {
   Future<void> _openPending() async {
     if (!mounted || _opening || _pending == null || !_isReady) return;
     _opening = true;
-    var skipUnsavedPrompt = false;
     try {
       while (mounted && _pending != null && _isReady) {
         final target = _pending!;
         _pending = null;
-        final discarded = await _open(
-          target,
-          skipUnsavedPrompt: skipUnsavedPrompt,
-        );
-        if (discarded) skipUnsavedPrompt = true;
+        await _open(target);
       }
     } finally {
       _opening = false;
     }
   }
 
-  /// Opens [target], returning `true` when the user confirmed discarding an
-  /// open dirty form so a tap queued behind the dialog does not prompt again.
-  Future<bool> _open(
-    PushTarget target, {
-    required bool skipUnsavedPrompt,
-  }) async {
+  Future<void> _open(PushTarget target) async {
     bool isMember() =>
         ref
             .read(meProvider)
@@ -217,18 +207,17 @@ class _PushHostState extends ConsumerState<PushHost> {
     final session = _session;
     // The group may have been joined since /api/me was last read.
     if (!isMember()) await ref.read(meProvider.notifier).refresh();
-    if (!mounted || session != _session || !_isReady) return false;
+    if (!mounted || session != _session || !_isReady) return;
 
-    var discarded = skipUnsavedPrompt;
-    if (!skipUnsavedPrompt &&
-        ref.read(unsavedChangesGuardProvider).hasUnsavedChanges) {
+    final guard = ref.read(unsavedChangesGuardProvider);
+    if (guard.hasUnsavedChanges) {
       final navigatorContext =
           widget.router.routerDelegate.navigatorKey.currentContext;
       if (navigatorContext != null && navigatorContext.mounted) {
-        discarded = await confirmDiscardChanges(navigatorContext);
-        if (!discarded || !mounted || session != _session || !_isReady) {
-          return false;
-        }
+        final discarded = await confirmDiscardChanges(navigatorContext);
+        if (!mounted || session != _session || !_isReady) return;
+        if (!discarded) return;
+        guard.discardAll();
       }
     }
 
@@ -248,7 +237,6 @@ class _PushHostState extends ConsumerState<PushHost> {
         widget.router.go('/calendar');
         unawaited(widget.router.push(target.location));
     }
-    return discarded;
   }
 
   @override
