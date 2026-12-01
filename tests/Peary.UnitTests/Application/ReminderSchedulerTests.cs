@@ -12,6 +12,7 @@ public class ReminderSchedulerTests
 
     private readonly FakeStore _store = new();
     private readonly FakeReminderQueue _queue = new();
+    private readonly RepairSignal _repair = new();
     private readonly RecordingLogger<ReminderScheduler> _logger = new();
 
     [Fact]
@@ -25,6 +26,7 @@ public class ReminderSchedulerTests
         Assert.Equal([new Reminder(ReminderKind.Task, GroupId, task.Id, at)], _queue.Scheduled);
         Assert.Equal(at, task.ReminderScheduledFor);
         Assert.Null(Reminder.ToSchedule(task));
+        Assert.False(RepairIsRequested());
     }
 
     [Fact]
@@ -59,6 +61,7 @@ public class ReminderSchedulerTests
 
         Assert.Null(failing.ReminderScheduledFor);
         Assert.NotNull(other.ReminderScheduledFor);
+        Assert.True(RepairIsRequested());
         var (level, message, exception) = Assert.Single(_logger.Entries);
         Assert.Equal(LogLevel.Warning, level);
         Assert.Contains(type.Name, message);
@@ -68,7 +71,8 @@ public class ReminderSchedulerTests
     }
 
     [Fact]
-    public void ItDelaysTheAnswerFiveSecondsAtMost() => Assert.Equal(TimeSpan.FromSeconds(5), NewScheduler().Timeout);
+    public void ItDelaysTheAnswerASecondAndAHalfAtMost() =>
+        Assert.Equal(TimeSpan.FromSeconds(1.5), NewScheduler().Timeout);
 
     [Fact]
     public async Task AQueueThatHangs_IsAbandonedAfterTheTimeout_OnceForAll()
@@ -80,7 +84,10 @@ public class ReminderSchedulerTests
 
         Assert.Equal(1, _queue.Attempts);
         Assert.Single(_logger.Entries);
+        Assert.True(RepairIsRequested());
     }
+
+    private bool RepairIsRequested() => _repair.WaitAsync(default).IsCompleted;
 
     private TaskItem AddTask(TimeOnly time)
     {
@@ -99,7 +106,7 @@ public class ReminderSchedulerTests
         var reminders = new FakeReminders(_store);
         var time = new FixedTime(Now);
         return timeout is { } value
-            ? new ReminderScheduler(_queue, reminders, time, _logger) { Timeout = value }
-            : new ReminderScheduler(_queue, reminders, time, _logger);
+            ? new ReminderScheduler(_queue, reminders, _repair, time, _logger) { Timeout = value }
+            : new ReminderScheduler(_queue, reminders, _repair, time, _logger);
     }
 }

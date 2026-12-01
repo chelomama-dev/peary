@@ -22,15 +22,19 @@ internal sealed class NoReminders : IReminderScheduler
 
 /// <remarks>
 /// Best effort and inline, like the push of an assignment: the row keeps which instant was scheduled, so what fails
-/// here is scheduled by <see cref="RepairRemindersHandler"/>. Nothing may fail the request, and above all not with a
+/// here is scheduled by <see cref="RepairRemindersHandler"/>, asked to run soon (<see cref="RepairSignal"/>). Nothing may fail the request, and above all not with a
 /// <see cref="SaveConflictException"/>, which would run it again (<see cref="ConflictRetry"/>).
 /// </remarks>
 public sealed class ReminderScheduler(
-    IReminderQueue queue, IReminderRepository reminders, TimeProvider time, ILogger<ReminderScheduler> logger)
+    IReminderQueue queue,
+    IReminderRepository reminders,
+    RepairSignal repair,
+    TimeProvider time,
+    ILogger<ReminderScheduler> logger)
     : IReminderScheduler
 {
     /// <summary>The most that scheduling can delay the answer, all the reminders together.</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(1.5);
 
     public async Task ScheduleAsync(IEnumerable<Reminder?> toSchedule)
     {
@@ -46,6 +50,7 @@ public sealed class ReminderScheduler(
             }
             catch (Exception exception)
             {
+                repair.Request();
                 // Only the type: the message isn't ours
                 logger.LogWarning(
                     "Scheduling the reminder of {Kind} {ItemId} of group {GroupId} failed: {ErrorType}.",

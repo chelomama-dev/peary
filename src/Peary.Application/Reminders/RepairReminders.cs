@@ -3,6 +3,9 @@ using Peary.Domain.Reminders;
 
 namespace Peary.Application.Reminders;
 
+/// <param name="Complete">Nothing is left to schedule: no reminder failed.</param>
+public sealed record RepairResult(int Scheduled, bool Complete);
+
 /// <summary>
 /// Makes the queue match the database (ADR 0005): computes the instant of rows from before reminders were sent, then
 /// schedules every future reminder that isn't in the queue. Run in the background, not by a request.
@@ -20,10 +23,9 @@ public sealed class RepairRemindersHandler(
 
     private static readonly TimeSpan QueueTimeout = TimeSpan.FromSeconds(15);
 
-    /// <returns>How many it scheduled.</returns>
-    public async Task<int> HandleAsync(DateTime now, CancellationToken cancellationToken)
+    public async Task<RepairResult> HandleAsync(DateTime now, CancellationToken cancellationToken)
     {
-        var scheduled = 0;
+        var (scheduled, failed) = (0, 0);
         foreach (var kind in Enum.GetValues<ReminderKind>())
         {
             await ComputeAsync(kind, now, cancellationToken);
@@ -31,15 +33,16 @@ public sealed class RepairRemindersHandler(
 
         foreach (var kind in Enum.GetValues<ReminderKind>())
         {
-            var (count, queueIsDown) = await ScheduleAsync(kind, now, cancellationToken);
+            var (count, failures, queueIsDown) = await ScheduleAsync(kind, now, cancellationToken);
             scheduled += count;
+            failed += failures;
             if (queueIsDown)
             {
                 break;
             }
         }
 
-        return scheduled;
+        return new RepairResult(scheduled, failed == 0);
     }
 
     // Nothing can ring for a date before yesterday, whatever the zone
@@ -78,10 +81,10 @@ public sealed class RepairRemindersHandler(
         }
     }
 
-    private async Task<(int Count, bool QueueIsDown)> ScheduleAsync(
+    private async Task<(int Count, int Failures, bool QueueIsDown)> ScheduleAsync(
         ReminderKind kind, DateTime now, CancellationToken cancellationToken)
     {
-        var (count, failuresInARow) = (0, 0);
+        var (count, failures, failuresInARow) = (0, 0, 0);
         Reminder? last = null;
         while (true)
         {
@@ -99,9 +102,10 @@ public sealed class RepairRemindersHandler(
                     logger.LogWarning(
                         "Scheduling the reminder of {Kind} {ItemId} of group {GroupId} failed: {ErrorType}.",
                         reminder.Kind, reminder.ItemId, reminder.GroupId, exception.GetType().Name);
+                    failures++;
                     if (++failuresInARow == MaxFailuresInARow)
                     {
-                        return (count, true);
+                        return (count, failures, true);
                     }
 
                     continue;
@@ -114,7 +118,7 @@ public sealed class RepairRemindersHandler(
 
             if (batch.Count < BatchSize)
             {
-                return (count, false);
+                return (count, failures, false);
             }
 
             last = batch[^1];

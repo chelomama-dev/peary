@@ -28,7 +28,7 @@ public class RepairRemindersTests
         var first = await RepairAsync();
         var second = await RepairAsync();
 
-        Assert.Equal((tasks.Count + 1, 0), (first, second));
+        Assert.Equal((new RepairResult(tasks.Count + 1, true), new RepairResult(0, true)), (first, second));
         Assert.Equal(
             tasks.Select(t => t.Id).Append(calendarEvent.Id).Order(), _queue.Scheduled.Select(r => r.ItemId).Order());
         Assert.All(tasks, t => Assert.Equal(t.ReminderAt, t.ReminderScheduledFor));
@@ -39,7 +39,7 @@ public class RepairRemindersTests
     {
         AddTask(Today.AddDays(-1));
 
-        Assert.Equal(0, await RepairAsync());
+        Assert.Equal(new RepairResult(0, true), await RepairAsync());
     }
 
     [Fact]
@@ -49,14 +49,14 @@ public class RepairRemindersTests
         var other = AddTask(Today.AddDays(2));
         _queue.FailFor = r => r.ItemId == failing.Id ? new InvalidOperationException("Dentista") : null;
 
-        Assert.Equal(1, await RepairAsync());
+        Assert.Equal(new RepairResult(1, false), await RepairAsync());
         Assert.Null(failing.ReminderScheduledFor);
         Assert.Equal(other.ReminderAt, other.ReminderScheduledFor);
         Assert.All(_logger.Entries, e => Assert.DoesNotContain("Dentista", e.Message));
         Assert.All(_logger.Entries, e => Assert.Null(e.Exception));
 
         _queue.FailFor = _ => null;
-        Assert.Equal(1, await RepairAsync());
+        Assert.Equal(new RepairResult(1, true), await RepairAsync());
     }
 
     [Fact]
@@ -69,7 +69,9 @@ public class RepairRemindersTests
 
         _queue.FailFor = _ => new TimeoutException();
 
-        Assert.Equal(0, await RepairAsync());
+        AddEvent();
+
+        Assert.Equal(new RepairResult(0, false), await RepairAsync());
         Assert.Equal(RepairRemindersHandler.MaxFailuresInARow, _queue.Attempts);
     }
 
@@ -102,7 +104,7 @@ public class RepairRemindersTests
         Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning);
     }
 
-    private Task<int> RepairAsync() =>
+    private Task<RepairResult> RepairAsync() =>
         new RepairRemindersHandler(_reminders, _queue, _logger).HandleAsync(Now, CancellationToken.None);
 
     private UncomputedReminder Uncomputed(ReminderKind kind, DateOnly date, string timeZone)

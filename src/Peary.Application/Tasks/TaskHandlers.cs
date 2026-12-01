@@ -142,12 +142,14 @@ public sealed class CreateTaskHandler(
         var task = TaskItem.Create(context.GroupId, details, context.UserId, time.UtcNow(), group.TimeZone);
         tasks.Add(task);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await reminders.ScheduleAsync([Reminder.ToSchedule(task)]);
 
         if (task.AssigneeId is { } assignee && assignee != context.UserId)
         {
             await notifier.TaskAssignedAsync(task, context.UserId, cancellationToken);
         }
+
+        // Last, so a queue that is down doesn't delay the push
+        await reminders.ScheduleAsync([Reminder.ToSchedule(task)]);
 
         return await responses.BuildAsync(task, cancellationToken);
     }
@@ -210,12 +212,14 @@ public sealed class ChangeTaskHandler(
 
         task.Change(fields.Resolve(task.Details, group), time.UtcNow(), group?.TimeZone);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await reminders.ScheduleAsync([Reminder.ToSchedule(task)]);
 
         if (task.AssigneeId is { } assignee && assignee != assigneeBefore && assignee != context.UserId)
         {
             await notifier.TaskAssignedAsync(task, context.UserId, cancellationToken);
         }
+
+        // Last, so a queue that is down doesn't delay the push
+        await reminders.ScheduleAsync([Reminder.ToSchedule(task)]);
 
         return await responses.BuildAsync(task, cancellationToken);
     }

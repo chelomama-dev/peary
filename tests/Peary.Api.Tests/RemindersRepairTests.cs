@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Peary.Api.Tests.Infrastructure;
+using Peary.Application.Reminders;
 using Peary.Application.Tasks;
 using Peary.Infrastructure.BackgroundJobs;
 
@@ -55,7 +56,8 @@ public class RemindersRepairTests(PearyApiFactory factory)
         await ForgetAsync(old, instantToo: true);
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         using var repairer = new RemindersRepairer(
-            factory.Services.GetRequiredService<IServiceScopeFactory>(), time, NullLogger<RemindersRepairer>.Instance);
+            factory.Services.GetRequiredService<IServiceScopeFactory>(), new RepairSignal(), time,
+            NullLogger<RemindersRepairer>.Instance);
 
         await repairer.StartAsync(default);
         try
@@ -65,9 +67,8 @@ public class RemindersRepairTests(PearyApiFactory factory)
 
             // The queue was lost
             await ForgetAsync(second, instantToo: false);
-            time.Advance(RemindersRepairer.Interval);
-
-            await ScheduledAsync(second, times: 2, "the next day's run schedules it again");
+            await ScheduledAsync(
+                second, times: 2, "the next day's run schedules it again", () => time.Advance(RemindersRepairer.Interval));
             Assert.Equal(2, factory.Reminders.ScheduledFor(old.TaskId).Count);
         }
         finally
@@ -76,11 +77,16 @@ public class RemindersRepairTests(PearyApiFactory factory)
         }
     }
 
-    private async Task ScheduledAsync(TaskResponse task, int times, string because)
+    private async Task ScheduledAsync(TaskResponse task, int times, string because, Action? meanwhile = null)
     {
         await factory.EventuallyAsync(
-            db => db.Tasks.AnyAsync(t =>
-                t.Id == task.TaskId && t.ReminderAt != null && t.ReminderScheduledFor == t.ReminderAt),
+            db =>
+            {
+                // Each time: the timer may not be there yet the first one
+                meanwhile?.Invoke();
+                return db.Tasks.AnyAsync(t =>
+                    t.Id == task.TaskId && t.ReminderAt != null && t.ReminderScheduledFor == t.ReminderAt);
+            },
             because);
         Assert.Equal(times, factory.Reminders.ScheduledFor(task.TaskId).Count);
     }

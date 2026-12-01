@@ -22,6 +22,9 @@ public class ReminderHandlerTests
     private readonly FixedTime _time = new(Now);
     private readonly GroupContext _context = new();
     private readonly RecordingScheduler _scheduler = new();
+    private readonly RecordingNotifier _notifier;
+
+    public ReminderHandlerTests() => _notifier = new RecordingNotifier(_scheduler);
 
     [Fact]
     public async Task CreatingATask_SchedulesItsReminder()
@@ -33,6 +36,34 @@ public class ReminderHandlerTests
 
         Assert.Equal(
             [new Reminder(ReminderKind.Task, _context.GroupId, created.TaskId, Utc(27, 15, 30))], _scheduler.Scheduled);
+    }
+
+    [Fact]
+    public async Task ASlowQueue_DoesNotDelayThePushOfTheAssignment()
+    {
+        await EnterGroupAsync();
+        var luis = Guid.NewGuid();
+        _store.Groups[0].AddMember(luis, Now);
+        var assignee = luis.ToString();
+
+        var created = await CreateTask().HandleAsync(
+            new CreateTaskRequest("Dentista", null, assignee, "2026-11-27", "17:30", null, 60), default);
+        Assert.Equal(0, Assert.Single(_notifier.ScheduledBefore));
+
+        _scheduler.Scheduled.Clear();
+        await ChangeTask().HandleAsync(
+            created.TaskId,
+            new ChangeTaskRequest(
+                default, default, new Optional<string?>(null), default, new Optional<string?>("18:00"), default, default),
+            default);
+        _scheduler.Scheduled.Clear();
+        await ChangeTask().HandleAsync(
+            created.TaskId,
+            new ChangeTaskRequest(
+                default, default, new Optional<string?>(assignee), default, default, default, default),
+            default);
+        Assert.Equal([0, 0], _notifier.ScheduledBefore);
+        Assert.Single(_scheduler.Scheduled);
     }
 
     [Fact]
@@ -194,10 +225,10 @@ public class ReminderHandlerTests
     }
 
     private CreateTaskHandler CreateTask() =>
-        new(_context, _store, _store, new(_store), new NoNotifications(), _scheduler, _store, _time);
+        new(_context, _store, _store, new(_store), _notifier, _scheduler, _store, _time);
 
     private ChangeTaskHandler ChangeTask() =>
-        new(_context, _store, _store, new(_store), new NoNotifications(), _scheduler, _store, _time);
+        new(_context, _store, _store, new(_store), _notifier, _scheduler, _store, _time);
 
     private CompleteTaskHandler CompleteTask() =>
         new(_context, _store, _store, new(_store), _scheduler, _store, _time);
@@ -214,9 +245,15 @@ public class ReminderHandlerTests
     private ChangeGroupHandler ChangeGroup() =>
         new(_context, _store, _store, _store, new(_store), _scheduler, _store, _time);
 
-    private sealed class NoNotifications : ITaskNotifier
+    /// <summary>How many reminders were scheduled before each push.</summary>
+    private sealed class RecordingNotifier(RecordingScheduler scheduler) : ITaskNotifier
     {
-        public Task TaskAssignedAsync(TaskItem task, Guid assignedById, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+        public List<int> ScheduledBefore { get; } = [];
+
+        public Task TaskAssignedAsync(TaskItem task, Guid assignedById, CancellationToken cancellationToken)
+        {
+            ScheduledBefore.Add(scheduler.Scheduled.Count);
+            return Task.CompletedTask;
+        }
     }
 }

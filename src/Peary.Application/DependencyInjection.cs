@@ -90,10 +90,12 @@ public static class DependencyInjection
 
     /// <summary>
     /// Real reminders. The host must also register an <see cref="IReminderQueue"/> and run
-    /// <see cref="SendReminderHandler"/> for its messages and <see cref="RepairRemindersHandler"/> now and then.
+    /// <see cref="SendReminderHandler"/> for its messages and <see cref="RepairRemindersHandler"/> now and then, and when
+    /// <see cref="RepairSignal"/> asks.
     /// </summary>
     public static IServiceCollection AddReminders(this IServiceCollection services)
     {
+        services.AddSingleton<RepairSignal>();
         services.AddScoped<IReminderScheduler, ReminderScheduler>();
         services.AddScoped<SendReminderHandler>();
         services.AddScoped<RepairRemindersHandler>();
