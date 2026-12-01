@@ -88,11 +88,16 @@ public class ServiceBusRemindersTests(PearyApiFactory factory, ServiceBusEmulato
                 new Reminder(ReminderKind.Task, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow))));
 
         await using var deadLetters = client.CreateReceiver(
-            ServiceBusReminderQueue.QueueName, new ServiceBusReceiverOptions { SubQueue = SubQueue.DeadLetter });
+            ServiceBusReminderQueue.QueueName,
+            new ServiceBusReceiverOptions
+            {
+                SubQueue = SubQueue.DeadLetter,
+                // Now and then the emulator refuses to complete one, with its lock just taken (MessageLockLost)
+                ReceiveMode = ServiceBusReceiveMode.ReceiveAndDelete,
+            });
         var dead = await deadLetters.ReceiveMessageAsync(Patience);
         Assert.NotNull(dead);
         Assert.Equal(("not a reminder", "Malformed"), (dead.Body.ToString(), dead.DeadLetterReason));
-        await deadLetters.CompleteMessageAsync(dead);
         await AssertNothingLeftAsync();
     }
 
