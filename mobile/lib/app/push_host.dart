@@ -210,6 +210,9 @@ class _PushHostState extends ConsumerState<PushHost> {
     if (!mounted || session != _session || !_isReady) return;
 
     final guard = ref.read(unsavedChangesGuardProvider);
+    final saved = await guard.settled();
+    if (!mounted || session != _session || !_isReady) return;
+    if (!saved) return;
     if (guard.hasUnsavedChanges) {
       final navigatorContext =
           widget.router.routerDelegate.navigatorKey.currentContext;

@@ -284,6 +284,92 @@ PushMessage _eventPush({String? groupId, String? eventId}) => PushMessage(
 
 Finder _taskScreen(String title) => find.widgetWithText(TextFormField, title);
 
+const _offline = ApiException(message: 'Sin conexión.');
+
+/// A filled in form with its save button tapped, and how to end that save.
+typedef _Saving = Future<Completer<void>> Function(
+  WidgetTester tester,
+  _App app, {
+  Object? error,
+});
+
+Future<void> _tapSave(WidgetTester tester, String label) async {
+  // The text field scrolls to its cursor first.
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text(label));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+  await tester.pump();
+}
+
+Future<void> _openNewTask(WidgetTester tester) async {
+  await tester.tap(find.text('Nueva tarea'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openNewEvent(WidgetTester tester) async {
+  await tester.tap(find.text('Calendario'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Nueva cita'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openShiftTypes(WidgetTester tester) async {
+  await tester.tap(find.text('Calendario'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Pintar mis turnos'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Mis turnos'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openNewShiftType(WidgetTester tester) async {
+  await _openShiftTypes(tester);
+  await tester.tap(find.text('Nuevo turno'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _fillInShiftType(WidgetTester tester) async {
+  await tester.enterText(find.byType(TextFormField).first, 'Borrador');
+  await tester.enterText(find.byType(TextFormField).at(1), 'B');
+}
+
+final _saves = <String, _Saving>{
+  'a new task': (tester, app, {error}) async {
+    await _openNewTask(tester);
+    await tester.enterText(find.byType(TextFormField).first, 'Borrador');
+    app.tasks.saveError = error;
+    final gate = app.tasks.saveGate = Completer<void>();
+    await _tapSave(tester, 'Crear tarea');
+    return gate;
+  },
+  'a changed task': (tester, app, {error}) async {
+    await tester.tap(find.text(_bread));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Borrador');
+    app.tasks.saveError = error;
+    final gate = app.tasks.saveGate = Completer<void>();
+    await _tapSave(tester, 'Guardar cambios');
+    return gate;
+  },
+  'a new event': (tester, app, {error}) async {
+    await _openNewEvent(tester);
+    await tester.enterText(find.byType(TextFormField).first, 'Borrador');
+    app.events.saveError = error;
+    final gate = app.events.saveGate = Completer<void>();
+    await _tapSave(tester, 'Guardar cita');
+    return gate;
+  },
+  'a new shift type': (tester, app, {error}) async {
+    await _openNewShiftType(tester);
+    await _fillInShiftType(tester);
+    app.shifts.failTypeWith = error;
+    final gate = app.shifts.typeGate = Completer<void>();
+    await _tapSave(tester, 'Crear turno');
+    return gate;
+  },
+};
+
 void main() {
   setUpAll(() async {
     initializeAppTimeZones();
@@ -1048,6 +1134,169 @@ void main() {
       );
       // The controller that would send them again is gone.
       expect(find.text('Reintentar'), findsNothing);
+    });
+  });
+
+  group('a tap while saving', () {
+    for (final MapEntry(key: name, value: startSaving) in _saves.entries) {
+      testWidgets('$name opens it once saved, without asking', (tester) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        final gate = await startSaving(tester, app);
+
+        app.messaging.opened.add(_taskPush(_boilerId));
+        await tester.pump(const Duration(seconds: 1));
+        expect(_taskScreen('Borrador'), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(_taskScreen(_boiler), findsOneWidget);
+        expect(_taskScreen('Borrador'), findsNothing);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$name stays with the error if it fails', (tester) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        final gate = await startSaving(tester, app, error: _offline);
+
+        app.messaging.opened.add(_taskPush(_boilerId));
+        await tester.pump();
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(_taskScreen('Borrador'), findsOneWidget);
+        expect(find.text('Sin conexión.'), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(_taskScreen(_boiler), findsNothing);
+      });
+
+      testWidgets('$name, just saved, does not ask while the form closes', (
+        tester,
+      ) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        final gate = await startSaving(tester, app);
+        gate.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(_taskScreen('Borrador'), findsOneWidget);
+
+        app.messaging.opened.add(_taskPush(_boilerId));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(_taskScreen(_boiler), findsOneWidget);
+      });
+
+      testWidgets('$name, left with the back button meanwhile, opens it even '
+          'if the save fails', (tester) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        final gate = await startSaving(tester, app, error: _offline);
+        app.messaging.opened.add(_taskPush(_boilerId));
+        await tester.pump();
+        await tester.tap(find.byType(BackButton));
+        // The button shows a spinner: there is nothing to settle on.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(_taskScreen('Borrador'), findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(_taskScreen(_boiler), findsOneWidget);
+      });
+
+      testWidgets('$name, left with the back button meanwhile, closes nothing '
+          'else', (tester) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        final gate = await startSaving(tester, app);
+        await tester.tap(find.byType(BackButton));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(switch (name) {
+            'a new event' => 'Nueva cita',
+            'a new shift type' => 'Nuevo turno',
+            _ => 'Nueva tarea',
+          }),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('an event opens over the calendar once saved', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      final gate = await _saves['a new task']!(tester, app);
+
+      app.messaging.opened.add(_eventPush());
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen('Tutoría de Pablo'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a task being deleted opens it once deleted', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text(_bread));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Eliminar tarea'));
+      await tester.pumpAndSettle();
+      final gate = app.tasks.saveGate = Completer<void>();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pump();
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pump(const Duration(seconds: 1));
+      expect(_taskScreen(_boiler), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsOneWidget);
+    });
+
+    testWidgets('the sharing question of the first shift type is answered by '
+        'leaving, without asking to discard', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      for (final type in await app.shifts.listShiftTypes()) {
+        await app.shifts.deleteShiftType(type.shiftTypeId);
+      }
+      await app.container.read(currentGroupProvider.notifier)
+          .setSharesShifts(false);
+      await _openNewShiftType(tester);
+      await _fillInShiftType(tester);
+      await _tapSave(tester, 'Crear turno');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('¿Compartir tus turnos'), findsOneWidget);
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
