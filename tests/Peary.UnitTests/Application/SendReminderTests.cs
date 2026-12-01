@@ -284,6 +284,18 @@ public class SendReminderTests
         Assert.Equal(["eva", "luis"], Tokens());
     }
 
+    [Fact]
+    public async Task AStalledSingleRecipient_MayHaveGotIt_SoItIsNotSentAgain()
+    {
+        _sender.HangFor = tokens => tokens.Contains("luis");
+        var task = AddTask(_luis);
+
+        Assert.Equal(
+            ReminderOutcome.Sent,
+            await SendAsync(task, TimeSpan.FromMilliseconds(100)).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(DueAt, task.ReminderSentFor);
+    }
+
     // Delivering it again would send it again, up to ten times
     [Fact]
     public async Task AMarkThatFails_DoesNotSendItAgain()
