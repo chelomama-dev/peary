@@ -614,6 +614,16 @@ class _TaskCard extends StatelessWidget {
       );
     }
 
+    if (task.attachmentCount > 0) {
+      metaWidgets.add(
+        _MetaBadge(
+          icon: Icons.attach_file,
+          label: '${task.attachmentCount}',
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      );
+    }
+
     metaWidgets.add(
       _MetaBadge(
         icon: Icons.person_outline,
