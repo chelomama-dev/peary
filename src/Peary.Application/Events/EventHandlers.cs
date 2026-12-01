@@ -1,5 +1,6 @@
 using Peary.Application.Common;
 using Peary.Application.Groups;
+using Peary.Application.Reminders;
 using Peary.Application.Shifts;
 using Peary.Domain.Events;
 using Peary.Domain.Groups;
@@ -52,6 +53,7 @@ public sealed class CreateEventHandler(
     IGroupRepository groups,
     IEventRepository events,
     EventResponseBuilder responses,
+    IReminderScheduler reminders,
     IUnitOfWork unitOfWork,
     TimeProvider time)
 {
@@ -67,22 +69,29 @@ public sealed class CreateEventHandler(
             request.EndTime,
             new Optional<IReadOnlyList<string?>?>(request.ParticipantIds ?? []),
             request.ReminderMinutesBefore);
-        var group = await ParticipantsGroupAsync(fields, groups, context, cancellationToken);
+        var group = await NeededGroupAsync(fields, current: null, groups, context, cancellationToken);
 
-        var calendarEvent = CalendarEvent.Create(context.GroupId, fields.Resolve(current: null, group), context.UserId, time.UtcNow());
+        var calendarEvent = CalendarEvent.Create(
+            context.GroupId, fields.Resolve(current: null, group), context.UserId, time.UtcNow(), group?.TimeZone);
         events.Add(calendarEvent);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await reminders.ScheduleAsync([Reminder.ToSchedule(calendarEvent)]);
 
         return await responses.BuildAsync(calendarEvent, cancellationToken);
     }
 
     /// <summary>
-    /// The group only to set participants: to check they're members, and tracked so its version is saved too and
-    /// adding someone can't race with them leaving (PearyDbContext).
+    /// The group only to set participants (to check they're members) or with a reminder (for its time zone), and
+    /// tracked so its version is saved too and the change can't race with someone leaving or with the zone changing
+    /// (PearyDbContext).
     /// </summary>
-    internal static async Task<Group?> ParticipantsGroupAsync(
-        EventFields fields, IGroupRepository groups, GroupContext context, CancellationToken cancellationToken) =>
-        fields.SetsParticipants
+    internal static async Task<Group?> NeededGroupAsync(
+        EventFields fields,
+        CalendarEvent? current,
+        IGroupRepository groups,
+        GroupContext context,
+        CancellationToken cancellationToken) =>
+        fields.SetsParticipants || fields.SetsReminder || current?.ReminderMinutesBefore is not null
             ? await groups.GetAsync(context.GroupId, cancellationToken)
                 ?? throw new NotFoundException($"Group {context.GroupId} was not found.")
             : null;
@@ -108,6 +117,7 @@ public sealed class ChangeEventHandler(
     IGroupRepository groups,
     IEventRepository events,
     EventResponseBuilder responses,
+    IReminderScheduler reminders,
     IUnitOfWork unitOfWork,
     TimeProvider time)
 {
@@ -127,10 +137,12 @@ public sealed class ChangeEventHandler(
             request.EndTime,
             request.ParticipantIds,
             request.ReminderMinutesBefore);
-        var group = await CreateEventHandler.ParticipantsGroupAsync(fields, groups, context, cancellationToken);
+        var group = await CreateEventHandler.NeededGroupAsync(
+            fields, calendarEvent, groups, context, cancellationToken);
 
-        calendarEvent.Change(fields.Resolve(calendarEvent.Details, group), time.UtcNow());
+        calendarEvent.Change(fields.Resolve(calendarEvent.Details, group), time.UtcNow(), group?.TimeZone);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await reminders.ScheduleAsync([Reminder.ToSchedule(calendarEvent)]);
 
         return await responses.BuildAsync(calendarEvent, cancellationToken);
     }

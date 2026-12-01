@@ -9,6 +9,7 @@ using Peary.Domain.Invitations;
 using Peary.Domain.Shifts;
 using Peary.Domain.Tasks;
 using Peary.Domain.Users;
+using Peary.Infrastructure.Persistence.Configurations;
 
 namespace Peary.Infrastructure.Persistence;
 
@@ -54,15 +55,27 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        TouchGroupsWithChangedMembers();
+        RenewVersions();
+        TouchGroups();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
     public override Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        TouchGroupsWithChangedMembers();
+        RenewVersions();
+        TouchGroups();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void RenewVersions()
+    {
+        foreach (var entry in ChangeTracker.Entries()
+            .Where(e => e.Entity is TaskItem or CalendarEvent
+                && e.State is EntityState.Added or EntityState.Modified))
+        {
+            entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
+        }
     }
 
     /// <summary>
@@ -73,10 +86,11 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     /// <remarks>
     /// Assigning a task to someone depends on them being a member, so it counts as well: it can't save after they
     /// left, and their leaving (which unassigns their tasks) can't save after a task was assigned to them. Adding
-    /// someone to an event's participants counts the same way. Only groups the request loaded with tracking are saved
-    /// this way, which is what the handlers that assign or add participants do.
+    /// someone to an event's participants counts the same way. So does setting the instant of a reminder, which depends
+    /// on the group's time zone. Only groups the request loaded with tracking are saved this way, which is what the
+    /// handlers that assign, add participants or set reminders do.
     /// </remarks>
-    private void TouchGroupsWithChangedMembers()
+    private void TouchGroups()
     {
         var changedGroupIds = ChangeTracker.Entries<GroupMember>()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
@@ -88,6 +102,16 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
                 .Select(e => e.Entity.GroupId))
             .Concat(ChangeTracker.Entries<EventParticipant>()
                 .Where(e => e.State == EntityState.Added)
+                .Select(e => e.Entity.GroupId))
+            .Concat(ChangeTracker.Entries<TaskItem>()
+                .Where(e => e.Entity.ReminderAt is not null
+                    && (e.State == EntityState.Added
+                        || (e.State == EntityState.Modified && e.Property(t => t.ReminderAt).IsModified)))
+                .Select(e => e.Entity.GroupId))
+            .Concat(ChangeTracker.Entries<CalendarEvent>()
+                .Where(e => e.Entity.ReminderAt is not null
+                    && (e.State == EntityState.Added
+                        || (e.State == EntityState.Modified && e.Property(c => c.ReminderAt).IsModified)))
                 .Select(e => e.Entity.GroupId))
             .ToHashSet();
         if (changedGroupIds.Count == 0)

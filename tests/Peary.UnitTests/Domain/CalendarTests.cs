@@ -179,7 +179,8 @@ public class CalendarEventTests
             Details(title: " Tutoría ", notes: "  ", location: " Colegio ", startTime: new(17, 0), endTime: new(17, 45),
                 participants: [Luis], reminder: 60),
             Ana,
-            Now);
+            Now,
+            "Europe/Madrid");
 
         Assert.Equal(("Tutoría", null, "Colegio"), (calendarEvent.Title, calendarEvent.Notes, calendarEvent.Location));
         Assert.Equal([Luis], calendarEvent.Participants.Select(p => p.UserId));
@@ -205,7 +206,8 @@ public class CalendarEventTests
                 participants: participants,
                 reminder: CalendarEvent.ReminderMaxMinutes),
             Ana,
-            Now);
+            Now,
+            "Europe/Madrid");
 
         Assert.Equal(CalendarEvent.MaxParticipants, calendarEvent.Participants.Count);
     }

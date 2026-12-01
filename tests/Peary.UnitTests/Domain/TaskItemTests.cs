@@ -65,7 +65,8 @@ public class TaskItemTests
                 dueTime: new TimeOnly(0, 0),
                 reminder: TaskItem.ReminderMaxMinutes),
             Ana,
-            Now);
+            Now,
+            "Europe/Madrid");
 
         Assert.Equal(TaskItem.ReminderMaxMinutes, task.ReminderMinutesBefore);
     }
@@ -92,9 +93,9 @@ public class TaskItemTests
             reminder: 30,
             assigneeId: Luis,
             notes: "Bolsa azul");
-        var task = TaskItem.Create(GroupId, details, Ana, Now);
+        var task = TaskItem.Create(GroupId, details, Ana, Now, "Europe/Madrid");
 
-        var next = task.Complete(Luis, Now.AddHours(1), Today)!;
+        var next = task.Complete(Luis, Now.AddHours(1), Today, "Europe/Madrid")!;
 
         Assert.Equal(details with { DueDate = new DateOnly(2026, 12, 3) }, next.Details);
         Assert.Equal(TaskItemStatus.Open, next.Status);

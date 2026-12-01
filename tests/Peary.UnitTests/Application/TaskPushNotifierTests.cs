@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Peary.Application.Common;
 using Peary.Application.Notifications;
 using Peary.Application.Tasks;
@@ -199,7 +200,7 @@ public class TaskPushNotifierTests
 
     private TaskPushNotifier NewNotifier(TimeSpan? timeout = null)
     {
-        var push = new UserPush(_store, _sender);
+        var push = new UserPush(_store, _sender, NullLogger<UserPush>.Instance);
         return timeout is { } value
             ? new TaskPushNotifier(_store, _store, push, _logger) { Timeout = value }
             : new TaskPushNotifier(_store, _store, push, _logger);
@@ -214,22 +215,25 @@ internal sealed class FakePushSender : IPushSender
 {
     public List<(IReadOnlyList<string> Tokens, PushMessage Message)> Sent { get; } = [];
     public HashSet<string> DeadTokens { get; } = [];
+    public Dictionary<string, PushOutcome> Outcomes { get; } = [];
     public Exception? Failure { get; set; }
+    public Func<IReadOnlyList<string>, Exception?> FailFor { get; set; } = _ => null;
+    public Func<IReadOnlyList<string>, bool> HangFor { get; set; } = _ => false;
     public Action? WhileSending { get; set; }
     public bool Hang { get; set; }
     public bool IgnoreCancellation { get; set; }
     public CancellationToken ReceivedToken { get; private set; }
 
-    public async Task<IReadOnlyCollection<string>> SendAsync(
+    public async Task<IReadOnlyDictionary<string, PushOutcome>> SendAsync(
         IReadOnlyList<string> pushTokens, PushMessage message, CancellationToken cancellationToken)
     {
         ReceivedToken = cancellationToken;
-        if (Failure is not null)
+        if ((Failure ?? FailFor(pushTokens)) is { } failure)
         {
-            throw Failure;
+            throw failure;
         }
 
-        if (Hang)
+        if (Hang || HangFor(pushTokens))
         {
             await Task.Delay(
                 System.Threading.Timeout.Infinite, IgnoreCancellation ? CancellationToken.None : cancellationToken);
@@ -237,7 +241,8 @@ internal sealed class FakePushSender : IPushSender
 
         Sent.Add((pushTokens, message));
         WhileSending?.Invoke();
-        return [.. pushTokens.Where(DeadTokens.Contains)];
+        return pushTokens.ToDictionary(
+            t => t, t => DeadTokens.Contains(t) ? PushOutcome.Dead : Outcomes.GetValueOrDefault(t));
     }
 }
 

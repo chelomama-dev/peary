@@ -22,6 +22,9 @@ internal sealed record TaskFields(
     /// <summary>It sets an assignee (not only clears it): checking them needs the group's members.</summary>
     public bool AssignsSomeone => AssigneeId is { IsSet: true, Value: not null };
 
+    /// <summary>It sets a reminder (not only clears it): its instant needs the group's time zone.</summary>
+    public bool SetsReminder => ReminderMinutesBefore is { IsSet: true, Value: not null };
+
     /// <summary>
     /// The task's details once these fields are applied on top of <paramref name="current"/> (null for a new task),
     /// checked as a whole: e.g. clearing the date of a task with a time is an error on <c>dueTime</c>.

@@ -8,6 +8,7 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Peary.Application;
 using Peary.Application.Notifications;
+using Peary.Application.Reminders;
 using Peary.Infrastructure;
 using Testcontainers.MsSql;
 
@@ -29,6 +30,9 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
     /// <summary>What the API would have sent through FCM.</summary>
     public FakePushSender Push { get; } = new();
 
+    /// <summary>What the API would have put in the Service Bus queue.</summary>
+    public FakeReminderQueue Reminders { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // Replaces the connection string the AppHost injects when running under Aspire.
@@ -41,6 +45,8 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
 
         // Never the developer's own Firebase credential, whatever their user secrets say
         builder.UseSetting("Firebase:CredentialsPath", "");
+        // Nor a queue: only the tests with the emulator set one
+        builder.UseSetting("ConnectionStrings:reminders", "");
 
         // Trust the tests' signing key instead of downloading the tenant's keys (no network, no real users).
         // Only the keys change: issuer, audience, lifetime and scope are checked with the real configuration.
@@ -49,6 +55,13 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
             // The real push path, up to the sender
             services.AddPushNotifications();
             services.AddSingleton<IPushSender>(Push);
+
+            // And the real scheduling, up to the queue
+            if (!services.Any(s => s.ServiceType == typeof(IReminderQueue)))
+            {
+                services.AddReminders();
+                services.AddSingleton<IReminderQueue>(Reminders);
+            }
 
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {

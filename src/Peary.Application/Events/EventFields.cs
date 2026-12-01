@@ -23,6 +23,9 @@ internal sealed record EventFields(
     /// <summary>It sets participants: checking them needs the group's members.</summary>
     public bool SetsParticipants => ParticipantIds is { IsSet: true, Value.Count: > 0 };
 
+    /// <summary>It sets a reminder (not only clears it): its instant needs the group's time zone.</summary>
+    public bool SetsReminder => ReminderMinutesBefore is { IsSet: true, Value: not null };
+
     /// <summary>
     /// The event's details once these fields are applied on top of <paramref name="current"/> (null for a new event),
     /// checked as a whole: nothing is cleared or moved for you.

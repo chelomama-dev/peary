@@ -46,9 +46,9 @@ public sealed class FcmPushSenderTests : IDisposable
     [Fact]
     public async Task SendsANotificationWithData_HighPriority_OnTheAppsAndroidChannel()
     {
-        var dead = await _sender.SendAsync(["one", "two"], Message, default);
+        var outcomes = await _sender.SendAsync(["one", "two"], Message, default);
 
-        Assert.Empty(dead);
+        Assert.Equal([PushOutcome.Accepted, PushOutcome.Accepted], outcomes.Values);
         Assert.Equal(["one", "two"], _fcm.Messages.Select(m => m.GetProperty("fid").GetString()).Order());
         var sent = _fcm.Messages.First();
         // The deprecated registration token is not used
@@ -75,9 +75,18 @@ public sealed class FcmPushSenderTests : IDisposable
         // A 404 that isn't about the token, such as a wrong project
         _fcm.Errors["lost"] = (HttpStatusCode.NotFound, "NOT_FOUND", null);
 
-        var dead = await _sender.SendAsync(["gone", "fine", "foreign", "invalid", "lost"], Message, default);
+        var outcomes = await _sender.SendAsync(["gone", "fine", "foreign", "invalid", "lost"], Message, default);
 
-        Assert.Equal(["gone"], dead);
+        Assert.Equal(
+            new Dictionary<string, PushOutcome>
+            {
+                ["gone"] = PushOutcome.Dead,
+                ["fine"] = PushOutcome.Accepted,
+                ["foreign"] = PushOutcome.Failed,
+                ["invalid"] = PushOutcome.Failed,
+                ["lost"] = PushOutcome.Failed,
+            },
+            outcomes);
         var (level, text) = Assert.Single(_logs);
         Assert.Equal(LogLevel.Warning, level);
         Assert.Contains("InvalidArgument", text);
@@ -87,16 +96,54 @@ public sealed class FcmPushSenderTests : IDisposable
         Assert.DoesNotContain("secadora", text);
     }
 
-    [Fact]
-    public async Task MoreTokensThanOneCallTakes_AreSentInSeveral()
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, "INTERNAL", "INTERNAL")]
+    [InlineData(HttpStatusCode.TooManyRequests, "RESOURCE_EXHAUSTED", "QUOTA_EXCEEDED")]
+    [InlineData(HttpStatusCode.Unauthorized, "UNAUTHENTICATED", "THIRD_PARTY_AUTH_ERROR")]
+    [InlineData(HttpStatusCode.Unauthorized, "UNAUTHENTICATED", null)]
+    public async Task ARefusal_IsAFailure(HttpStatusCode code, string status, string? fcmCode)
     {
-        var tokens = Enumerable.Range(0, 1001).Select(i => $"token-{i}").ToList();
-        _fcm.Errors["token-1000"] = (HttpStatusCode.NotFound, "NOT_FOUND", "UNREGISTERED");
+        _fcm.Errors["one"] = (code, status, fcmCode);
 
-        var dead = await _sender.SendAsync(tokens, Message, default);
+        Assert.Equal(PushOutcome.Failed, (await _sender.SendAsync(["one"], Message, default))["one"]);
+    }
 
-        Assert.Equal(1001, _fcm.Messages.Count);
-        Assert.Equal(["token-1000"], dead);
+    // The SDK keeps retrying a 503, for longer than anyone waits
+    [Fact]
+    public async Task WhenTheTimeRunsOut_EachPhoneIsTold()
+    {
+        _fcm.Errors["busy"] = (HttpStatusCode.ServiceUnavailable, "UNAVAILABLE", "UNAVAILABLE");
+        _fcm.Errors["gone"] = (HttpStatusCode.NotFound, "NOT_FOUND", "UNREGISTERED");
+        _fcm.Hangs.Add("slow");
+        _fcm.HangsReadingTheAnswer.Add("slower");
+        _fcm.Breaks.Add("broken");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+
+        var outcomes = await _sender.SendAsync(
+            ["busy", "gone", "slow", "slower", "broken", "fine"], Message, timeout.Token)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(
+            new Dictionary<string, PushOutcome>
+            {
+                ["busy"] = PushOutcome.Failed,
+                ["gone"] = PushOutcome.Dead,
+                ["slow"] = PushOutcome.Unanswered,
+                ["slower"] = PushOutcome.Unanswered,
+                ["broken"] = PushOutcome.Failed,
+                ["fine"] = PushOutcome.Accepted,
+            },
+            outcomes);
+        Assert.Contains("FCM did not accept 4 of 6 messages", Assert.Single(_logs).Text);
+    }
+
+    [Fact]
+    public async Task WithNoTimeLeft_NothingIsSent_AndItSaysSo()
+    {
+        var outcomes = await _sender.SendAsync(["one"], Message, new CancellationToken(canceled: true));
+
+        Assert.Equal(PushOutcome.Failed, outcomes["one"]);
+        Assert.Empty(_fcm.Messages);
     }
 
     private sealed class FakeFcm : HttpMessageHandler
@@ -107,14 +154,35 @@ public sealed class FcmPushSenderTests : IDisposable
 
         public Dictionary<string, (HttpStatusCode Code, string Status, string? FcmCode)> Errors { get; } = [];
 
+        public HashSet<string> Hangs { get; } = [];
+
+        public HashSet<string> HangsReadingTheAnswer { get; } = [];
+
+        public HashSet<string> Breaks { get; } = [];
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
             var message = body.RootElement.GetProperty("message").Clone();
             _messages.Enqueue(message);
+            var fid = message.GetProperty("fid").GetString()!;
+            if (Hangs.Contains(fid))
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
 
-            if (!Errors.TryGetValue(message.GetProperty("fid").GetString()!, out var error))
+            if (Breaks.Contains(fid))
+            {
+                throw new HttpRequestException("Connection reset.");
+            }
+
+            if (HangsReadingTheAnswer.Contains(fid))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new EndlessStream()) };
+            }
+
+            if (!Errors.TryGetValue(fid, out var error))
             {
                 return Json(HttpStatusCode.OK, new { name = "projects/peary-tests/messages/1" });
             }
@@ -138,9 +206,17 @@ public sealed class FcmPushSenderTests : IDisposable
             new(status) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
     }
 
+    /// <summary>The body of an answer that never comes.</summary>
+    private sealed class EndlessStream : MemoryStream
+    {
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) =>
+            Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+
     private sealed class FakeHttpClientFactory(HttpMessageHandler handler) : HttpClientFactory
     {
-        protected override HttpMessageHandler CreateHandler(CreateHttpClientArgs args) => handler;
+        protected override HttpMessageHandler CreateHandler(CreateHttpClientArgs args) =>
+            new FcmAttemptHandler(handler);
     }
 
     private sealed class ListLogger(List<(LogLevel, string)> entries) : ILogger<FcmPushSender>

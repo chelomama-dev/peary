@@ -3,10 +3,12 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Peary.Application.Common;
+using Peary.Application.Reminders;
 using Peary.Infrastructure.BackgroundJobs;
 using Peary.Infrastructure.Notifications;
 using Peary.Infrastructure.Persistence;
 using Peary.Infrastructure.Persistence.Repositories;
+using Peary.Infrastructure.Reminders;
 
 namespace Peary.Infrastructure;
 
@@ -32,10 +34,12 @@ public static class DependencyInjection
         builder.Services.AddScoped<IShiftTypeRepository, ShiftTypeRepository>();
         builder.Services.AddScoped<IShiftRepository, ShiftRepository>();
         builder.Services.AddScoped<IEventRepository, EventRepository>();
+        builder.Services.AddScoped<IReminderRepository, ReminderRepository>();
 
         builder.Services.AddHostedService<ExpiredInvitationsPurger>();
 
         builder.AddFirebasePushNotifications();
+        builder.AddServiceBusReminders();
 
         return builder;
     }

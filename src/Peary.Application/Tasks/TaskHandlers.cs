@@ -1,6 +1,7 @@
 using System.Globalization;
 using Peary.Application.Common;
 using Peary.Application.Groups;
+using Peary.Application.Reminders;
 using Peary.Domain.Groups;
 using Peary.Domain.Tasks;
 
@@ -117,13 +118,14 @@ public sealed class CreateTaskHandler(
     ITaskRepository tasks,
     TaskResponseBuilder responses,
     ITaskNotifier notifier,
+    IReminderScheduler reminders,
     IUnitOfWork unitOfWork,
     TimeProvider time)
 {
     public async Task<TaskResponse> HandleAsync(CreateTaskRequest request, CancellationToken cancellationToken)
     {
-        // Tracked: assigning someone saves the group's version too, so it can't race with them leaving
-        // (PearyDbContext)
+        // Tracked: assigning someone, or setting a reminder, saves the group's version too, so it can't race with them
+        // leaving or with a change of the group's time zone (PearyDbContext)
         var group = await groups.GetAsync(context.GroupId, cancellationToken)
             ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
 
@@ -137,7 +139,7 @@ public sealed class CreateTaskHandler(
             request.ReminderMinutesBefore);
         var details = fields.Resolve(current: null, group);
 
-        var task = TaskItem.Create(context.GroupId, details, context.UserId, time.UtcNow());
+        var task = TaskItem.Create(context.GroupId, details, context.UserId, time.UtcNow(), group.TimeZone);
         tasks.Add(task);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -145,6 +147,9 @@ public sealed class CreateTaskHandler(
         {
             await notifier.TaskAssignedAsync(task, context.UserId, cancellationToken);
         }
+
+        // Last, so a queue that is down doesn't delay the push
+        await reminders.ScheduleAsync([Reminder.ToSchedule(task)]);
 
         return await responses.BuildAsync(task, cancellationToken);
     }
@@ -173,6 +178,7 @@ public sealed class ChangeTaskHandler(
     ITaskRepository tasks,
     TaskResponseBuilder responses,
     ITaskNotifier notifier,
+    IReminderScheduler reminders,
     IUnitOfWork unitOfWork,
     TimeProvider time)
 {
@@ -194,22 +200,26 @@ public sealed class ChangeTaskHandler(
             request.Recurrence,
             request.ReminderMinutesBefore);
 
-        // The group only to assign someone: to check they're a member, and tracked so its version is saved too and
-        // the assignment can't race with them leaving (PearyDbContext). Unassigning or any other change needs neither
+        // The group only to assign someone (to check they're a member) or with a reminder (for its time zone), and
+        // tracked so its version is saved too and the change can't race with them leaving or with the zone changing
+        // (PearyDbContext). Unassigning or any other change needs neither
         Group? group = null;
-        if (fields.AssignsSomeone)
+        if (fields.AssignsSomeone || fields.SetsReminder || task.ReminderMinutesBefore is not null)
         {
             group = await groups.GetAsync(context.GroupId, cancellationToken)
                 ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
         }
 
-        task.Change(fields.Resolve(task.Details, group), time.UtcNow());
+        task.Change(fields.Resolve(task.Details, group), time.UtcNow(), group?.TimeZone);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (task.AssigneeId is { } assignee && assignee != assigneeBefore && assignee != context.UserId)
         {
             await notifier.TaskAssignedAsync(task, context.UserId, cancellationToken);
         }
+
+        // Last, so a queue that is down doesn't delay the push
+        await reminders.ScheduleAsync([Reminder.ToSchedule(task)]);
 
         return await responses.BuildAsync(task, cancellationToken);
     }
@@ -237,6 +247,7 @@ public sealed class CompleteTaskHandler(
     IGroupRepository groups,
     ITaskRepository tasks,
     TaskResponseBuilder responses,
+    IReminderScheduler reminders,
     IUnitOfWork unitOfWork,
     TimeProvider time)
 {
@@ -248,22 +259,30 @@ public sealed class CompleteTaskHandler(
 
         // The group only for its time zone, when a next task is created. No need to track it against members
         // leaving (PearyDbContext): the next task copies this one's assignee, and their leaving unassigns this task
-        // too, so the two saves conflict on this task's version whichever goes first
+        // too, so the two saves conflict on this task's version whichever goes first. The next task's reminder does
+        // need it: the zone could change meanwhile
         DateOnly? today = null;
+        Group? group = null;
         if (task.CompletionCreatesNext)
         {
-            var group = await groups.ReadAsync(context.GroupId, cancellationToken)
+            group = (task.ReminderMinutesBefore is null
+                    ? await groups.ReadAsync(context.GroupId, cancellationToken)
+                    : await groups.GetAsync(context.GroupId, cancellationToken))
                 ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
             today = GroupTimeZone.Today(group.TimeZone, now);
         }
 
-        var next = task.Complete(context.UserId, now, today);
+        var next = task.Complete(context.UserId, now, today, group?.TimeZone);
         if (next is not null)
         {
             tasks.Add(next);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (next is not null)
+        {
+            await reminders.ScheduleAsync([Reminder.ToSchedule(next)]);
+        }
 
         // Completed again after a reopen: the next task is the one the first completion created, if it's still there.
         // Changing the series in between clears it (TaskItem.NextTaskId), so it's never one of an old series
@@ -283,15 +302,29 @@ public sealed class CompleteTaskHandler(
 /// 409 if it's already open.
 /// </summary>
 public sealed class ReopenTaskHandler(
-    GroupContext context, ITaskRepository tasks, TaskResponseBuilder responses, IUnitOfWork unitOfWork, TimeProvider time)
+    GroupContext context,
+    IGroupRepository groups,
+    ITaskRepository tasks,
+    TaskResponseBuilder responses,
+    IReminderScheduler reminders,
+    IUnitOfWork unitOfWork,
+    TimeProvider time)
 {
     public async Task<TaskResponse> HandleAsync(Guid taskId, CancellationToken cancellationToken)
     {
         var task = await tasks.GetAsync(context.GroupId, taskId, cancellationToken)
             ?? throw GetTaskHandler.TaskNotFound(taskId);
 
-        task.Reopen(time.UtcNow());
+        // The group only for the reminder, which is computed again: the zone may have changed while it was done.
+        // Tracked, as when changing a task
+        var group = task.ReminderMinutesBefore is null
+            ? null
+            : await groups.GetAsync(context.GroupId, cancellationToken)
+                ?? throw new NotFoundException($"Group {context.GroupId} was not found.");
+
+        task.Reopen(time.UtcNow(), group?.TimeZone);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await reminders.ScheduleAsync([Reminder.ToSchedule(task)]);
 
         return await responses.BuildAsync(task, cancellationToken);
     }

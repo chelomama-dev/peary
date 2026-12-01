@@ -6,6 +6,7 @@ using Peary.Application.Events;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
 using Peary.Application.Notifications;
+using Peary.Application.Reminders;
 using Peary.Application.Shifts;
 using Peary.Application.Tasks;
 using Peary.Application.Users;
@@ -71,6 +72,9 @@ public static class DependencyInjection
         // Sends nothing unless the host has a push service (AddPushNotifications), registered before this
         services.TryAddScoped<ITaskNotifier, NoTaskNotifications>();
 
+        // Schedules nothing unless the host has a queue (AddReminders), registered before this
+        services.TryAddScoped<IReminderScheduler, NoReminders>();
+
         return services;
     }
 
@@ -81,6 +85,20 @@ public static class DependencyInjection
     {
         services.AddScoped<UserPush>();
         services.AddScoped<ITaskNotifier, TaskPushNotifier>();
+        return services;
+    }
+
+    /// <summary>
+    /// Real reminders. The host must also register an <see cref="IReminderQueue"/> and run
+    /// <see cref="SendReminderHandler"/> for its messages and <see cref="RepairRemindersHandler"/> now and then, and when
+    /// <see cref="RepairSignal"/> asks.
+    /// </summary>
+    public static IServiceCollection AddReminders(this IServiceCollection services)
+    {
+        services.AddSingleton<RepairSignal>();
+        services.AddScoped<IReminderScheduler, ReminderScheduler>();
+        services.AddScoped<SendReminderHandler>();
+        services.AddScoped<RepairRemindersHandler>();
         return services;
     }
 }

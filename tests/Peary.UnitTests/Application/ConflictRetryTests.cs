@@ -16,7 +16,22 @@ public class ConflictRetryTests
     private readonly FixedTime _time = new(Now);
     private readonly GroupContext _context = new();
 
-    private ConflictRetry Retry => new(_store, _context);
+    private readonly List<TimeSpan> _waits = [];
+
+    private ConflictRetry Retry => new(_store, _context)
+    {
+        Wait = wait =>
+        {
+            _waits.Add(wait);
+            return Task.CompletedTask;
+        },
+    };
+
+    private Task<bool> SaveAsync() => Retry.RunAsync(async () =>
+    {
+        await _store.SaveChangesAsync(default);
+        return true;
+    });
 
     [Fact]
     public async Task ASaveThatLosesARace_RunsTheUseCaseAgain_FromScratch()
@@ -38,18 +53,28 @@ public class ConflictRetryTests
     }
 
     [Fact]
-    public async Task LosingTwice_IsAConflictWithASpanishDetail()
+    public async Task LosingEveryTime_IsAConflictWithASpanishDetail()
     {
-        _store.ConflictsToThrow = 2;
+        _store.ConflictsToThrow = ConflictRetry.Attempts;
 
-        var error = await Assert.ThrowsAsync<ConflictException>(() => Retry.RunAsync(async () =>
-        {
-            await _store.SaveChangesAsync(default);
-            return true;
-        }));
+        var error = await Assert.ThrowsAsync<ConflictException>(() => SaveAsync());
 
         Assert.Equal("Los datos han cambiado mientras tanto. Vuelve a intentarlo.", error.Message);
         Assert.Equal(0, _store.Saves);
+    }
+
+    // Requests that lose at once would lose again if they all ran again at once
+    [Fact]
+    public async Task ItRunsUpToFiveTimes_AfterShortRandomWaits()
+    {
+        _store.ConflictsToThrow = 4;
+
+        await SaveAsync();
+
+        Assert.Equal((1, 4), (_store.Saves, _store.Discards));
+        Assert.Equal(4, _waits.Count);
+        Assert.All(_waits, w => Assert.InRange(w, TimeSpan.Zero, TimeSpan.FromMilliseconds(500)));
+        Assert.Equal(4, _waits.Distinct().Count());
     }
 
     [Fact]
@@ -64,6 +89,7 @@ public class ConflictRetryTests
         }));
 
         Assert.Equal(1, runs);
+        Assert.Empty(_waits);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Peary.Domain.Calendar;
+using Peary.Domain.Reminders;
 
 namespace Peary.Domain.Events;
 
@@ -67,6 +68,21 @@ public sealed class CalendarEvent
 
     public int? ReminderMinutesBefore { get; private set; }
 
+    /// <summary>
+    /// When the reminder rings (ADR 0005). Null without a reminder. Rows from before reminders were sent get it from
+    /// the repair.
+    /// </summary>
+    public DateTime? ReminderAt { get; private set; }
+
+    /// <summary>
+    /// The last <see cref="ReminderAt"/> that has a message in the queue. Like <see cref="ReminderSentFor"/>, it's a
+    /// mark set straight in the database, not by a change of the event.
+    /// </summary>
+    public DateTime? ReminderScheduledFor { get; private set; }
+
+    /// <summary>The last <see cref="ReminderAt"/> whose push was sent.</summary>
+    public DateTime? ReminderSentFor { get; private set; }
+
     public Guid CreatedById { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
@@ -84,20 +100,29 @@ public sealed class CalendarEvent
         [.. _participants.Select(p => p.UserId)],
         ReminderMinutesBefore);
 
+    /// <param name="timeZone">The group's. Only needed with a reminder.</param>
     /// <exception cref="ArgumentException">The details break a rule of <see cref="CalendarEventDetails"/>.</exception>
-    public static CalendarEvent Create(Guid groupId, CalendarEventDetails details, Guid createdById, DateTime now)
+    /// <exception cref="ArgumentNullException">There is a reminder and no time zone.</exception>
+    public static CalendarEvent Create(
+        Guid groupId, CalendarEventDetails details, Guid createdById, DateTime now, string? timeZone = null)
     {
         var calendarEvent = new CalendarEvent(Guid.CreateVersion7(), groupId, createdById, now);
-        calendarEvent.Apply(details);
+        calendarEvent.Apply(details, timeZone);
         return calendarEvent;
     }
 
+    /// <param name="timeZone">The group's. Only needed with a reminder.</param>
     /// <exception cref="ArgumentException">The details break a rule of <see cref="CalendarEventDetails"/>.</exception>
-    public void Change(CalendarEventDetails details, DateTime now)
+    /// <exception cref="ArgumentNullException">There is a reminder and no time zone.</exception>
+    public void Change(CalendarEventDetails details, DateTime now, string? timeZone = null)
     {
-        Apply(details);
+        Apply(details, timeZone);
         UpdatedAt = now;
     }
+
+    /// <summary>The group's time zone changed. Nobody edited the event, so <see cref="UpdatedAt"/> stays.</summary>
+    public void RecomputeReminder(string timeZone) =>
+        ReminderAt = ReminderInstant.OfOptional(StartDate, StartTime, ReminderMinutesBefore, timeZone);
 
     /// <summary>The participant left the group: they are no longer on it. Returns whether they were.</summary>
     public bool RemoveParticipant(Guid userId, DateTime now)
@@ -114,7 +139,7 @@ public sealed class CalendarEvent
     /// <summary>Whether it overlaps the days <paramref name="from"/> to <paramref name="to"/>, both included.</summary>
     public bool Overlaps(DateOnly from, DateOnly to) => StartDate <= to && EndDate >= from;
 
-    private void Apply(CalendarEventDetails details)
+    private void Apply(CalendarEventDetails details, string? timeZone)
     {
         var title = details.Title?.Trim();
         if (string.IsNullOrEmpty(title) || title.Length > TitleMaxLength)
@@ -174,6 +199,9 @@ public sealed class CalendarEvent
                 $"A reminder is 0 to {ReminderMaxMinutes} minutes before a start time.", nameof(details));
         }
 
+        var reminderAt = ReminderInstant.OfOptional(
+            details.StartDate, details.StartTime, details.ReminderMinutesBefore, timeZone);
+
         Title = title;
         Notes = notes;
         Location = location;
@@ -182,6 +210,7 @@ public sealed class CalendarEvent
         EndDate = details.EndDate;
         EndTime = details.EndTime;
         ReminderMinutesBefore = details.ReminderMinutesBefore;
+        ReminderAt = reminderAt;
 
         // Only the differences, so participants who stay keep their rows
         _participants.RemoveAll(p => !details.ParticipantIds.Contains(p.UserId));

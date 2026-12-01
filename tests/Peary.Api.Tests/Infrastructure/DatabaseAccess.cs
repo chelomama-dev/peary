@@ -36,9 +36,12 @@ public static class DatabaseAccess
     /// Polls the database until <paramref name="condition"/> holds, for work that happens in the background.
     /// </summary>
     public static async Task EventuallyAsync(
-        this PearyApiFactory factory, Func<PearyDbContext, Task<bool>> condition, string because)
+        this PearyApiFactory factory,
+        Func<PearyDbContext, Task<bool>> condition,
+        string because,
+        TimeSpan? patience = null)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(15);
+        var deadline = DateTime.UtcNow + (patience ?? TimeSpan.FromSeconds(15));
         while (!await factory.WithDbAsync(condition))
         {
             Assert.True(DateTime.UtcNow < deadline, $"Timed out waiting until {because}.");
