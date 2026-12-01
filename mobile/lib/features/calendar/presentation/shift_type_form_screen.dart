@@ -48,7 +48,6 @@ class ShiftTypeFormScreen extends ConsumerStatefulWidget {
 
 class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen>
     with GuardedForm<ShiftTypeFormScreen, ShiftType> {
-  final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _codeController = TextEditingController();
 
@@ -114,7 +113,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen>
   }
 
   Future<void> _save(List<ShiftType> mine) async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(formKey.currentState?.validate() ?? false)) return;
     final name = _nameController.text.trim();
     final code = _codeController.text.trim();
     final startTime = _noHours ? null : formatApiTime(_start);
@@ -261,7 +260,7 @@ class _ShiftTypeFormScreenState extends ConsumerState<ShiftTypeFormScreen>
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: Form(
-        key: _formKey,
+        key: formKey,
         // Not lazy: the Form validates only the fields that are built.
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),

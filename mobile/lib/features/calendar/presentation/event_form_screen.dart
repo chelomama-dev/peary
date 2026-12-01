@@ -52,7 +52,6 @@ class EventFormScreen extends ConsumerStatefulWidget {
 
 class _EventFormScreenState extends ConsumerState<EventFormScreen>
     with GuardedForm<EventFormScreen, EventItem> {
-  final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _locationController = TextEditingController();
   final _notesController = TextEditingController();
@@ -267,7 +266,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen>
           ? null
           : {for (final m in group.members) m.userId},
     );
-    final fieldsOk = _formKey.currentState?.validate() ?? false;
+    final fieldsOk = formKey.currentState?.validate() ?? false;
     setState(() => _errors = errors);
     if (!fieldsOk || errors.isNotEmpty) return;
 
@@ -463,7 +462,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen>
         ],
       ),
       body: Form(
-        key: _formKey,
+        key: formKey,
         // Not lazy: the Form validates only the fields that are built.
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),

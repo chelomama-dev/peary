@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +33,7 @@ final unsavedChangesGuardProvider = Provider<UnsavedChangesGuard>(
 
 /// A form that creates or changes an [Item], known to [UnsavedChangesGuard].
 mixin GuardedForm<W extends ConsumerStatefulWidget, Item> on ConsumerState<W> {
+  final formKey = GlobalKey<FormState>();
   late final UnsavedChangesGuard _guard;
   Future<bool>? _save;
 
@@ -77,17 +79,19 @@ mixin GuardedForm<W extends ConsumerStatefulWidget, Item> on ConsumerState<W> {
 
   void _discard() {
     if (original case final item?) {
+      formKey.currentState?.clearError();
       setState(() => populate(item));
     } else {
       _finished = true;
     }
   }
 
-  /// Runs [action] with [saving] on.
+  /// Runs [action] with [saving] on, unless something is being saved already.
   Future<void> save(
     Future<void> Function() action, {
     required FutureOr<void> Function(Object error) onError,
   }) async {
+    if (saving) return;
     final done = Completer<bool>();
     // A block: setState refuses a closure that returns a future.
     setState(() {
@@ -118,9 +122,16 @@ mixin GuardedForm<W extends ConsumerStatefulWidget, Item> on ConsumerState<W> {
   }
 }
 
-/// Keeps the cursor where it is if there is nothing to change.
+/// Keeps the cursor where it is, and a space being typed.
 void setText(TextEditingController controller, String text) {
-  if (controller.text != text) controller.text = text;
+  if (controller.text.trim() == text) return;
+  final cursor = controller.selection;
+  controller.value = TextEditingValue(
+    text: text,
+    selection: cursor.isValid
+        ? TextSelection.collapsed(offset: min(cursor.baseOffset, text.length))
+        : cursor,
+  );
 }
 
 /// Asks the user whether to discard unsaved edits. Returns `true` only when

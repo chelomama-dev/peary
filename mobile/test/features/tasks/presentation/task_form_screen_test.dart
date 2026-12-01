@@ -543,7 +543,8 @@ void main() {
           reopenedCalled = true;
           return TaskItem(
             taskId: doneTask.taskId,
-            title: doneTask.title,
+            // Somebody else had renamed it.
+            title: 'Cambiar las toallas',
             notes: doneTask.notes,
             assignee: doneTask.assignee,
             dueDate: doneTask.dueDate,
@@ -576,6 +577,7 @@ void main() {
 
       expect(reopenedCalled, isTrue);
       expect(find.text('Tarea reabierta. Ya puedes editarla.'), findsOneWidget);
+      expect(find.text('Cambiar las toallas'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Guardar cambios'),
         200,

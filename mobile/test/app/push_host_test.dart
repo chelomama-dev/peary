@@ -109,7 +109,10 @@ class _CountingTasksRepository extends DemoTasksRepository {
   Completer<void>? saveGate;
   Object? saveError;
 
+  int saves = 0;
+
   Future<void> _save() async {
+    saves++;
     await saveGate?.future;
     if (saveError case final error?) throw error;
   }
@@ -173,7 +176,10 @@ class _CountingEventsRepository extends DemoEventsRepository {
   Completer<void>? saveGate;
   Object? saveError;
 
+  int saves = 0;
+
   Future<void> _save() async {
+    saves++;
     await saveGate?.future;
     if (saveError case final error?) throw error;
   }
@@ -276,6 +282,8 @@ class _App {
   }
 
   AuthController get session => container.read(authStateProvider.notifier);
+
+  int get saves => tasks.saves + events.saves + shifts.typeSaves;
 
   String? get groupId => container.read(currentGroupIdProvider);
 
@@ -1296,6 +1304,73 @@ void main() {
       expect(controller.selection, inTheMiddle);
     });
 
+    testWidgets('a foreground push keeps the space being typed', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text(_boiler));
+      await tester.pumpAndSettle();
+      await tester.enterText(_taskScreen(_boiler), '$_boiler ');
+
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText).first).controller.text,
+        '$_boiler ',
+      );
+    });
+
+    testWidgets('a foreground push that renames the task keeps the cursor', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      await tester.tap(find.text(_boiler));
+      await tester.pumpAndSettle();
+      await tester.tap(_taskScreen(_boiler));
+      await tester.pump();
+      final title = tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .controller;
+      title.selection = const TextSelection.collapsed(offset: 3);
+
+      app.renameTask('Otra');
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      expect(title.text, 'Otra');
+      expect(title.selection.baseOffset, 3);
+
+      app.renameTask('Ya');
+      app.messaging.foreground.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      expect(title.text, 'Ya');
+      expect(title.selection.baseOffset, 2);
+    });
+
+    testWidgets('«Descartar» drops the errors of that same task too', (
+      tester,
+    ) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.enterText(_taskScreen(_boiler), '');
+      await _tapSave(tester, 'Guardar cambios');
+      await tester.pump();
+      expect(find.text('Escribe un título para la tarea.'), findsOneWidget);
+
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Descartar'));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(find.text('Escribe un título para la tarea.'), findsNothing);
+    });
+
     testWidgets('a foreground push keeps the draft of a task', (tester) async {
       final app = _App();
       await app.start(tester);
@@ -1604,6 +1679,37 @@ void main() {
       expect(app.shifts.painted, hasLength(1));
       expect(find.byType(SnackBar), findsNothing);
     });
+  });
+
+  group('tapping save twice before the first answers', () {
+    for (final MapEntry(key: name, value: label) in {
+      'a new task': 'Crear tarea',
+      'a new event': 'Guardar cita',
+      'a new shift type': 'Crear turno',
+    }.entries) {
+      testWidgets('$name is saved once', (tester) async {
+        usePhoneScreen(tester);
+        final app = _App();
+        await app.start(tester);
+        await _forms[name]!(tester);
+        await tester.enterText(find.byType(TextFormField).first, 'Doble');
+        if (name == 'a new shift type') {
+          await tester.enterText(find.byType(TextFormField).at(1), 'D');
+        }
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+
+        final gate = app.tasks.saveGate = app.events.saveGate =
+            app.shifts.typeGate = Completer<void>();
+        await tester.tap(find.text(label));
+        await tester.tap(find.text(label));
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(app.saves, 1);
+      });
+    }
   });
 
   group('a tap while saving', () {

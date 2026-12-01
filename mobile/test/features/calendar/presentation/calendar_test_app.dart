@@ -84,9 +84,11 @@ class RecordingShiftsRepository extends DemoShiftsRepository {
   /// Holds and fails the shift types that are saved.
   Completer<void>? typeGate;
   Object? failTypeWith;
+  int typeSaves = 0;
 
   @override
   Future<ShiftType> createShiftType(CreateShiftTypeRequest request) async {
+    typeSaves++;
     await typeGate?.future;
     if (failTypeWith case final error?) throw error;
     return super.createShiftType(request);

@@ -43,7 +43,6 @@ class TaskFormScreen extends ConsumerStatefulWidget {
 
 class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
     with GuardedForm<TaskFormScreen, TaskItem> {
-  final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _notesController = TextEditingController();
 
@@ -159,7 +158,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
   }
 
   Future<void> _save({required String? effectiveAssigneeId}) async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(formKey.currentState?.validate() ?? false)) return;
 
     final title = _titleController.text.trim();
     final rawNotes = _notesController.text.trim();
@@ -226,7 +225,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
         await ref.read(tasksListProvider.notifier).reopenTask(task.taskId);
     ref.invalidate(taskDetailProvider(task.taskId));
     if (!mounted) return;
-    original = reopened;
+    populate(reopened);
     _showSnackBar('Tarea reabierta. Ya puedes editarla.');
   }, onError: _showError);
 
@@ -344,7 +343,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
         ],
       ),
       body: Form(
-        key: _formKey,
+        key: formKey,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(
