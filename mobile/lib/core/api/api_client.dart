@@ -45,9 +45,7 @@ Dio createDio({
         }
         final bestEffort = options.extra[_bestEffortAuthExtraKey] == true;
         try {
-          final token = await authenticator.getAccessToken(
-            allowRefresh: !bestEffort,
-          );
+          final token = await authenticator.getAccessToken();
           if (bestEffort && (token == null || token.isEmpty)) {
             handler.reject(
               DioException(

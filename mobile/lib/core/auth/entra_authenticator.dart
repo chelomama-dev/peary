@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -314,6 +315,8 @@ class EntraAuthenticator implements Authenticator {
     this._expiryLeeway = const Duration(minutes: 2),
   }) : _now = now ?? (() => DateTime.now().toUtc());
 
+  static const _endSessionTimeout = Duration(seconds: 30);
+
   final EntraConfig _config;
   final OidcClient _oidcClient;
   final TokenStorage _tokenStorage;
@@ -367,19 +370,12 @@ class EntraAuthenticator implements Authenticator {
   }
 
   @override
-  Future<String?> getAccessToken({
-    bool forceRefresh = false,
-    bool allowRefresh = true,
-  }) async {
+  Future<String?> getAccessToken({bool forceRefresh = false}) async {
     final session = await _loadSession();
     if (session == null) return null;
 
     if (!forceRefresh && session.isAccessTokenValid(_now(), _expiryLeeway)) {
       return session.accessToken;
-    }
-
-    if (!allowRefresh) {
-      return null;
     }
 
     if (!session.hasRefreshToken) {
@@ -404,7 +400,7 @@ class EntraAuthenticator implements Authenticator {
     }
   }
 
-  /// Returns the currently stored ID token without triggering a refresh.
+  @override
   Future<String?> currentIdToken() async => (await _loadSession())?.idToken;
 
   @override
@@ -415,20 +411,24 @@ class EntraAuthenticator implements Authenticator {
 
     if (idToken != null && idToken.isNotEmpty) {
       try {
-        await _oidcClient.endSession(
-          idTokenHint: idToken,
-          postLogoutRedirectUrl: _config.redirectUri,
-          discoveryUrl: _config.discoveryUrl,
-        );
+        await _oidcClient
+            .endSession(
+              idTokenHint: idToken,
+              postLogoutRedirectUrl: _config.redirectUri,
+              discoveryUrl: _config.discoveryUrl,
+            )
+            .timeout(_endSessionTimeout);
       } on AuthCancelledException {
         // Local tokens are already cleared; ignore if the user dismissed the tab.
+      } on TimeoutException {
+        // Local tokens are already cleared; the browser never came back.
       } on AuthException {
         // Local tokens are already cleared; ignore network/logout endpoint errors.
       }
     }
   }
 
-  /// Clears locally stored tokens without opening a browser logout tab.
+  @override
   Future<void> clearLocalSession() async {
     _sessionGeneration++;
     _inFlightRefresh = null;

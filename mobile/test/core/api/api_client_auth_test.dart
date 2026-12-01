@@ -20,10 +20,7 @@ class _ScriptedAuthenticator implements Authenticator {
   int signOutCalls = 0;
 
   @override
-  Future<String?> getAccessToken({
-    bool forceRefresh = false,
-    bool allowRefresh = true,
-  }) =>
+  Future<String?> getAccessToken({bool forceRefresh = false}) =>
       onGetAccessToken(forceRefresh: forceRefresh);
 
   @override
@@ -35,7 +32,13 @@ class _ScriptedAuthenticator implements Authenticator {
   }
 
   @override
-  Future<void> signOut() async {
+  Future<String?> currentIdToken() async => null;
+
+  @override
+  Future<void> clearLocalSession() => signOut();
+
+  @override
+  Future<void> signOut({String? idTokenHint}) async {
     signOutCalls++;
     signedIn = false;
   }

@@ -31,10 +31,7 @@ class _ConfigurableAuthenticator implements Authenticator {
   int signOutCalls = 0;
 
   @override
-  Future<String?> getAccessToken({
-    bool forceRefresh = false,
-    bool allowRefresh = true,
-  }) async =>
+  Future<String?> getAccessToken({bool forceRefresh = false}) async =>
       _signedIn ? 'token-1' : null;
 
   @override
@@ -50,7 +47,13 @@ class _ConfigurableAuthenticator implements Authenticator {
   }
 
   @override
-  Future<void> signOut() async {
+  Future<String?> currentIdToken() async => null;
+
+  @override
+  Future<void> clearLocalSession() => signOut();
+
+  @override
+  Future<void> signOut({String? idTokenHint}) async {
     signOutCalls++;
     _signedIn = false;
   }

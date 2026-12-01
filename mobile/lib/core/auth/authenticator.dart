@@ -48,20 +48,25 @@ class AuthConfigurationException implements Exception {
 /// (Microsoft Entra External ID) stays isolated from the rest of the app.
 abstract interface class Authenticator {
   /// Returns an access token for the Peary API, refreshing silently when
-  /// expired or when [forceRefresh] is `true`, unless [allowRefresh] is `false`.
+  /// expired or when [forceRefresh] is `true`.
   ///
   /// Returns `null` when no session is available (or in anonymous/demo setups
   /// that do not attach a bearer token).
-  Future<String?> getAccessToken({
-    bool forceRefresh = false,
-    bool allowRefresh = true,
-  });
+  Future<String?> getAccessToken({bool forceRefresh = false});
 
   Future<bool> isSignedIn();
 
   Future<void> signIn();
 
-  Future<void> signOut();
+  /// The stored ID token, without refreshing it.
+  Future<String?> currentIdToken();
+
+  /// Ends the session, also at the identity provider. [idTokenHint] tells it
+  /// which one if it is not stored any more.
+  Future<void> signOut({String? idTokenHint});
+
+  /// Ends the session on this phone only.
+  Future<void> clearLocalSession();
 }
 
 /// In-memory authenticator used in `DEMO=true` builds and tests (no network).
@@ -75,10 +80,7 @@ class FakeAuthenticator implements Authenticator {
   bool _signedIn;
 
   @override
-  Future<String?> getAccessToken({
-    bool forceRefresh = false,
-    bool allowRefresh = true,
-  }) async =>
+  Future<String?> getAccessToken({bool forceRefresh = false}) async =>
       _signedIn ? accessToken : null;
 
   @override
@@ -90,7 +92,15 @@ class FakeAuthenticator implements Authenticator {
   }
 
   @override
-  Future<void> signOut() async {
+  Future<String?> currentIdToken() async => null;
+
+  @override
+  Future<void> signOut({String? idTokenHint}) async {
+    _signedIn = false;
+  }
+
+  @override
+  Future<void> clearLocalSession() async {
     _signedIn = false;
   }
 }
@@ -101,10 +111,7 @@ class UnconfiguredAuthenticator implements Authenticator {
   const UnconfiguredAuthenticator();
 
   @override
-  Future<String?> getAccessToken({
-    bool forceRefresh = false,
-    bool allowRefresh = true,
-  }) async => null;
+  Future<String?> getAccessToken({bool forceRefresh = false}) async => null;
 
   @override
   Future<bool> isSignedIn() async => false;
@@ -113,7 +120,13 @@ class UnconfiguredAuthenticator implements Authenticator {
   Future<void> signIn() async => throw const AuthConfigurationException();
 
   @override
-  Future<void> signOut() async {}
+  Future<String?> currentIdToken() async => null;
+
+  @override
+  Future<void> signOut({String? idTokenHint}) async {}
+
+  @override
+  Future<void> clearLocalSession() async {}
 }
 
 final authenticatorProvider = Provider<Authenticator>((ref) {

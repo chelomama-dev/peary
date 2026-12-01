@@ -28,8 +28,11 @@ class _Storage implements TokenStorage {
   Future<void> clear() async => session = null;
 }
 
-/// Entra with a refresh token it no longer accepts.
-class _DeadGrantOidc implements OidcClient {
+/// Entra, with a refresh token it no longer accepts unless [refreshed] is set.
+class _Oidc implements OidcClient {
+  String? refreshed;
+  Completer<void>? refreshGate;
+
   final endedSessions = <String>[];
   Object? endSessionError;
   Completer<void>? endSessionGate;
@@ -44,6 +47,8 @@ class _DeadGrantOidc implements OidcClient {
     required List<String> scopes,
   }) async {
     refreshes++;
+    await refreshGate?.future;
+    if (refreshed case final token?) return OidcTokenResult(accessToken: token);
     throw const AuthException('caducada', isSessionExpired: true);
   }
 
@@ -93,7 +98,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late _Storage storage;
-  late _DeadGrantOidc oidc;
+  late _Oidc oidc;
   late _Adapter adapter;
   late ProviderContainer container;
 
@@ -107,7 +112,7 @@ void main() {
         idToken: 'id-1',
         expiresAtUtc: accessTokenExpiry,
       );
-    oidc = _DeadGrantOidc();
+    oidc = _Oidc();
     adapter = _Adapter();
     container = ProviderContainer(
       retry: (retryCount, error) => null,
@@ -160,6 +165,58 @@ void main() {
     expect(container.read(authStateProvider).value, signedOut);
     // Without a token there was nothing to send.
     expect(adapter.requests, isEmpty);
+  });
+
+  test('an expired access token is refreshed to stop the notifications', () async {
+    await start(accessTokenExpiry: now.subtract(const Duration(hours: 1)));
+    oidc.refreshed = 'access-2';
+    final states = <AuthState?>[];
+    container.listen(authStateProvider, (_, next) => states.add(next.value));
+
+    await controller().signOut();
+
+    expect(adapter.requests, ['DELETE Bearer access-2']);
+    expect(oidc.endedSessions, ['id-1']);
+    expect(storage.session, isNull);
+    expect(states, [signedOut]);
+  });
+
+  testWidgets('a refresh that never answers does not hold the sign-out', (
+    tester,
+  ) async {
+    await start(accessTokenExpiry: now.subtract(const Duration(hours: 1)));
+    final gate = oidc.refreshGate = Completer<void>();
+    oidc.refreshed = 'access-2';
+
+    unawaited(controller().signOut());
+    await tester.pump(const Duration(seconds: 4));
+    expect(container.read(authStateProvider).value, isNot(signedOut));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(container.read(authStateProvider).value, signedOut);
+    expect(oidc.endedSessions, ['id-1']);
+
+    // Too late: it neither brings the session back nor sends anything.
+    gate.complete();
+    await tester.pump();
+    expect(storage.session, isNull);
+    expect(adapter.requests, isNot(contains(startsWith('DELETE'))));
+  });
+
+  testWidgets('a browser that never answers does not hold the sign-out', (
+    tester,
+  ) async {
+    await start(accessTokenExpiry: now.subtract(const Duration(hours: 1)));
+    oidc.endSessionGate = Completer<void>();
+
+    unawaited(controller().signOut());
+    await tester.pump(const Duration(seconds: 29));
+    expect(container.read(authStateProvider).value, isNot(signedOut));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+
+    expect(container.read(authStateProvider).value, signedOut);
+    expect(storage.session, isNull);
   });
 
   test('a 401 to the DELETE neither refreshes nor expires the session', () async {

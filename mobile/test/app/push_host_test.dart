@@ -50,7 +50,7 @@ class _LoggingAuthenticator extends FakeAuthenticator {
   }
 
   @override
-  Future<void> signOut() {
+  Future<void> signOut({String? idTokenHint}) {
     log.add('signOut');
     return super.signOut();
   }
