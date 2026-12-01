@@ -490,7 +490,8 @@ public class TaskHandlerTests
 
     private TaskItem AddTask(TaskDetails details)
     {
-        var task = TaskItem.Create(_context.GroupId, details, _caller.ObjectId, Now);
+        var task = TaskItem.Create(
+            _context.GroupId, details, _caller.ObjectId, Now, _store.Groups.Single(g => g.Id == _context.GroupId).TimeZone);
         _store.Tasks.Add(task);
         return task;
     }

@@ -1,4 +1,5 @@
 using Peary.Domain.Common;
+using Peary.Domain.Reminders;
 
 namespace Peary.Domain.Tasks;
 
@@ -77,6 +78,21 @@ public sealed class TaskItem
 
     public int? ReminderMinutesBefore { get; private set; }
 
+    /// <summary>
+    /// When the reminder rings (ADR 0005). Null without a reminder, and while it's done. Rows from before reminders
+    /// were sent get it from the repair.
+    /// </summary>
+    public DateTime? ReminderAt { get; private set; }
+
+    /// <summary>
+    /// The last <see cref="ReminderAt"/> that has a message in the queue. Like <see cref="ReminderSentFor"/>, it's a
+    /// mark set straight in the database, not by a change of the task.
+    /// </summary>
+    public DateTime? ReminderScheduledFor { get; private set; }
+
+    /// <summary>The last <see cref="ReminderAt"/> whose push was sent.</summary>
+    public DateTime? ReminderSentFor { get; private set; }
+
     public TaskItemStatus Status { get; private set; }
 
     public DateTime? CompletedAt { get; private set; }
@@ -101,23 +117,28 @@ public sealed class TaskItem
     /// <summary>Whether completing it now creates the next task of its series (see <see cref="Complete"/>).</summary>
     public bool CompletionCreatesNext => !IsDone && Recurrence != TaskRecurrence.None && NextTaskId is null;
 
+    /// <param name="timeZone">The group's. Only needed with a reminder.</param>
     /// <exception cref="ArgumentException">The details break a rule of <see cref="TaskDetails"/>.</exception>
-    public static TaskItem Create(Guid groupId, TaskDetails details, Guid createdById, DateTime now)
+    /// <exception cref="ArgumentNullException">There is a reminder and no time zone.</exception>
+    public static TaskItem Create(
+        Guid groupId, TaskDetails details, Guid createdById, DateTime now, string? timeZone = null)
     {
         var task = new TaskItem(Guid.CreateVersion7(), groupId, createdById, now);
-        task.Apply(details);
+        task.Apply(details, timeZone);
         return task;
     }
 
+    /// <param name="timeZone">The group's. Only needed with a reminder.</param>
     /// <exception cref="DomainException">The task is done: it must be reopened first.</exception>
     /// <exception cref="ArgumentException">The details break a rule of <see cref="TaskDetails"/>.</exception>
-    public void Change(TaskDetails details, DateTime now)
+    /// <exception cref="ArgumentNullException">There is a reminder and no time zone.</exception>
+    public void Change(TaskDetails details, DateTime now, string? timeZone = null)
     {
         EnsureOpen();
 
         var dueDateBefore = DueDate;
         var recurrenceBefore = Recurrence;
-        Apply(details);
+        Apply(details, timeZone);
         // A new date starts the series again from its day; same date keeps the day the series started on
         DayOfMonth = DueDate is null ? null : DueDate == dueDateBefore ? DayOfMonth : DueDate.Value.Day;
         if (DueDate != dueDateBefore || Recurrence != recurrenceBefore)
@@ -148,9 +169,12 @@ public sealed class TaskItem
     /// Today in the group's time zone, so the next task isn't already overdue. Needed only when
     /// <see cref="CompletionCreatesNext"/>.
     /// </param>
+    /// <param name="timeZone">The group's. Only needed when <see cref="CompletionCreatesNext"/> and it has a reminder.
+    /// </param>
     /// <exception cref="DomainException">It is already done.</exception>
-    /// <exception cref="ArgumentNullException">It creates the next task and <paramref name="today"/> is null.</exception>
-    public TaskItem? Complete(Guid userId, DateTime now, DateOnly? today)
+    /// <exception cref="ArgumentNullException">It creates the next task and <paramref name="today"/> is null, or
+    /// <paramref name="timeZone"/> with a reminder.</exception>
+    public TaskItem? Complete(Guid userId, DateTime now, DateOnly? today, string? timeZone = null)
     {
         if (IsDone)
         {
@@ -163,39 +187,55 @@ public sealed class TaskItem
             throw new ArgumentNullException(nameof(today), "Completing it creates the next task: today is needed.");
         }
 
+        // Before changing this one: if the next can't be created, nothing happened
+        TaskItem? next = null;
+        if (createsNext)
+        {
+            next = new TaskItem(Guid.CreateVersion7(), GroupId, CreatedById, now);
+            next.Apply(
+                Details with
+                {
+                    DueDate = TaskSchedule.NextDueDate(Recurrence, DueDate!.Value, DayOfMonth!.Value, today!.Value),
+                },
+                timeZone);
+            next.DayOfMonth = DayOfMonth;
+            NextTaskId = next.Id;
+        }
+
         Status = TaskItemStatus.Done;
         CompletedAt = now;
         CompletedById = userId;
         UpdatedAt = now;
-
-        if (!createsNext)
-        {
-            return null;
-        }
-
-        var next = new TaskItem(Guid.CreateVersion7(), GroupId, CreatedById, now);
-        next.Apply(Details with
-        {
-            DueDate = TaskSchedule.NextDueDate(Recurrence, DueDate!.Value, DayOfMonth!.Value, today!.Value),
-        });
-        next.DayOfMonth = DayOfMonth;
-        NextTaskId = next.Id;
+        ReminderAt = null;
         return next;
     }
 
     /// <summary>Undoes a completion. The next task a completion created stays.</summary>
+    /// <param name="timeZone">The group's. Only needed with a reminder.</param>
     /// <exception cref="DomainException">It is already open.</exception>
-    public void Reopen(DateTime now)
+    /// <exception cref="ArgumentNullException">There is a reminder and no time zone.</exception>
+    public void Reopen(DateTime now, string? timeZone = null)
     {
         if (!IsDone)
         {
             throw new DomainException("Esta tarea ya está pendiente.");
         }
 
+        // May be in the past by now: then it isn't scheduled
+        ReminderAt = ComputeReminder(timeZone);
         Status = TaskItemStatus.Open;
         CompletedAt = null;
         CompletedById = null;
         UpdatedAt = now;
+    }
+
+    /// <summary>The group's time zone changed. Nobody edited the task, so <see cref="UpdatedAt"/> stays.</summary>
+    public void RecomputeReminder(string timeZone)
+    {
+        if (!IsDone)
+        {
+            ReminderAt = ComputeReminder(timeZone);
+        }
     }
 
     /// <summary>The assignee left the group: anyone can do it now.</summary>
@@ -210,7 +250,10 @@ public sealed class TaskItem
         UpdatedAt = now;
     }
 
-    private void Apply(TaskDetails details)
+    private DateTime? ComputeReminder(string? timeZone) =>
+        ReminderInstant.OfOptional(DueDate, DueTime, ReminderMinutesBefore, timeZone);
+
+    private void Apply(TaskDetails details, string? timeZone)
     {
         var title = details.Title?.Trim();
         if (string.IsNullOrEmpty(title) || title.Length > TitleMaxLength)
@@ -246,6 +289,9 @@ public sealed class TaskItem
             throw new ArgumentException("An assignee needs an id.", nameof(details));
         }
 
+        var reminderAt = ReminderInstant.OfOptional(
+            details.DueDate, details.DueTime, details.ReminderMinutesBefore, timeZone);
+
         Title = title;
         Notes = notes;
         AssigneeId = details.AssigneeId;
@@ -253,6 +299,7 @@ public sealed class TaskItem
         DueTime = details.DueTime;
         Recurrence = details.Recurrence;
         ReminderMinutesBefore = details.ReminderMinutesBefore;
+        ReminderAt = reminderAt;
         DayOfMonth ??= DueDate?.Day;
     }
 }
