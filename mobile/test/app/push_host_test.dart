@@ -1096,6 +1096,30 @@ void main() {
       expect(_taskScreen(_boiler), findsNothing);
     });
 
+    testWidgets('opens the first time even if it can not be remembered', (
+      tester,
+    ) async {
+      final app = _App()..pushStore.tapError = StateError('keystore');
+      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+
+      await app.start(tester);
+
+      expect(_taskScreen(_boiler), findsOneWidget);
+    });
+
+    testWidgets('opens in the background even if it can not be remembered', (
+      tester,
+    ) async {
+      final app = _App()..pushStore.tapError = StateError('keystore');
+      await app.start(tester);
+
+      app.messaging.opened.add(_taskPush(_boilerId, id: 'm-1'));
+      await tester.pumpAndSettle();
+
+      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('is ignored when it had opened in the background', (
       tester,
     ) async {
@@ -1179,6 +1203,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_taskScreen(_boiler), findsNothing);
+    });
+
+    testWidgets('takes away what was left of it when signing in', (
+      tester,
+    ) async {
+      final app = _App();
+      app.auth.readError = StateError('keystore');
+      app.pushStore.current = PushStoreStatus.registered;
+      app.messaging.tray.add('previous user');
+      await app.start(tester);
+
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+
+      expect(app.messaging.tray, isEmpty);
+      expect(app.messaging.native, ['unregister', 'register']);
+      expect(app.devices.calls, ['PUT install-1 android fid-1']);
     });
 
     testWidgets('a tap still being read when nobody was signed in is not for '
@@ -1644,6 +1685,26 @@ void main() {
 
       expect(find.byType(AlertDialog), findsNothing);
       expect(_taskScreen(_boiler), findsOneWidget);
+    });
+
+    testWidgets('is dropped if the session ends meanwhile, also for who signs '
+        'in next', (tester) async {
+      usePhoneScreen(tester);
+      final app = _App();
+      await app.start(tester);
+      final gate = await _saves['a new task']!(tester, app);
+      app.messaging.opened.add(_taskPush(_boilerId));
+      await tester.pump();
+
+      await app.session.handleSessionExpired();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Iniciar sesión'));
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nueva tarea'), findsOneWidget);
+      expect(_taskScreen(_boiler), findsNothing);
     });
 
     testWidgets('an event opens over the calendar once saved', (tester) async {

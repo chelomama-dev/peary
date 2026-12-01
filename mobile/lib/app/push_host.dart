@@ -99,12 +99,20 @@ class _PushHostState extends ConsumerState<PushHost> {
       final message = await messaging.takeInitialMessage();
       if (message == null) return;
       final id = message.id;
-      if (id != null && !await ref.read(pushStoreProvider).claimInitialTap(id)) {
-        return;
-      }
+      if (id != null && !await _claimInitialTap(id)) return;
       if (mounted && session == _session) _onTap(message);
     } on Object catch (error) {
       debugPrint('Push initial message failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<bool> _claimInitialTap(String id) async {
+    try {
+      return await ref.read(pushStoreProvider).claimInitialTap(id);
+    } on Object catch (error) {
+      // Opening it twice is better than never.
+      debugPrint('Push tap not claimed: ${error.runtimeType}');
+      return true;
     }
   }
 
@@ -114,6 +122,9 @@ class _PushHostState extends ConsumerState<PushHost> {
       if (previous?.value?.status == AuthStatus.signedOut) {
         // What came in since the sign-out was for the previous user.
         unawaited(_registration.clearNotifications());
+      } else if (previous != null && previous.hasError && !previous.isLoading) {
+        // Nor is it known whose session the unreadable one was.
+        unawaited(_registration.release());
       }
       // Only now: listening while signed out would call /api/me.
       _meSubscription ??= ref.listenManual(
