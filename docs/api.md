@@ -48,7 +48,8 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `PATCH /api/groups/{groupId}/events/{eventId}` | Change an appointment | Yes |
 | `DELETE /api/groups/{groupId}/events/{eventId}` | Delete an appointment | Yes |
 
-The calendar (v0.2) also adds `from`, `to` and `status=all` to the task list, and `sharesShifts` to the members of a group.
+The calendar (v0.2) also adds `from`, `to` and `status=all` to the task list, and `sharesShifts` to the members of a
+group.
 
 ## Conventions
 
