@@ -106,7 +106,8 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
     if (picked == null || !ref.mounted) return null;
 
     final session = ref.read(attachmentSessionProvider);
-    CancelToken? token;
+    final token = session.newToken();
+    _activeUploadToken = token;
 
     try {
       _setUpload(
@@ -116,9 +117,9 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
       final AttachmentFile file;
       if (source.isPhoto) {
         final raw = await picked.read();
-        if (!ref.mounted) return null;
+        if (!ref.mounted || token.isCancelled) return null;
         final processed = await ref.read(photoProcessorProvider)(raw);
-        if (!ref.mounted) return null;
+        if (!ref.mounted || token.isCancelled) return null;
         if (processed.isEmpty || processed.length > kAttachmentMaxBytes) {
           return kInvalidOrTooLargeAttachmentMessage;
         }
@@ -129,12 +130,12 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
         );
       } else {
         final length = await picked.length();
-        if (!ref.mounted) return null;
+        if (!ref.mounted || token.isCancelled) return null;
         if (length <= 0 || length > kAttachmentMaxBytes) {
           return kInvalidOrTooLargeAttachmentMessage;
         }
         final bytes = await picked.read();
-        if (!ref.mounted) return null;
+        if (!ref.mounted || token.isCancelled) return null;
         if (bytes.isEmpty || bytes.length > kAttachmentMaxBytes) {
           return kInvalidOrTooLargeAttachmentMessage;
         }
@@ -145,8 +146,6 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
         );
       }
 
-      token = session.newToken();
-      _activeUploadToken = token;
       _setUpload(
         AttachmentUploadProgress(fileName: file.fileName, progress: 0),
       );
@@ -185,7 +184,7 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
     } on UnreadablePhotoException {
       return 'No se ha podido leer la foto.';
     } on ApiException catch (error) {
-      if ((token?.isCancelled ?? false) || !ref.mounted) return null;
+      if (token.isCancelled || !ref.mounted) return null;
       if (error.statusCode == 400 || error.statusCode == 413) {
         return kInvalidOrTooLargeAttachmentMessage;
       }
@@ -200,20 +199,18 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
       return userErrorMessage(error);
     } on DioException catch (error) {
       if (error.type == DioExceptionType.cancel ||
-          (token?.isCancelled ?? false) ||
+          token.isCancelled ||
           !ref.mounted) {
         return null;
       }
       return userErrorMessage(ApiException.fromDioException(error));
     } catch (error) {
-      if ((token?.isCancelled ?? false) || !ref.mounted) return null;
+      if (token.isCancelled || !ref.mounted) return null;
       return userErrorMessage(error);
     } finally {
-      if (token != null) {
-        session.release(token);
-        if (identical(_activeUploadToken, token)) {
-          _activeUploadToken = null;
-        }
+      session.release(token);
+      if (identical(_activeUploadToken, token)) {
+        _activeUploadToken = null;
       }
       if (ref.mounted) {
         _setUpload(null);
@@ -299,6 +296,14 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
     } on PdfOpenException catch (error) {
       if (token.isCancelled || !ref.mounted) return null;
       return error.message;
+    } on ApiException catch (error) {
+      if (token.isCancelled || !ref.mounted) return null;
+      if (error.isNotFound) {
+        unawaited(
+          ref.read(meProvider.notifier).refreshAfterGroupNotFound(key.groupId),
+        );
+      }
+      return userErrorMessage(error);
     } on DioException catch (error) {
       if (error.type == DioExceptionType.cancel ||
           token.isCancelled ||
