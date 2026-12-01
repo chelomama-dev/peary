@@ -17,7 +17,7 @@ The goal: the owner's family uses it every day.
 - [x] Push notifications (FCM): a task assigned to you (tried on a real phone on 2026-12-01)
 - [ ] Push notifications (FCM): a reminder before it's due
   ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md))
-- [ ] Attachments on a task: photo or PDF, in Blob Storage
+- [ ] Attachments on a task: photo or PDF, in Blob Storage ([ADR 0006](adr/0006-attachments-go-through-the-api.md))
 - [ ] Azure: Bicep, Container Apps, Azure SQL free offer, Blob Storage, deploy from GitHub Actions with OIDC
 
 ## v0.2: Calendar
