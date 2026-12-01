@@ -134,6 +134,24 @@ public class ConcurrencyTests(PearyApiFactory factory)
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
     }
 
+    // As many as ConflictRetry's attempts: each one can only lose to the save of another
+    [Fact]
+    public async Task MembersSavingRemindersAtOnce_AllSucceed()
+    {
+        var ana = factory.CreateUser();
+        var group = await ana.CreateGroupAsync();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, ConflictRetry.Attempts).Select(_ =>
+            ana.Client.PostAsJsonAsync(
+                $"/api/groups/{group.GroupId}/tasks",
+                new { title = "Dentista", dueDate = "2090-06-01", dueTime = "17:30", reminderMinutesBefore = 60 })));
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        var tasks = (await ana.ListTasksAsync(group)).Items;
+        Assert.Equal(ConflictRetry.Attempts, tasks.Count);
+        Assert.All(tasks, t => Assert.Single(factory.Reminders.ScheduledFor(t.TaskId)));
+    }
+
     [Fact]
     public async Task ADoubleTapOnInvite_LeavesOneInvitation()
     {
