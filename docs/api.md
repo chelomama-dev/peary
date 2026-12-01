@@ -27,6 +27,10 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `GET /api/groups/{groupId}/tasks/{taskId}` | One task | Yes |
 | `PATCH /api/groups/{groupId}/tasks/{taskId}` | Change a task | Yes |
 | `DELETE /api/groups/{groupId}/tasks/{taskId}` | Delete a task | Yes |
+| `GET /api/groups/{groupId}/tasks/{taskId}/attachments` | A task's attachments | No |
+| `POST /api/groups/{groupId}/tasks/{taskId}/attachments` | Add a photo or PDF to a task | No |
+| `GET /api/groups/{groupId}/tasks/{taskId}/attachments/{attachmentId}/content` | Download an attachment | No |
+| `DELETE /api/groups/{groupId}/tasks/{taskId}/attachments/{attachmentId}` | Delete an attachment | No |
 | `POST /api/groups/{groupId}/tasks/{taskId}/complete` | Mark a task done (and schedule the next one) | Yes |
 | `POST /api/groups/{groupId}/tasks/{taskId}/reopen` | Undo a completion | Yes |
 | **v0.2: calendar** | | |
@@ -44,8 +48,7 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `PATCH /api/groups/{groupId}/events/{eventId}` | Change an appointment | Yes |
 | `DELETE /api/groups/{groupId}/events/{eventId}` | Delete an appointment | Yes |
 
-Attachments on tasks are part of v0.1 too; their endpoints are added here before they are built. The calendar
-(v0.2) also adds `from`, `to` and `status=all` to the task list, and `sharesShifts` to the members of a group.
+The calendar (v0.2) also adds `from`, `to` and `status=all` to the task list, and `sharesShifts` to the members of a group.
 
 ## Conventions
 
@@ -404,6 +407,7 @@ the feature doesn't need.
   "dueTime": "17:30",
   "recurrence": "none",
   "reminderMinutesBefore": 60,
+  "attachmentCount": 2,
   "status": "open",
   "completedAt": null,
   "completedBy": null,
@@ -423,6 +427,7 @@ the feature doesn't need.
 | `recurrence` | `none`, `daily`, `weekly` or `monthly`. Anything but `none` needs `dueDate` |
 | `reminderMinutesBefore` | *nullable*, 0 to 10080 (a week). Needs `dueTime`. The assignee gets a push at that time; if there's no assignee, every member does |
 | `status` | `open` or `done` |
+| `attachmentCount` | How many attachments it has. Read only |
 | `completedAt`, `completedBy` | *nullable*, set when `status` is `done` |
 
 `assignee`, `completedBy` and `createdBy` are `{ userId, name }`, with `name` *nullable*. A user who left the group
@@ -514,6 +519,41 @@ other `409`.
 `POST /api/groups/{groupId}/tasks/{taskId}/reopen` → `200 OK` with the task, back to `open`. It doesn't delete
 the `next` task a completion created. Reopening a task that is already open is `409`, like completing one that is
 already done.
+
+## Attachments
+
+Photos and PDFs of a task ([ADR 0006](adr/0006-attachments-go-through-the-api.md)). Any member adds, sees and deletes
+them, also on a done task. A task of another group, or an attachment of another task, answers `404`.
+
+```json
+{
+  "attachmentId": "8c9d0e1f-2a3b-4c5d-8e6f-7a8b9c0d1e2f",
+  "fileName": "volante-dentista.pdf",
+  "contentType": "application/pdf",
+  "sizeBytes": 245760,
+  "uploadedBy": { "userId": "6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c", "name": "Roberto" },
+  "uploadedAt": "2026-12-01T18:10:00Z"
+}
+```
+
+| Field | Rules |
+|---|---|
+| `fileName` | 1 to 200 characters. Only what comes after the last `/` or `\` of the name sent, without control characters, and cut at 200 keeping its extension; `adjunto` plus the type's extension if nothing is left |
+| `contentType` | `image/jpeg`, `image/png`, `image/webp` or `application/pdf`, from the file's content |
+| `sizeBytes` | 1 to 10485760 (10 MB) |
+| `uploadedBy` | as `createdBy` in tasks: kept if they leave the group |
+
+- `GET .../attachments` → `200 OK` with `{ "items": [ attachment, ... ] }`, oldest first. Not paged.
+- `POST .../attachments` as `multipart/form-data`, with exactly one file in the field `file` → `201 Created` with the
+  attachment and a `Location` header pointing to its content. `400` on `file` if it is missing, empty or not one of
+  the four types; `413` if it is over 10 MB; `409` if the task already has 10.
+- `GET .../attachments/{attachmentId}/content` → `200 OK` with the bytes, its `Content-Type`, `Content-Disposition:
+  attachment` with the file's name, `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`.
+- `DELETE .../attachments/{attachmentId}` → `204 No Content`.
+
+Attachments can't be changed. They are deleted with their task or group, and adding or deleting one doesn't change
+the task's `updatedAt`. Completing a repeating task doesn't copy them to the next one. The app sends photos already
+shrunk and **without metadata** (no GPS); the API stores the file as it comes.
 
 ## Events (appointments, v0.2)
 
@@ -654,3 +694,5 @@ Completing a task that repeats, or reopening one, assigns nobody: the next task 
 - 2026-12-01: the title and body of the reminders, and when they are and aren't sent
   ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md)); the Android channel `peary_default`,
   already in use. Not implemented yet.
+- 2026-12-01: attachments on tasks ([ADR 0006](adr/0006-attachments-go-through-the-api.md)) and `attachmentCount` in
+  the task. Not implemented yet.
