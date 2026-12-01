@@ -80,11 +80,6 @@ public sealed class UploadAttachmentHandler(
         {
             await storage.UploadAsync(blobName, bounded, contentType, cancellationToken);
         }
-        catch (PayloadTooLargeException)
-        {
-            await BestEffortDeleteBlobAsync(blobName);
-            throw;
-        }
         catch
         {
             await BestEffortDeleteBlobAsync(blobName);

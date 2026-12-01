@@ -138,6 +138,31 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
         using var emptyFile = await UploadAsync(ana.Client, group.GroupId, task.TaskId, "empty.pdf", []);
         Assert.Equal(HttpStatusCode.BadRequest, emptyFile.StatusCode);
 
+        // Missing 'file' field -> 400
+        using var missingForm = new MultipartFormDataContent();
+        missingForm.Add(new StringContent("hello"), "other");
+        using var missingRes = await ana.Client.PostAsync(
+            $"/api/groups/{group.GroupId}/tasks/{task.TaskId}/attachments", missingForm);
+        Assert.Equal(HttpStatusCode.BadRequest, missingRes.StatusCode);
+
+        // Two 'file' fields -> 400 and nothing left attached
+        using var doubleForm = new MultipartFormDataContent();
+        doubleForm.Add(new ByteArrayContent(SamplePdf), "file", "one.pdf");
+        doubleForm.Add(new ByteArrayContent(SamplePdf), "file", "two.pdf");
+        using var doubleRes = await ana.Client.PostAsync(
+            $"/api/groups/{group.GroupId}/tasks/{task.TaskId}/attachments", doubleForm);
+        Assert.Equal(HttpStatusCode.BadRequest, doubleRes.StatusCode);
+        var afterDouble = await ana.Client.GetFromJsonAsync<AttachmentListResponse>(
+            $"/api/groups/{group.GroupId}/tasks/{task.TaskId}/attachments");
+        Assert.Empty(afterDouble!.Items);
+
+        // Malformed multipart -> 400
+        using var malformedContent = new StringContent("not-a-valid-multipart-body");
+        malformedContent.Headers.ContentType = MediaTypeHeaderValue.Parse("multipart/form-data; boundary=abc");
+        using var malformedRes = await ana.Client.PostAsync(
+            $"/api/groups/{group.GroupId}/tasks/{task.TaskId}/attachments", malformedContent);
+        Assert.Equal(HttpStatusCode.BadRequest, malformedRes.StatusCode);
+
         // Over 10 MB -> 413
         var oversized = new byte[TaskAttachment.MaxSizeBytes + 1];
         SamplePdf.CopyTo(oversized, 0);
@@ -192,27 +217,39 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
     {
         var ana = factory.CreateUser("Ana");
         var group = await ana.CreateGroupAsync("Casa");
-        var task = await CreateTaskAsync(ana.Client, group.GroupId, "Borrar luego");
+        var deletedTask = await CreateTaskAsync(ana.Client, group.GroupId, "Borrar luego");
+        var liveTask = await CreateTaskAsync(ana.Client, group.GroupId, "Sigue viva");
 
-        using var uploadRes = await UploadAsync(ana.Client, group.GroupId, task.TaskId, "a.pdf", SamplePdf);
-        var attachment = (await uploadRes.Content.ReadFromJsonAsync<AttachmentResponse>())!;
+        using var orphanUploadRes = await UploadAsync(ana.Client, group.GroupId, deletedTask.TaskId, "a.pdf", SamplePdf);
+        var orphanAttachment = (await orphanUploadRes.Content.ReadFromJsonAsync<AttachmentResponse>())!;
 
-        // Delete the task -> cascades SQL row, leaving the blob as an orphan
-        using var deleteTaskRes = await ana.Client.DeleteAsync($"/api/groups/{group.GroupId}/tasks/{task.TaskId}");
+        using var liveUploadRes = await UploadAsync(ana.Client, group.GroupId, liveTask.TaskId, "b.pdf", SamplePdf);
+        var liveAttachment = (await liveUploadRes.Content.ReadFromJsonAsync<AttachmentResponse>())!;
+
+        // Delete the first task -> cascades SQL row, leaving its blob as an orphan
+        using var deleteTaskRes = await ana.Client.DeleteAsync($"/api/groups/{group.GroupId}/tasks/{deletedTask.TaskId}");
         Assert.Equal(HttpStatusCode.NoContent, deleteTaskRes.StatusCode);
 
-        var blobName = TaskAttachment.FormatBlobName(group.GroupId, attachment.AttachmentId);
+        var orphanBlobName = TaskAttachment.FormatBlobName(group.GroupId, orphanAttachment.AttachmentId);
+        var liveBlobName = TaskAttachment.FormatBlobName(group.GroupId, liveAttachment.AttachmentId);
         await using var scope = factory.Services.CreateAsyncScope();
         var storage = scope.ServiceProvider.GetRequiredService<IAttachmentStorage>();
         var repo = scope.ServiceProvider.GetRequiredService<IAttachmentRepository>();
 
-        // Blob still exists right after task delete
-        await using (var before = await storage.OpenReadAsync(blobName, CancellationToken.None))
+        // Sweeping right now (< 1 hour old) keeps the recent orphan and the live blob
+        var nowClock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var earlySweeper = new SweepOrphanBlobsHandler(
+            repo,
+            storage,
+            nowClock,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SweepOrphanBlobsHandler>.Instance);
+        await earlySweeper.HandleAsync(CancellationToken.None);
+        await using (var recentOrphan = await storage.OpenReadAsync(orphanBlobName, CancellationToken.None))
         {
-            Assert.NotNull(before);
+            Assert.NotNull(recentOrphan);
         }
 
-        // Running the sweeper with a clock 2 hours in the future removes the orphan blob
+        // Running the sweeper with a clock 2 hours in the future removes the orphan blob, but keeps the live one
         var futureClock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(2));
         var sweeper = new SweepOrphanBlobsHandler(
             repo,
@@ -222,7 +259,11 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
 
         var deletedCount = await sweeper.HandleAsync(CancellationToken.None);
         Assert.True(deletedCount >= 1);
-        Assert.Null(await storage.OpenReadAsync(blobName, CancellationToken.None));
+        Assert.Null(await storage.OpenReadAsync(orphanBlobName, CancellationToken.None));
+        await using (var stillLive = await storage.OpenReadAsync(liveBlobName, CancellationToken.None))
+        {
+            Assert.NotNull(stillLive);
+        }
     }
 
     [Fact]

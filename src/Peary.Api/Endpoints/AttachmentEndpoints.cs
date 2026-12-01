@@ -59,34 +59,46 @@ internal static class AttachmentEndpoints
             var reader = new MultipartReader(boundary, request.Body);
             AttachmentResponse? created = null;
 
-            while (await reader.ReadNextSectionAsync(ct) is { } section)
+            try
             {
-                if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition)
-                    || !disposition.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase))
+                while (await reader.ReadNextSectionAsync(ct) is { } section)
                 {
-                    continue;
-                }
+                    if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition)
+                        || !disposition.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
 
-                var fieldName = HeaderUtilities.RemoveQuotes(disposition.Name).Value;
-                if (!string.Equals(fieldName, "file", StringComparison.Ordinal))
-                {
-                    continue;
-                }
+                    var fieldName = HeaderUtilities.RemoveQuotes(disposition.Name).Value;
+                    if (!string.Equals(fieldName, "file", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
 
+                    if (created is not null)
+                    {
+                        // Contract: "exactly one file in the field `file`"
+                        await TryDeleteCreatedAsync(deleteHandler, taskId, created.AttachmentId);
+                        throw new ValidationException("file", "Send exactly one file in the 'file' field.");
+                    }
+
+                    var rawFileName = HeaderUtilities.RemoveQuotes(disposition.FileNameStar).Value;
+                    if (string.IsNullOrWhiteSpace(rawFileName))
+                    {
+                        rawFileName = HeaderUtilities.RemoveQuotes(disposition.FileName).Value;
+                    }
+
+                    created = await handler.HandleAsync(taskId, rawFileName, section.Body, ct);
+                }
+            }
+            catch (Exception exception) when (exception is InvalidDataException or IOException)
+            {
                 if (created is not null)
                 {
-                    // Contract: "exactly one file in the field `file`"
-                    await deleteHandler.HandleAsync(taskId, created.AttachmentId, CancellationToken.None);
-                    throw new ValidationException("file", "Send exactly one file in the 'file' field.");
+                    await TryDeleteCreatedAsync(deleteHandler, taskId, created.AttachmentId);
                 }
 
-                var rawFileName = HeaderUtilities.RemoveQuotes(disposition.FileNameStar).Value;
-                if (string.IsNullOrWhiteSpace(rawFileName))
-                {
-                    rawFileName = HeaderUtilities.RemoveQuotes(disposition.FileName).Value;
-                }
-
-                created = await handler.HandleAsync(taskId, rawFileName, section.Body, ct);
+                throw new ValidationException("file", "Malformed multipart/form-data request.");
             }
 
             if (created is null)
@@ -125,5 +137,18 @@ internal static class AttachmentEndpoints
         });
 
         return api;
+    }
+
+    private static async Task TryDeleteCreatedAsync(
+        DeleteAttachmentHandler deleteHandler, Guid taskId, Guid attachmentId)
+    {
+        try
+        {
+            await deleteHandler.HandleAsync(taskId, attachmentId, CancellationToken.None);
+        }
+        catch
+        {
+            // Never let a cleanup conflict bubble up to ConflictRetryFilter after the multipart stream was read.
+        }
     }
 }

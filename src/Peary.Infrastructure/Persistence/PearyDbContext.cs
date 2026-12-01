@@ -51,6 +51,10 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
         {
             throw new SaveConflictException("Another request inserted the same key first.", exception);
         }
+        catch (DbUpdateException exception) when (IsForeignKeyViolation(exception))
+        {
+            throw new SaveConflictException("A referenced row disappeared since it was read.", exception);
+        }
     }
 
     void IUnitOfWork.DiscardChanges() => ChangeTracker.Clear();
@@ -150,6 +154,10 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     // 2627: violation of a primary key or unique constraint; 2601: duplicate key in a unique index
     private static bool IsDuplicateKey(DbUpdateException exception) =>
         exception.InnerException is SqlException { Number: 2601 or 2627 };
+
+    // 547: foreign key constraint violation (e.g., parent task deleted concurrently)
+    private static bool IsForeignKeyViolation(DbUpdateException exception) =>
+        exception.InnerException is SqlException { Number: 547 };
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PearyDbContext).Assembly);
