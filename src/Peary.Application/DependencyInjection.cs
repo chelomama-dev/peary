@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Peary.Application.Attachments;
 using Peary.Application.Common;
 using Peary.Application.Devices;
 using Peary.Application.Events;
@@ -53,6 +54,12 @@ public static class DependencyInjection
         services.AddScoped<DeleteTaskHandler>();
         services.AddScoped<CompleteTaskHandler>();
         services.AddScoped<ReopenTaskHandler>();
+
+        services.AddScoped<ListAttachmentsHandler>();
+        services.AddScoped<UploadAttachmentHandler>();
+        services.AddScoped<DownloadAttachmentHandler>();
+        services.AddScoped<DeleteAttachmentHandler>();
+        services.AddScoped<SweepOrphanBlobsHandler>();
 
         services.AddScoped<ListShiftTypesHandler>();
         services.AddScoped<CreateShiftTypeHandler>();

@@ -6,6 +6,9 @@ public sealed class NotFoundException(string message) : Exception(message);
 /// <summary>A member tried something only an admin can do. The API answers 403.</summary>
 public sealed class ForbiddenException(string message) : Exception(message);
 
+/// <summary>The uploaded file exceeds the size limit. The API answers 413.</summary>
+public sealed class PayloadTooLargeException(string message) : Exception(message);
+
 /// <summary>
 /// Another request changed the same data first and retrying didn't help. The API answers 409 with the message as
 /// <c>detail</c>, in Spanish, like a broken business rule.

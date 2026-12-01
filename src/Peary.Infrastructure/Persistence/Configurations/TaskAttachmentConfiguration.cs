@@ -1,0 +1,37 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Peary.Domain.Tasks;
+using Peary.Domain.Users;
+
+namespace Peary.Infrastructure.Persistence.Configurations;
+
+internal sealed class TaskAttachmentConfiguration : IEntityTypeConfiguration<TaskAttachment>
+{
+    public void Configure(EntityTypeBuilder<TaskAttachment> builder)
+    {
+        builder.ToTable("TaskAttachments");
+
+        builder.HasKey(a => a.Id);
+
+        builder.Property(a => a.GroupId).IsRequired();
+        builder.Property(a => a.TaskId).IsRequired();
+        builder.Property(a => a.FileName).HasMaxLength(TaskAttachment.MaxFileNameLength).IsRequired();
+        builder.Property(a => a.ContentType).HasMaxLength(100).IsRequired();
+        builder.Property(a => a.SizeBytes).IsRequired();
+        builder.Property(a => a.UploadedById).IsRequired();
+        builder.Property(a => a.UploadedAt).IsRequired();
+
+        // Deleting a task (or its group, which cascades to tasks) deletes its attachment rows; the sweeper removes the blobs.
+        builder.HasOne<TaskItem>()
+            .WithMany()
+            .HasForeignKey(a => a.TaskId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(a => a.UploadedById)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(a => new { a.GroupId, a.TaskId, a.UploadedAt, a.Id });
+    }
+}

@@ -27,6 +27,8 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
 
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
 
+    public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
+
     public DbSet<ShiftType> ShiftTypes => Set<ShiftType>();
 
     public DbSet<Shift> Shifts => Set<Shift>();
@@ -70,11 +72,28 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
 
     private void RenewVersions()
     {
-        foreach (var entry in ChangeTracker.Entries()
-            .Where(e => e.Entity is TaskItem or CalendarEvent
-                && e.State is EntityState.Added or EntityState.Modified))
+        var tasksWithNewAttachments = ChangeTracker.Entries<TaskAttachment>()
+            .Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity.TaskId)
+            .ToHashSet();
+
+        foreach (var entry in ChangeTracker.Entries())
         {
-            entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
+            if (entry.Entity is TaskItem task
+                && entry.State == EntityState.Unchanged
+                && tasksWithNewAttachments.Contains(task.Id))
+            {
+                // Serialize concurrent attachment uploads against the 10-per-task limit without changing UpdatedAt.
+                entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
+                entry.Property(RowVersion.PropertyName).IsModified = true;
+                continue;
+            }
+
+            if (entry.Entity is TaskItem or CalendarEvent
+                && entry.State is EntityState.Added or EntityState.Modified)
+            {
+                entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
+            }
         }
     }
 

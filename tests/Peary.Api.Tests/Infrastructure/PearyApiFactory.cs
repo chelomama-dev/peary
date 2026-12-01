@@ -10,6 +10,7 @@ using Peary.Application;
 using Peary.Application.Notifications;
 using Peary.Application.Reminders;
 using Peary.Infrastructure;
+using Testcontainers.Azurite;
 using Testcontainers.MsSql;
 
 namespace Peary.Api.Tests.Infrastructure;
@@ -26,6 +27,7 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
     public static readonly string Audience = Guid.NewGuid().ToString();
 
     private readonly MsSqlContainer _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
+    private readonly AzuriteContainer _azurite = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:latest").Build();
 
     /// <summary>What the API would have sent through FCM.</summary>
     public FakePushSender Push { get; } = new();
@@ -38,6 +40,7 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
         // Replaces the connection string the AppHost injects when running under Aspire.
         // The environment stays Development, so Program.cs applies the real migrations on startup.
         builder.UseSetting($"ConnectionStrings:{Peary.Infrastructure.DependencyInjection.DatabaseName}", _container.GetConnectionString());
+        builder.UseSetting("ConnectionStrings:attachments", _azurite.GetConnectionString());
 
         // The real Entra validation, not the development sign-in
         builder.UseSetting("Entra:Authority", Authority);
@@ -85,12 +88,15 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
         return client;
     }
 
-    public Task InitializeAsync() => _container.StartAsync();
+    public async Task InitializeAsync()
+    {
+        await Task.WhenAll(_container.StartAsync(), _azurite.StartAsync());
+    }
 
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
-        await _container.DisposeAsync();
+        await Task.WhenAll(_container.DisposeAsync().AsTask(), _azurite.DisposeAsync().AsTask());
     }
 }
 
