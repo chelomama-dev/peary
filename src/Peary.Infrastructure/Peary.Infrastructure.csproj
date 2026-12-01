@@ -5,6 +5,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Reminders (ADR 0005). Azure.Identity already comes with SqlClient; named because the code uses it -->
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
+    <PackageReference Include="Azure.Messaging.ServiceBus" Version="7.21.0" />
     <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" Version="17.0.0" />
     <PackageReference Include="FirebaseAdmin" Version="3.7.1" />
     <!-- Pin: keep every project on the same EF Core version as EF Design in the Api, whatever Aspire pulls. -->
