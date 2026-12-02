@@ -7,6 +7,7 @@ using Peary.Application.Common;
 using Peary.Application.Reminders;
 using Peary.Infrastructure.Attachments;
 using Peary.Infrastructure.BackgroundJobs;
+using Peary.Infrastructure.Identity;
 using Peary.Infrastructure.Notifications;
 using Peary.Infrastructure.Persistence;
 using Peary.Infrastructure.Persistence.Repositories;
@@ -45,6 +46,7 @@ public static class DependencyInjection
         builder.AddBlobAttachments();
         builder.AddFirebasePushNotifications();
         builder.AddServiceBusReminders();
+        builder.AddIdentityDeletion();
 
         return builder;
     }

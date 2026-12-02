@@ -70,6 +70,12 @@ so it is done once, by hand, in this order:
    git-ignored `mobile/config/azure.json` for the app. With the `Entra` section in user secrets the local API
    only accepts real tokens; `dotnet user-secrets clear --project src/Peary.Api` goes back to the development
    sign-in (`X-Dev-User-*` headers).
+5. **Let the API delete accounts in Entra** ([ADR 0007](docs/adr/0007-account-deletion.md)): in the same tenant, an
+   app registration (e.g. `peary-graph`) with the Microsoft Graph **application** permissions `User.ReadWrite.All`
+   and `User.DeleteRestore.All`, admin consent granted, and a client secret. Save its tenant ID, client ID and
+   secret as `Entra:Graph:TenantId`, `Entra:Graph:ClientId` and `Entra:Graph:ClientSecret` with
+   `dotnet user-secrets` for `src/Peary.Api` (in Azure, from Key Vault). Until then deleted accounts stay in Entra
+   and the API logs a warning at startup.
 
 ## How it's built
 

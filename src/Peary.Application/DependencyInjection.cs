@@ -25,6 +25,8 @@ public static class DependencyInjection
         services.AddScoped<CurrentUserProvisioner>();
         services.AddScoped<GetMeHandler>();
         services.AddScoped<DeleteAccountHandler>();
+        // Needs an IIdentityDirectory from the host (Infrastructure registers one, configured or not)
+        services.AddScoped<ProcessIdentityDeletionsHandler>();
         services.AddScoped<RegisterDeviceHandler>();
         services.AddScoped<UnregisterDeviceHandler>();
 

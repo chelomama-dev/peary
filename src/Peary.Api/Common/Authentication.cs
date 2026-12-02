@@ -41,7 +41,9 @@ internal static class Authentication
         string scheme;
         string scope;
 
-        if (section.Exists())
+        // Entra:Graph belongs to the deletion of accounts (ADR 0007), not to the sign-in: on its own it must not turn
+        // the development sign-in off
+        if (section.GetChildren().Any(child => child.Key != "Graph"))
         {
             var entra = section.Get<EntraOptions>()!;
             Validator.ValidateObject(entra, new ValidationContext(entra), validateAllProperties: true);
