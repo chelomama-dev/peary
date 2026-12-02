@@ -8,3 +8,5 @@ node_modules/
 .wrangler/
 # logs
 npm-debug.log*
+# impeccable design hook cache and captures
+.impeccable/

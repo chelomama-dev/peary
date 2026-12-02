@@ -1,0 +1,73 @@
+---
+// The URL Google Play links to for account deletion. Keep it in line with the app's "Eliminar cuenta" flow and
+// with the account deletion handler in the API.
+import Legal from '../layouts/Legal.astro';
+
+const mailto =
+  'mailto:privacidad@getpeary.com?subject=' + encodeURIComponent('Eliminar mi cuenta de Peary');
+---
+
+<Legal
+  title="Eliminar tu cuenta de Peary"
+  description="Cómo eliminar tu cuenta de Peary desde la app o por correo, y qué se borra y qué se queda en tus grupos sin tu nombre."
+  updated="2 de diciembre de 2026"
+  lede="Puedes eliminar tu cuenta cuando quieras, desde la app o por correo. Aquí te contamos cómo y qué pasa con tus datos."
+>
+  <h2>Desde la app</h2>
+  <ol>
+    <li>Abre Peary y toca el menú de tu cuenta, donde está «Cerrar sesión».</li>
+    <li>Toca <strong>«Eliminar cuenta»</strong>.</li>
+    <li>Lee qué se borra y confirma con <strong>«Eliminar mi cuenta»</strong>.</li>
+  </ol>
+  <p>Se hace en el momento y la app vuelve a la pantalla de inicio de sesión.</p>
+
+  <h2>Sin la app</h2>
+  <p>
+    Si ya no tienes la app o no puedes entrar, escríbenos a
+    <a href={mailto}>privacidad@getpeary.com</a> <strong>desde el correo de tu cuenta</strong> con el asunto
+    «Eliminar mi cuenta de Peary». Así sabemos que la cuenta es tuya. La eliminamos y te lo confirmamos en un máximo
+    de 30 días.
+  </p>
+  <div class="callout callout--brand">
+    <p><a href={mailto}>Escribir para eliminar mi cuenta</a></p>
+  </div>
+
+  <h2>Qué se borra</h2>
+  <ul>
+    <li>Tu perfil: nombre y correo electrónico.</li>
+    <li>Tu cuenta de inicio de sesión en Microsoft Entra, para que no se pueda recuperar.</li>
+    <li>Tus turnos de trabajo y tus tipos de turno.</li>
+    <li>Los móviles registrados para recibir avisos.</li>
+    <li>Tus ajustes en cada grupo (por ejemplo, si compartes tus turnos).</li>
+    <li>
+      Los grupos en los que estabas tú solo, con todo lo que contienen: tareas, citas, invitaciones y archivos
+      adjuntos.
+    </li>
+  </ul>
+
+  <h2>Qué se queda, sin tu nombre</h2>
+  <p>
+    En los grupos que compartes con otras personas, lo que creaste también es suyo, así que se queda, pero ya no
+    está ligado a ti:
+  </p>
+  <ul>
+    <li>
+      Las tareas, citas y archivos adjuntos que creaste o subiste siguen en el grupo y aparecen como creados por
+      «Cuenta eliminada».
+    </li>
+    <li>Las tareas que tenías asignadas se quedan sin asignar, y dejas de participar en las citas.</li>
+    <li>
+      Si eras el último administrador del grupo, pasa a serlo el miembro que lleva más tiempo en él.
+    </li>
+  </ul>
+  <p>
+    Si prefieres que algo desaparezca del todo, bórralo desde la app antes de eliminar la cuenta.
+  </p>
+
+  <h2>Cuánto tarda</h2>
+  <p>
+    Desde la app, se borra de la base de datos en el momento. Las copias de seguridad y los registros técnicos
+    caducan solos en un máximo de 30 días, y con ellos desaparece cualquier rastro. Más detalles en la
+    <a href="/privacidad">política de privacidad</a>.
+  </p>
+</Legal>

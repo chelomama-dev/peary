@@ -2,7 +2,54 @@
 import Base from '../layouts/Base.astro';
 ---
 
-<Base title="Página no encontrada · Peary" description="Esta página no existe.">
-  <h1>Página no encontrada</h1>
-  <a href="/">Volver al inicio</a>
+<Base title="Página no encontrada · Peary" description="Esta página no existe o ha cambiado de sitio." noindex>
+  <section class="lost wrap" aria-labelledby="lost-title">
+    <p class="lost-code" aria-hidden="true">404</p>
+    <h1 id="lost-title">Esta página no está en el calendario</h1>
+    <p>Puede que el enlace esté mal escrito o que la página haya cambiado de sitio.</p>
+    <p class="lost-links">
+      <a class="button button--tonal" href="/">Volver al inicio</a>
+      <a href="/privacidad">Privacidad</a>
+      <a href="/eliminar-cuenta">Eliminar tu cuenta</a>
+    </p>
+  </section>
 </Base>
+
+<style>
+  .lost {
+    padding-block: 3rem 5rem;
+    max-width: 44rem;
+  }
+
+  .lost-code {
+    display: inline-grid;
+    place-items: center;
+    width: 4.5rem;
+    height: 4.5rem;
+    border-radius: 50%;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 1.5rem;
+  }
+
+  h1 {
+    margin-top: 1.5rem;
+    font-size: clamp(2rem, 1.4rem + 3vw, 3.25rem);
+  }
+
+  .lost > p:not(.lost-code) {
+    margin-top: 1rem;
+    font-size: 1.0625rem;
+    color: var(--on-surface-variant);
+  }
+
+  .lost-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    margin-top: 2rem !important;
+  }
+</style>

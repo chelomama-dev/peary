@@ -5,10 +5,14 @@ import Logo from '../components/Logo.astro';
 interface Props {
   title: string;
   description: string;
+  /** For pages search engines shouldn't list (the 404) */
+  noindex?: boolean;
 }
 
-const { title, description } = Astro.props;
-const canonical = new URL(Astro.url.pathname.replace(/\/$/, '') || '/', Astro.site);
+const { title, description, noindex = false } = Astro.props;
+// build.format 'file' gives pathnames like /privacidad.html and /index.html: the public URL has neither
+const path = Astro.url.pathname.replace(/(index)?\.html$/, '').replace(/(.)\/$/, '$1');
+const canonical = new URL(path || '/', Astro.site);
 const ogImage = new URL('/og.png', Astro.site);
 const year = new Date().getFullYear();
 ---
@@ -20,7 +24,7 @@ const year = new Date().getFullYear();
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#F8FAF0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#11140E" media="(prefers-color-scheme: dark)" />

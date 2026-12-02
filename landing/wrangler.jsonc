@@ -2,7 +2,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "peary-landing",
-  "compatibility_date": "2026-12-02",
+  "compatibility_date": "2026-11-26",
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page"
