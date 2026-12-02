@@ -6,6 +6,8 @@ and the receipts and documents that come with it, all in one app.
 Built as a portfolio project with **.NET 10, Flutter, Azure SQL, Azure Container Apps and Microsoft Entra External
 ID**, deployed with Bicep and GitHub Actions.
 
+Website, privacy policy and account deletion: [getpeary.com](https://getpeary.com) (source in `landing/`).
+
 > **Status: planning.** The scope and the first decisions are in [docs/roadmap.md](docs/roadmap.md) and
 > [docs/adr/](docs/adr/).
 
