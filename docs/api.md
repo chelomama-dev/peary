@@ -27,10 +27,10 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `GET /api/groups/{groupId}/tasks/{taskId}` | One task | Yes |
 | `PATCH /api/groups/{groupId}/tasks/{taskId}` | Change a task | Yes |
 | `DELETE /api/groups/{groupId}/tasks/{taskId}` | Delete a task | Yes |
-| `GET /api/groups/{groupId}/tasks/{taskId}/attachments` | A task's attachments | No |
-| `POST /api/groups/{groupId}/tasks/{taskId}/attachments` | Add a photo or PDF to a task | No |
-| `GET /api/groups/{groupId}/tasks/{taskId}/attachments/{attachmentId}/content` | Download an attachment | No |
-| `DELETE /api/groups/{groupId}/tasks/{taskId}/attachments/{attachmentId}` | Delete an attachment | No |
+| `GET /api/groups/{groupId}/tasks/{taskId}/attachments` | A task's attachments | Yes |
+| `POST /api/groups/{groupId}/tasks/{taskId}/attachments` | Add a photo or PDF to a task | Yes |
+| `GET /api/groups/{groupId}/tasks/{taskId}/attachments/{attachmentId}/content` | Download an attachment | Yes |
+| `DELETE /api/groups/{groupId}/tasks/{taskId}/attachments/{attachmentId}` | Delete an attachment | Yes |
 | `POST /api/groups/{groupId}/tasks/{taskId}/complete` | Mark a task done (and schedule the next one) | Yes |
 | `POST /api/groups/{groupId}/tasks/{taskId}/reopen` | Undo a completion | Yes |
 | **v0.2: calendar** | | |
@@ -539,7 +539,7 @@ them, also on a done task. A task of another group, or an attachment of another 
 
 | Field | Rules |
 |---|---|
-| `fileName` | 1 to 200 characters. Only what comes after the last `/` or `\` of the name sent, without control characters, and cut at 200 keeping its extension; `adjunto` plus the type's extension if nothing is left |
+| `fileName` | 1 to 200 characters. Only what comes after the last `/` or `\` of the name sent, without control or text direction characters, and cut at 200 keeping its extension and whole characters; `adjunto` plus the type's extension if nothing but dots is left |
 | `contentType` | `image/jpeg`, `image/png`, `image/webp` or `application/pdf`, from the file's content |
 | `sizeBytes` | 1 to 10485760 (10 MB) |
 | `uploadedBy` | as `createdBy` in tasks: kept if they leave the group |
@@ -652,8 +652,8 @@ The title and body come already written in Spanish. For `taskAssigned`, the titl
 "Lucía te ha asignado: Recoger la secadora" ("Alguien te ha asignado: …" if the name is `null`).
 
 For `taskReminder` and `eventReminder` the title is the group's name too, and the body says what and when, in the
-group's time zone: "Dentista de Pablo, hoy a las 17:30" ("mañana a las 17:30", or "el 28/11 a las 17:30" further
-ahead; for an event, the time it starts).
+group's time zone: "Dentista de Pablo, hoy a las 17:30" ("mañana a las 17:30", or "el 28/11 a las 17:30" on any
+other day, also a late one that rings after midnight; for an event, the time it starts).
 
 Reminders ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md)):
 
@@ -697,3 +697,6 @@ Completing a task that repeats, or reopening one, assigns nobody: the next task 
   already in use. Not implemented yet.
 - 2026-12-01: attachments on tasks ([ADR 0006](adr/0006-attachments-go-through-the-api.md)) and `attachmentCount` in
   the task. Not implemented yet.
+- 2026-12-02: reminders and attachments implemented (from their PRs and reviews): a reminder says "el dd/MM" for
+  any day but today and tomorrow; attachment names lose text direction characters, are cut on whole characters,
+  and a name of only dots becomes `adjunto` plus the extension.
