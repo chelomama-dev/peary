@@ -22,6 +22,9 @@ import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
 
 class _StubMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _StubMeRepository(this._me);
 
   final MeResponse _me;
@@ -1001,6 +1004,9 @@ class _PresetSelectedGroupIdNotifier extends SelectedGroupIdNotifier {
 }
 
 class _CustomMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _CustomMeRepository({
     required this.onGetMe,
     this.onAcceptInvitation,

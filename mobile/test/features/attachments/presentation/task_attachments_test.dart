@@ -221,6 +221,9 @@ class _FakePdfOpener implements PdfOpener {
 
 class _FakeMeRepository implements MeRepository {
   @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
+  @override
   Future<MeResponse> getMe() async => const MeResponse(
         userId: DemoStore.currentUserId,
         name: 'Roberto',

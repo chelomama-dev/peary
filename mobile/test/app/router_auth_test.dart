@@ -63,6 +63,9 @@ class _ConfigurableAuthenticator implements Authenticator {
 }
 
 class _CountingMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _CountingMeRepository(this._inner);
 
   final MeRepository _inner;
@@ -609,6 +612,9 @@ void main() {
 }
 
 class _CallbackMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _CallbackMeRepository({required this.onGetMe});
 
   final Future<MeResponse> Function() onGetMe;

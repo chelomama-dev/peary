@@ -21,6 +21,9 @@ class _FakeTimeZoneReader implements DeviceTimeZoneReader {
 }
 
 class _ControllableMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _ControllableMeRepository(this.onGetMe);
 
   Future<MeResponse> Function() onGetMe;

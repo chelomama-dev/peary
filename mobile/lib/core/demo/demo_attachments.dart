@@ -129,6 +129,33 @@ mixin _DemoAttachments {
 
   void _removeAttachmentsOf(String taskId) => _attachmentsByTask.remove(taskId);
 
+  @visibleForTesting
+  List<Attachment> debugPeekAttachments(String taskId) => [
+        for (final entry in _attachmentsByTask[taskId] ?? const [])
+          entry.attachment,
+      ];
+
+  /// The current user deleted their account: their files stay, without them.
+  void _anonymiseUploads() {
+    for (final entries in _attachmentsByTask.values) {
+      for (var i = 0; i < entries.length; i++) {
+        final (:attachment, :bytes) = entries[i];
+        if (attachment.uploadedBy?.userId != DemoStore.currentUserId) continue;
+        entries[i] = (
+          attachment: Attachment(
+            attachmentId: attachment.attachmentId,
+            fileName: attachment.fileName,
+            contentType: attachment.contentType,
+            sizeBytes: attachment.sizeBytes,
+            uploadedBy: null,
+            uploadedAt: attachment.uploadedAt,
+          ),
+          bytes: bytes,
+        );
+      }
+    }
+  }
+
   ({Attachment attachment, Uint8List? bytes}) _requireAttachment(
     String groupId,
     String taskId,

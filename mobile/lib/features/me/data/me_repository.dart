@@ -13,6 +13,10 @@ abstract interface class MeRepository {
   Future<MeResponse> getMe();
   Future<GroupDetail> acceptInvitation(String invitationId);
   Future<void> declineInvitation(String invitationId);
+
+  /// Deletes the caller's account for good. An account that is already gone
+  /// counts as deleted.
+  Future<void> deleteAccount();
 }
 
 class HttpMeRepository implements MeRepository {
@@ -37,6 +41,15 @@ class HttpMeRepository implements MeRepository {
   Future<void> declineInvitation(String invitationId) async {
     await _client.postNoContent('/api/invitations/$invitationId/decline');
   }
+
+  @override
+  Future<void> deleteAccount() async {
+    try {
+      await _client.deleteNoContent('/api/me');
+    } on ApiException catch (error) {
+      if (!error.isNotFound) rethrow;
+    }
+  }
 }
 
 class DemoMeRepository implements MeRepository {
@@ -54,6 +67,9 @@ class DemoMeRepository implements MeRepository {
   @override
   Future<void> declineInvitation(String invitationId) async =>
       _store.declineInvitation(invitationId);
+
+  @override
+  Future<void> deleteAccount() async => _store.deleteAccount();
 }
 
 final meRepositoryProvider = Provider<MeRepository>((ref) {

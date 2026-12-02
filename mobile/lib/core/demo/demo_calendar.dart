@@ -552,6 +552,26 @@ mixin _DemoCalendar {
     }
   }
 
+  @visibleForTesting
+  List<EventItem>? debugPeekEvents(String groupId) => _eventsByGroup[groupId];
+
+  /// The current user deleted their account: their shifts and shift types go,
+  /// and the events they created stay without them.
+  void _deleteMyCalendarData() {
+    _myShifts.clear();
+    _myShiftTypes.clear();
+    for (final events in _eventsByGroup.values) {
+      for (var i = 0; i < events.length; i++) {
+        final event = events[i];
+        if (event.createdBy?.userId != DemoStore.currentUserId) continue;
+        events[i] = EventItem.fromJson(
+          jsonDecode(jsonEncode({...event.toJson(), 'createdBy': null}))
+              as Map<String, dynamic>,
+        );
+      }
+    }
+  }
+
   /// A member left [groupId]: they leave its events' participants.
   void _removeEventParticipant(String groupId, String userId) {
     final events = _eventsByGroup[groupId];

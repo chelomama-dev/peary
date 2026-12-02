@@ -27,6 +27,9 @@ class _FakeTimeZoneReader implements DeviceTimeZoneReader {
 }
 
 class _StubMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _StubMeRepository(this._me);
 
   final MeResponse _me;
@@ -312,6 +315,9 @@ void main() {
 }
 
 class _CustomOnboardingMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _CustomOnboardingMeRepository({
     required this.onGetMe,
     required this.onAccept,

@@ -537,17 +537,7 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
 
     // If the last member leaves, delete the group and all its data.
     if (group.members.length == 1) {
-      final removedTasks = _tasksByGroup.remove(groupId);
-      if (removedTasks != null) {
-        for (final task in removedTasks) {
-          _removeAttachmentsOf(task.taskId);
-          _taskSeriesDayOfMonth.remove(task.taskId);
-          _taskNextTaskId.remove(task.taskId);
-        }
-      }
-      _groups.remove(groupId);
-      _groupInvitationsByGroup.remove(groupId);
-      _eventsByGroup.remove(groupId);
+      _deleteGroup(groupId);
       return;
     }
 
@@ -566,6 +556,26 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
       }
     }
 
+    _leaveGroup(group, userId);
+  }
+
+  void _deleteGroup(String groupId) {
+    final removedTasks = _tasksByGroup.remove(groupId);
+    if (removedTasks != null) {
+      for (final task in removedTasks) {
+        _removeAttachmentsOf(task.taskId);
+        _taskSeriesDayOfMonth.remove(task.taskId);
+        _taskNextTaskId.remove(task.taskId);
+      }
+    }
+    _groups.remove(groupId);
+    _groupInvitationsByGroup.remove(groupId);
+    _eventsByGroup.remove(groupId);
+  }
+
+  /// [userId] stops being a member of [group], which keeps other members.
+  void _leaveGroup(GroupDetail group, String userId) {
+    final groupId = group.groupId;
     // Tasks assigned to the person who leaves become unassigned.
     final tasks = _tasksByGroup[groupId];
     if (tasks != null) {
@@ -597,8 +607,8 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
     _removeEventParticipant(groupId, userId);
 
     final remainingMembers = [
-      for (var i = 0; i < group.members.length; i++)
-        if (i != index) group.members[i],
+      for (final member in group.members)
+        if (member.userId != userId) member,
     ];
     _groups[groupId] = GroupDetail(
       groupId: group.groupId,
@@ -608,6 +618,83 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
       members: remainingMembers,
       createdAt: group.createdAt,
     );
+  }
+
+  /// Deletes the demo user's account as `docs/api.md` says: their own data
+  /// goes, and what they created in shared groups stays without an author.
+  void deleteAccount() {
+    for (final group in _groups.values.toList()) {
+      if (!group.members.any((m) => m.userId == currentUserId)) continue;
+      if (group.members.length == 1) {
+        _deleteGroup(group.groupId);
+      } else {
+        _leaveGroup(_withAnotherAdmin(group), currentUserId);
+      }
+    }
+    _anonymiseTasks();
+    _anonymiseInvitations();
+    _anonymiseUploads();
+    _deleteMyCalendarData();
+  }
+
+  /// If the current user is the only admin of [group], the member who has been
+  /// in it the longest becomes one (on a tie, the lowest `userId`).
+  GroupDetail _withAnotherAdmin(GroupDetail group) {
+    final others = [
+      for (final member in group.members)
+        if (member.userId != currentUserId) member,
+    ];
+    if (others.any((m) => m.role == GroupRole.admin)) return group;
+    others.sort((a, b) {
+      final byJoin = a.joinedAt.compareTo(b.joinedAt);
+      return byJoin != 0 ? byJoin : a.userId.compareTo(b.userId);
+    });
+    final heir = others.first.userId;
+    return _groups[group.groupId] = GroupDetail(
+      groupId: group.groupId,
+      name: group.name,
+      timeZone: group.timeZone,
+      myRole: group.myRole,
+      createdAt: group.createdAt,
+      members: [
+        for (final member in group.members)
+          member.userId == heir
+              ? member.copyWith(role: GroupRole.admin)
+              : member,
+      ],
+    );
+  }
+
+  void _anonymiseTasks() {
+    for (final tasks in _tasksByGroup.values) {
+      for (var i = 0; i < tasks.length; i++) {
+        final task = tasks[i];
+        final created = task.createdBy?.userId == currentUserId;
+        final completed = task.completedBy?.userId == currentUserId;
+        if (!created && !completed) continue;
+        tasks[i] = TaskItem.fromJson({
+          ..._plainJson(task),
+          if (created) 'createdBy': null,
+          if (completed) 'completedBy': null,
+        });
+      }
+    }
+  }
+
+  void _anonymiseInvitations() {
+    for (final invitations in _groupInvitationsByGroup.values) {
+      for (var i = 0; i < invitations.length; i++) {
+        final invitation = invitations[i];
+        if (invitation.invitedBy != currentUserName) continue;
+        invitations[i] = GroupInvitation(
+          invitationId: invitation.invitationId,
+          email: invitation.email,
+          invitedBy: null,
+          createdAt: invitation.createdAt,
+          expiresAt: invitation.expiresAt,
+        );
+      }
+    }
   }
 
   List<GroupInvitation> listGroupInvitations(String groupId) {
