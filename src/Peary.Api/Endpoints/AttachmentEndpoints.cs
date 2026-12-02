@@ -40,7 +40,7 @@ internal static class AttachmentEndpoints
 
             if (request.ContentLength is > MaxMultipartRequestBytes)
             {
-                throw new PayloadTooLargeException("El archivo supera el límite de 10 MB.");
+                throw TooLarge();
             }
 
             if (string.IsNullOrEmpty(request.ContentType)
@@ -98,6 +98,13 @@ internal static class AttachmentEndpoints
                     await TryDeleteCreatedAsync(deleteHandler, taskId, created.AttachmentId);
                 }
 
+                // The server stops reading a request over MaxMultipartRequestBytes that didn't announce its length
+                // (BadHttpRequestException is an IOException): that is too big, not malformed
+                if (exception is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge })
+                {
+                    throw TooLarge();
+                }
+
                 throw new ValidationException("file", "Malformed multipart/form-data request.");
             }
 
@@ -140,6 +147,8 @@ internal static class AttachmentEndpoints
 
         return api;
     }
+
+    private static PayloadTooLargeException TooLarge() => new("El archivo supera el límite de 10 MB.");
 
     private static async Task TryDeleteCreatedAsync(
         DeleteAttachmentHandler deleteHandler, Guid taskId, Guid attachmentId)
