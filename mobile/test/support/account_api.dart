@@ -30,6 +30,9 @@ class AccountApi implements HttpClientAdapter {
   /// The next `GET /api/me` answers 401, once.
   bool expireNextMe = false;
 
+  /// Requests the app gave up on: the real adapter aborts them.
+  int aborted = 0;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -38,6 +41,7 @@ class AccountApi implements HttpClientAdapter {
   ) async {
     final path = options.uri.path;
     requests.add('${options.method} $path');
+    unawaited(cancelFuture?.then((_) => aborted++));
     if (options.method == 'DELETE' && path == '/api/me') {
       await deleteGate?.future;
       if (loseDeleteAnswer) {

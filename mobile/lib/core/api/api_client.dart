@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -16,8 +17,17 @@ const String _endsAccountExtraKey = '_pearyEndsAccount';
 /// Closed from the moment the account is being deleted until somebody signs in
 /// again: a call with the deleted user's token, still valid for a while, would
 /// create them anew (docs/api.md, "Delete my account").
+///
+/// It also knows the requests on their way, so the deletion can wait for them
+/// ([settle]): one handled after it would create the user again too.
 class ApiGate {
+  ApiGate({this.settleTimeout = const Duration(seconds: 3)});
+
+  /// How long [settle] waits before giving up on what is still on its way.
+  final Duration settleTimeout;
+
   bool _closed = false;
+  final _inFlight = <_Flight>{};
 
   bool get isClosed => _closed;
 
@@ -26,6 +36,93 @@ class ApiGate {
 
   /// Somebody signed in, or the deletion definitely failed.
   void open() => _closed = false;
+
+  /// Waits for the requests already on their way, up to [settleTimeout], and
+  /// aborts those still waiting then.
+  ///
+  /// An aborted request may still have reached the server and be handled
+  /// after the deletion. That is the window ADR 0007 accepts while the token
+  /// lives: nothing else is sent, and it can only be narrowed, not closed.
+  Future<void> settle() async {
+    if (_inFlight.isEmpty) return;
+    await Future.wait([
+      for (final flight in _inFlight) flight.done,
+    ]).timeout(settleTimeout, onTimeout: () => const []);
+    for (final flight in _inFlight.toList()) {
+      flight.abort();
+    }
+  }
+
+  Future<ResponseBody> _track(
+    RequestOptions options,
+    Future<ResponseBody> Function(Future<void> aborted) send,
+  ) async {
+    final flight = _Flight();
+    _inFlight.add(flight);
+    try {
+      return await Future.any([
+        send(flight.aborted),
+        flight.aborted.then<ResponseBody>(
+          (_) => throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.cancel,
+            error: const ApiException(message: _closedMessage),
+          ),
+        ),
+      ]);
+    } finally {
+      _inFlight.remove(flight);
+      flight.finish();
+    }
+  }
+}
+
+const String _closedMessage = 'La cuenta se está eliminando o ya no existe.';
+
+class _Flight {
+  final _done = Completer<void>();
+  final _aborted = Completer<void>();
+
+  Future<void> get done => _done.future;
+  Future<void> get aborted => _aborted.future;
+
+  void finish() {
+    if (!_done.isCompleted) _done.complete();
+  }
+
+  void abort() {
+    if (!_aborted.isCompleted) _aborted.complete();
+  }
+}
+
+/// Lets [ApiGate] follow, and abort, every request but the deletion itself.
+class _GatedAdapter implements HttpClientAdapter {
+  _GatedAdapter(this._inner, this._gate);
+
+  final HttpClientAdapter _inner;
+  final ApiGate _gate;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    if (options.extra[_endsAccountExtraKey] == true) {
+      return _inner.fetch(options, requestStream, cancelFuture);
+    }
+    return _gate._track(
+      options,
+      (aborted) => _inner.fetch(
+        options,
+        requestStream,
+        cancelFuture == null ? aborted : Future.any([cancelFuture, aborted]),
+      ),
+    );
+  }
+
+  @override
+  void close({bool force = false}) => _inner.close(force: force);
 }
 
 final apiGateProvider = Provider<ApiGate>((ref) => ApiGate());
@@ -47,7 +144,7 @@ Dio createDio({
   required String baseUrl,
   required Authenticator authenticator,
   Future<void> Function()? onUnauthorized,
-  bool Function()? isClosed,
+  ApiGate? gate,
   HttpClientAdapter? httpClientAdapter,
 }) {
   final dio = Dio(
@@ -65,19 +162,20 @@ Dio createDio({
   if (httpClientAdapter != null) {
     dio.httpClientAdapter = httpClientAdapter;
   }
+  if (gate != null) {
+    dio.httpClientAdapter = _GatedAdapter(dio.httpClientAdapter, gate);
+  }
 
   /// Only the request that deletes the account gets through a closed API.
   bool refuse(RequestOptions options, RequestInterceptorHandler handler) {
-    if (isClosed?.call() != true ||
+    if (gate?.isClosed != true ||
         options.extra[_endsAccountExtraKey] == true) {
       return false;
     }
     handler.reject(
       DioException(
         requestOptions: options,
-        error: const ApiException(
-          message: 'La cuenta se está eliminando o ya no existe.',
-        ),
+        error: const ApiException(message: _closedMessage),
       ),
     );
     return true;
@@ -424,7 +522,7 @@ final dioProvider = Provider<Dio>((ref) {
   return createDio(
     baseUrl: config.apiBaseUrl,
     authenticator: authenticator,
-    isClosed: () => gate.isClosed,
+    gate: gate,
     onUnauthorized: () =>
         ref.read(authStateProvider.notifier).handleSessionExpired(),
   );

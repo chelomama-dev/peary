@@ -76,11 +76,14 @@ void main() {
           (ref) => createDio(
             baseUrl: 'http://api.test',
             authenticator: authenticator,
-            isClosed: () => ref.read(apiGateProvider).isClosed,
+            gate: ref.read(apiGateProvider),
             onUnauthorized: () =>
                 ref.read(authStateProvider.notifier).handleSessionExpired(),
             httpClientAdapter: api,
           ),
+        ),
+        apiGateProvider.overrideWithValue(
+          ApiGate(settleTimeout: const Duration(milliseconds: 50)),
         ),
         pushMessagingProvider.overrideWithValue(messaging),
         pushStoreProvider.overrideWithValue(InMemoryPushStore()),
@@ -361,6 +364,39 @@ void main() {
     gate.complete();
     await done;
     expect(api.requests, ['PUT /api/me/devices/install-1', 'DELETE /api/me']);
+  });
+
+  test('waits for a request already on its way before deleting', () async {
+    await start();
+    final meGate = api.meGate = Completer<void>();
+    final refresh = container.read(meProvider.notifier).refresh();
+    await pumpEventQueue();
+
+    final done = controller().deleteAccount();
+    await pumpEventQueue();
+    // Sent now, the server could handle the read after the deletion.
+    expect(api.requests, ['GET /api/me']);
+
+    meGate.complete();
+    await refresh;
+    await done;
+    expect(api.requests, ['GET /api/me', 'DELETE /api/me']);
+    expect(authState(), deleted);
+  });
+
+  test('drops a request that does not come back in time', () async {
+    await start();
+    final meGate = api.meGate = Completer<void>();
+    addTearDown(meGate.complete);
+    final refresh = container.read(meProvider.notifier).refresh();
+    await pumpEventQueue();
+
+    await controller().deleteAccount();
+
+    expect(await refresh, isA<ApiException>());
+    expect(api.aborted, 1);
+    expect(api.requests, ['GET /api/me', 'DELETE /api/me']);
+    expect(authState(), deleted);
   });
 
   test('a request refused with 401 meanwhile is not sent again', () async {

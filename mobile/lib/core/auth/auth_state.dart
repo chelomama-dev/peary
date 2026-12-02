@@ -189,6 +189,8 @@ class AuthController extends AsyncNotifier<AuthState> {
       await authenticator.setAccountDeletionPending(true);
       ref.read(attachmentSessionProvider).end();
       await push.suspend();
+      // What is already on its way must not be handled after the deletion.
+      await gate.settle();
       await ref.read(meRepositoryProvider).deleteAccount();
     } catch (error) {
       // Any call now could create the user again if the server did delete it.

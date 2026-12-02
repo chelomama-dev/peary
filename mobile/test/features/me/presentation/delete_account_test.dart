@@ -341,7 +341,7 @@ void main() {
         (ref) => createDio(
           baseUrl: 'http://api.test',
           authenticator: authenticator,
-          isClosed: () => ref.read(apiGateProvider).isClosed,
+          gate: ref.read(apiGateProvider),
           onUnauthorized: () =>
               ref.read(authStateProvider.notifier).handleSessionExpired(),
           httpClientAdapter: api,
