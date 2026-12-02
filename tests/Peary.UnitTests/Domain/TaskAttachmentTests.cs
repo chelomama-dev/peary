@@ -56,6 +56,48 @@ public sealed class TaskAttachmentTests
         Assert.Equal("adjunto.pdf", TaskAttachment.SanitizeFileName(name, "application/pdf"));
     }
 
+    // "😀" is two UTF-16 characters: half of it is not a character, and SQL and JSON would mangle it
+    [Theory]
+    [InlineData(195, "bbbbbbbbbb.pdf", 195, ".pdf")]
+    [InlineData(199, "bbbbbbbbbb", 199, "")]
+    public void SanitizeFileName_DoesNotCutACharacterInHalf(int before, string after, int kept, string extension)
+    {
+        var name = new string('a', before) + "😀" + after;
+
+        var cut = TaskAttachment.SanitizeFileName(name, "application/pdf");
+
+        Assert.Equal(new string('a', kept) + extension, cut);
+    }
+
+    // They reorder what is shown: "fdp.exe" after U+202E reads as "exe.pdf"
+    [Theory]
+    [InlineData('\u202A')]
+    [InlineData('\u202B')]
+    [InlineData('\u202C')]
+    [InlineData('\u202D')]
+    [InlineData('\u202E')]
+    [InlineData('\u2066')]
+    [InlineData('\u2067')]
+    [InlineData('\u2068')]
+    [InlineData('\u2069')]
+    public void SanitizeFileName_RemovesDirectionControls(char control)
+    {
+        Assert.Equal("facturafdp.exe", TaskAttachment.SanitizeFileName($"factura{control}fdp.exe", "application/pdf"));
+        Assert.Equal("adjunto.pdf", TaskAttachment.SanitizeFileName($"{control}{control}", "application/pdf"));
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("....")]
+    [InlineData("a/..")]
+    [InlineData(" . . ")]
+    [InlineData("\u202E..")]
+    public void SanitizeFileName_OfOnlyDots_FallsBack(string name)
+    {
+        Assert.Equal("adjunto.pdf", TaskAttachment.SanitizeFileName(name, "application/pdf"));
+    }
+
     [Fact]
     public void BlobName_RoundTripsGroupAndAttachmentIds()
     {

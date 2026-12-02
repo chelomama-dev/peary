@@ -116,39 +116,40 @@ public sealed class TaskAttachment
         return null;
     }
 
+    /// <summary>
+    /// The name to keep and show (docs/api.md, "Attachments"): never a path, nothing invisible that changes how it
+    /// reads, and <c>adjunto</c> plus the type's extension when that leaves nothing but dots.
+    /// </summary>
     public static string SanitizeFileName(string? rawName, string contentType)
     {
-        var fallbackExtension = ExtensionFor(contentType) ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(rawName))
+        var raw = rawName ?? string.Empty;
+        var leaf = raw[(raw.LastIndexOfAny(['/', '\\']) + 1)..];
+        var cleaned = new string([.. leaf.Where(c => !char.IsControl(c) && !IsDirectionControl(c))]).Trim();
+        var name = cleaned.Length <= MaxFileNameLength ? cleaned : Shorten(cleaned);
+
+        return name.All(c => c == '.' || char.IsWhiteSpace(c))
+            ? $"adjunto{ExtensionFor(contentType)}"
+            : name;
+    }
+
+    // Embeddings, overrides and isolates: "fdp.exe" after a right-to-left override reads as "exe.pdf"
+    private static bool IsDirectionControl(char c) => c is (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
+
+    /// <summary>Cuts a long name to <see cref="MaxFileNameLength"/>, keeping its extension.</summary>
+    private static string Shorten(string name)
+    {
+        var dot = name.LastIndexOf('.');
+        var extension = dot > 0 && dot < name.Length - 1 && name.Length - dot < MaxFileNameLength
+            ? name[dot..]
+            : string.Empty;
+        var length = MaxFileNameLength - extension.Length;
+        // Not between the two halves of a character such as an emoji
+        if (char.IsHighSurrogate(name[length - 1]))
         {
-            return $"adjunto{fallbackExtension}";
+            length--;
         }
 
-        var lastSeparator = rawName.LastIndexOfAny(['/', '\\']);
-        var leaf = lastSeparator >= 0 ? rawName[(lastSeparator + 1)..] : rawName;
-
-        var cleaned = new string([.. leaf.Where(c => !char.IsControl(c))]).Trim();
-        if (cleaned.Length == 0)
-        {
-            return $"adjunto{fallbackExtension}";
-        }
-
-        if (cleaned.Length <= MaxFileNameLength)
-        {
-            return cleaned;
-        }
-
-        var dot = cleaned.LastIndexOf('.');
-        if (dot > 0 && dot < cleaned.Length - 1)
-        {
-            var extension = cleaned[dot..];
-            if (extension.Length < MaxFileNameLength)
-            {
-                return string.Concat(cleaned.AsSpan(0, MaxFileNameLength - extension.Length), extension);
-            }
-        }
-
-        return cleaned[..MaxFileNameLength];
+        return name[..length] + extension;
     }
 
     private static string? ExtensionFor(string contentType) => contentType switch
