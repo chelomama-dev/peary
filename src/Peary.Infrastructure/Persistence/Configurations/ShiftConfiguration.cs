@@ -26,8 +26,7 @@ internal sealed class ShiftTypeConfiguration : IEntityTypeConfiguration<ShiftTyp
         // What a shift points to: the type and its owner, so a shift can only have a type of the same user
         builder.HasAlternateKey(t => new { t.UserId, t.Id });
 
-        // Shift types belong to the user (ADR 0004). User rows are anonymized, not deleted (see TaskConfiguration);
-        // if one ever were, their types and shifts would go with it
+        // Shift types belong to the user (ADR 0004): deleting the account deletes them and their shifts (ADR 0007)
         builder.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }

@@ -3,10 +3,12 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Peary.Api.Tests.Infrastructure;
+using Peary.Application.Abstractions;
 using Peary.Application.Common;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
 using Peary.Application.Tasks;
+using Peary.Application.Users;
 using Peary.Domain.Groups;
 using Peary.Domain.Users;
 using Peary.Infrastructure.Persistence;
@@ -186,6 +188,34 @@ public class ConcurrencyTests(PearyApiFactory factory)
         Assert.Equal(2, joined!.Members.Count);
     }
 
+    // Review of ADR 0007: the deletion read the group, then someone changed it before the deletion saved
+    [Fact]
+    public async Task DeletingAnAccountWhileTheGroupChanges_RunsAgainOnTheNewGroup()
+    {
+        var ana = factory.CreateUser("Ana");
+        var luis = factory.CreateUser("Luis");
+        var eva = factory.CreateUser("Eva");
+        var group = await ana.CreateGroupAsync();
+        await luis.JoinAsync(ana, group.GroupId);
+        await eva.JoinAsync(ana, group.GroupId);
+        await using var deletion = new Request(factory);
+        // What the deletion's first run sees: Ana the only admin, so it would promote Luis, who joined first
+        await deletion.LoadGroupAsync(group.GroupId);
+        var promote = await ana.Client.PatchAsJsonAsync(
+            $"/api/groups/{group.GroupId}/members/{eva.Id}", new { role = "admin" });
+        promote.EnsureSuccessStatusCode();
+
+        await deletion.DeleteAccountAsync(ana.Id);
+
+        // The second run saw Eva as admin, so nobody else was promoted
+        var seen = await luis.Client.GetFromJsonAsync<GroupResponse>($"/api/groups/{group.GroupId}");
+        Assert.Equal(
+            [(luis.Id, "member"), (eva.Id, "admin")],
+            seen!.Members.OrderBy(m => m.UserId == eva.Id).Select(m => (m.UserId, m.Role)));
+        Assert.False(await factory.WithDbAsync(db => db.Users.AnyAsync(u => u.Id == ana.Id)));
+        Assert.True(await factory.WithDbAsync(db => db.PendingIdentityDeletions.AnyAsync(p => p.UserId == ana.Id)));
+    }
+
     private async Task<(TestUser Ana, TestUser Luis, Guid GroupId)> GroupWithTwoAdminsAsync()
     {
         var ana = factory.CreateUser("Ana");
@@ -209,6 +239,32 @@ public class ConcurrencyTests(PearyApiFactory factory)
 
         public Task SaveAsync() => _scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(default);
 
+        /// <summary>As <c>DELETE /api/me</c> does for <paramref name="userId"/>: under <see cref="ConflictRetry"/>.</summary>
+        public Task DeleteAccountAsync(Guid userId)
+        {
+            var services = _scope.ServiceProvider;
+            var handler = new DeleteAccountHandler(
+                new Caller(userId),
+                services.GetRequiredService<IGroupRepository>(),
+                services.GetRequiredService<ITaskRepository>(),
+                services.GetRequiredService<IEventRepository>(),
+                services.GetRequiredService<IAccountRepository>(),
+                services.GetRequiredService<IUnitOfWork>(),
+                TimeProvider.System);
+            return services.GetRequiredService<ConflictRetry>().RunAsync(async () =>
+            {
+                await handler.HandleAsync(default);
+                return true;
+            });
+        }
+
         public ValueTask DisposeAsync() => _scope.DisposeAsync();
+    }
+
+    private sealed record Caller(Guid ObjectId) : ICurrentUser
+    {
+        public string? Name => null;
+
+        public string? Email => null;
     }
 }

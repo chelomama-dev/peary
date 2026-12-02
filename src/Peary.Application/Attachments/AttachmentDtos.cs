@@ -8,7 +8,8 @@ public sealed record AttachmentResponse(
     string FileName,
     string ContentType,
     long SizeBytes,
-    TaskPersonResponse UploadedBy,
+    /// <summary>Null once the uploader's account was deleted (ADR 0007).</summary>
+    TaskPersonResponse? UploadedBy,
     DateTime UploadedAt);
 
 public sealed record AttachmentListResponse(IReadOnlyList<AttachmentResponse> Items);

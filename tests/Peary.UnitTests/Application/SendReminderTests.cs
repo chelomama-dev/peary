@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Peary.Application.Common;
 using Peary.Application.Notifications;
 using Peary.Application.Reminders;
+using Peary.Application.Users;
 using Peary.Domain.Devices;
 using Peary.Domain.Events;
 using Peary.Domain.Groups;
@@ -456,6 +457,25 @@ public class SendReminderTests
 
         Assert.Equal(ReminderOutcome.PushIsOff, outcome);
         Assert.Null(task.ReminderSentFor);
+    }
+
+    // Review of ADR 0007: reminders already in the queue when someone deleted their account
+    [Fact]
+    public async Task RemindersScheduledBeforeAnAccountWasDeleted_GoToWhoIsLeft_WithoutErrors()
+    {
+        var task = AddTask(_luis);
+        var calendarEvent = AddEvent(_luis, _eva);
+        var luis = new FakeCurrentUser { ObjectId = _luis };
+        await new DeleteAccountHandler(luis, _store, _store, _store, _store, _store, _time)
+            .HandleAsync(CancellationToken.None);
+
+        // Unassigned, like when leaving: the task is for everyone left
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        Assert.Equal(["ana", "eva"], Tokens());
+        _sender.Sent.Clear();
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(calendarEvent));
+        Assert.Equal(["eva"], Tokens());
+        Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
     }
 
     private IEnumerable<string> Tokens() => _sender.Sent.SelectMany(s => s.Tokens).Order();

@@ -19,7 +19,7 @@ public sealed class ListAttachmentsHandler(
             ?? throw new NotFoundException("Task not found.");
 
         var items = await attachments.ListForTaskAsync(task.GroupId, task.Id, cancellationToken);
-        var uploaderIds = items.Select(a => a.UploadedById).ToHashSet();
+        var uploaderIds = items.Select(a => a.UploadedById).OfType<Guid>().ToHashSet();
         var names = await users.GetNamesAsync(uploaderIds, cancellationToken);
 
         return new AttachmentListResponse(
@@ -29,7 +29,9 @@ public sealed class ListAttachmentsHandler(
                 a.FileName,
                 a.ContentType,
                 a.SizeBytes,
-                new TaskPersonResponse(a.UploadedById, names.GetValueOrDefault(a.UploadedById)),
+                a.UploadedById is { } uploadedBy
+                    ? new TaskPersonResponse(uploadedBy, names.GetValueOrDefault(uploadedBy))
+                    : null,
                 a.UploadedAt)),
         ]);
     }
@@ -146,7 +148,7 @@ public sealed class UploadAttachmentHandler(
             attachment.FileName,
             attachment.ContentType,
             attachment.SizeBytes,
-            new TaskPersonResponse(attachment.UploadedById, names.GetValueOrDefault(attachment.UploadedById)),
+            new TaskPersonResponse(context.UserId, names.GetValueOrDefault(context.UserId)),
             attachment.UploadedAt);
     }
 

@@ -26,7 +26,8 @@ public sealed class TaskAttachment
 
     public long SizeBytes { get; private set; }
 
-    public Guid UploadedById { get; private set; }
+    /// <summary>Null once the uploader's account was deleted (ADR 0007).</summary>
+    public Guid? UploadedById { get; private set; }
 
     public DateTime UploadedAt { get; private set; }
 

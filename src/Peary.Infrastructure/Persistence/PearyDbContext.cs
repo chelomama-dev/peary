@@ -37,6 +37,8 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
 
     public DbSet<EventParticipant> EventParticipants => Set<EventParticipant>();
 
+    public DbSet<PendingIdentityDeletion> PendingIdentityDeletions => Set<PendingIdentityDeletion>();
+
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {
         try
@@ -58,6 +60,25 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     }
 
     void IUnitOfWork.DiscardChanges() => ChangeTracker.Clear();
+
+    // The retrying execution strategy (Aspire turns it on) refuses a transaction it doesn't run itself, since it
+    // couldn't replay it: it runs the whole work again, from an empty change tracker, after a transient failure
+    async Task IUnitOfWork.ExecuteInTransactionAsync(
+        Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        var attempt = 0;
+        await Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            if (attempt++ > 0)
+            {
+                ChangeTracker.Clear();
+            }
+
+            await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+            await work(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        });
+    }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

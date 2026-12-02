@@ -136,7 +136,7 @@ public class UploadAttachmentTests
                 RivalsToSaveFirst--;
                 var mine = _pending[0];
                 Saved.Add(TaskAttachment.Create(
-                    Guid.NewGuid(), mine.GroupId, mine.TaskId, "otro.pdf", "application/pdf", 1, mine.UploadedById, Now));
+                    Guid.NewGuid(), mine.GroupId, mine.TaskId, "otro.pdf", "application/pdf", 1, mine.UploadedById!.Value, Now));
                 throw new SaveConflictException("The task changed.", new InvalidOperationException());
             }
 
@@ -146,6 +146,9 @@ public class UploadAttachmentTests
         }
 
         public void DiscardChanges() => _pending.Clear();
+
+        public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken) =>
+            work(cancellationToken);
 
         public void Add(TaskAttachment attachment) => _pending.Add(attachment);
 

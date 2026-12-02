@@ -37,22 +37,40 @@ public sealed class RemoveMemberHandler(
         }
         else
         {
-            // In the same save. Their name stays on createdBy and completedBy. The group's version is saved too
-            // (a membership changed), so this can't race with someone assigning them a task meanwhile
-            var now = time.UtcNow();
-            foreach (var task in await tasks.ListAssignedToAsync(context.GroupId, userId, cancellationToken))
-            {
-                task.Unassign(now);
-            }
-
-            // They leave the participants of the group's events. Their shifts stop being shared with it on their own:
-            // the membership that shared them is gone (ADR 0004)
-            foreach (var calendarEvent in await events.ListWithParticipantAsync(context.GroupId, userId, cancellationToken))
-            {
-                calendarEvent.RemoveParticipant(userId, now);
-            }
+            // Their name stays on createdBy and completedBy
+            await GroupDeparture.LeaveAsync(
+                context.GroupId, userId, tasks, events, time.UtcNow(), cancellationToken);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>What leaving a group that others stay in does to its content, however one leaves it.</summary>
+internal static class GroupDeparture
+{
+    /// <summary>
+    /// Unassigns their tasks and takes them out of the participants of events. To save in the same save as the
+    /// membership's removal: the group's version is saved too (a membership changed), so this can't race with someone
+    /// assigning them a task meanwhile.
+    /// </summary>
+    public static async Task LeaveAsync(
+        Guid groupId,
+        Guid userId,
+        ITaskRepository tasks,
+        IEventRepository events,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        foreach (var task in await tasks.ListAssignedToAsync(groupId, userId, cancellationToken))
+        {
+            task.Unassign(now);
+        }
+
+        // Their shifts stop being shared with it on their own: the membership that shared them is gone (ADR 0004)
+        foreach (var calendarEvent in await events.ListWithParticipantAsync(groupId, userId, cancellationToken))
+        {
+            calendarEvent.RemoveParticipant(userId, now);
+        }
     }
 }

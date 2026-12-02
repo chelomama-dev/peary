@@ -15,7 +15,7 @@ namespace Peary.UnitTests.Application;
 /// <summary>In-memory stand-ins for the repositories: the handlers' rules, without a database.</summary>
 internal sealed class FakeStore
     : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, ITaskRepository, IEventRepository,
-        IAttachmentRepository, IUnitOfWork
+        IAttachmentRepository, IAccountRepository, IUnitOfWork
 {
     public List<User> Users { get; } = [];
     public List<Group> Groups { get; } = [];
@@ -207,6 +207,39 @@ internal sealed class FakeStore
 
     public void Remove(TaskAttachment attachment) => Attachments.Remove(attachment);
 
+    public List<PendingIdentityDeletion> PendingIdentityDeletions { get; } = [];
+
+    /// <summary>The account statements run so far, in order, with the save count when each ran.</summary>
+    public List<string> AccountCalls { get; } = [];
+
+    public Task AnonymiseAuthorshipAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        AccountCalls.Add($"anonymise {userId} after {Saves} saves");
+        return Task.CompletedTask;
+    }
+
+    public Task DeletePersonalDataAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        AccountCalls.Add($"delete {userId} after {Saves} saves");
+        Users.RemoveAll(u => u.Id == userId);
+        Devices.RemoveAll(d => d.UserId == userId);
+        return Task.CompletedTask;
+    }
+
+    public Task<PendingIdentityDeletion?> FindPendingIdentityDeletionAsync(
+        Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult(PendingIdentityDeletions.Find(p => p.UserId == userId));
+
+    public void AddPendingIdentityDeletion(PendingIdentityDeletion deletion) => PendingIdentityDeletions.Add(deletion);
+
+    public Task<IReadOnlyList<PendingIdentityDeletion>> ListPendingIdentityDeletionsAsync(
+        int max, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<PendingIdentityDeletion>>(
+            [.. PendingIdentityDeletions.OrderBy(p => p.RequestedAt).Take(max)]);
+
+    public void RemovePendingIdentityDeletion(PendingIdentityDeletion deletion) =>
+        PendingIdentityDeletions.Remove(deletion);
+
     /// <summary>How many of the next saves lose a race with another request.</summary>
     public int ConflictsToThrow { get; set; }
 
@@ -225,6 +258,15 @@ internal sealed class FakeStore
     }
 
     public void DiscardChanges() => Discards++;
+
+    /// <summary>How many times work ran inside <see cref="ExecuteInTransactionAsync"/>.</summary>
+    public int Transactions { get; private set; }
+
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        Transactions++;
+        await work(cancellationToken);
+    }
 }
 
 internal sealed class FakeCurrentUser : ICurrentUser

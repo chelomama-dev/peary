@@ -34,6 +34,54 @@ internal sealed class UserRepository(PearyDbContext db) : IUserRepository
     public void Add(User user) => db.Users.Add(user);
 }
 
+internal sealed class AccountRepository(PearyDbContext db) : IAccountRepository
+{
+    // The foreign keys to the user stay Restrict (SQL Server rejects SET NULL with several cascade paths through the
+    // group), so every reference is nulled here before the user row goes (ADR 0007). Straight UPDATEs: they don't
+    // change UpdatedAt or the version, as nobody edited the content
+    public async Task AnonymiseAuthorshipAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await db.Tasks.Where(t => t.CreatedById == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreatedById, (Guid?)null), cancellationToken);
+        await db.Tasks.Where(t => t.CompletedById == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedById, (Guid?)null), cancellationToken);
+        await db.Tasks.Where(t => t.AssigneeId == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.AssigneeId, (Guid?)null), cancellationToken);
+        await db.Events.Where(e => e.CreatedById == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.CreatedById, (Guid?)null), cancellationToken);
+        await db.TaskAttachments.Where(a => a.UploadedById == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.UploadedById, (Guid?)null), cancellationToken);
+        await db.Invitations.Where(i => i.InvitedById == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.InvitedById, (Guid?)null), cancellationToken);
+    }
+
+    public async Task DeletePersonalDataAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await db.EventParticipants.Where(p => p.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.Shifts.Where(s => s.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.ShiftTypes.Where(t => t.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.Devices.Where(d => d.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    public Task<PendingIdentityDeletion?> FindPendingIdentityDeletionAsync(
+        Guid userId, CancellationToken cancellationToken) =>
+        db.PendingIdentityDeletions.FirstOrDefaultAsync(p => p.UserId == userId, cancellationToken);
+
+    public void AddPendingIdentityDeletion(PendingIdentityDeletion deletion) =>
+        db.PendingIdentityDeletions.Add(deletion);
+
+    public async Task<IReadOnlyList<PendingIdentityDeletion>> ListPendingIdentityDeletionsAsync(
+        int max, CancellationToken cancellationToken) =>
+        await db.PendingIdentityDeletions
+            .OrderBy(p => p.RequestedAt).ThenBy(p => p.UserId)
+            .Take(max)
+            .ToListAsync(cancellationToken);
+
+    public void RemovePendingIdentityDeletion(PendingIdentityDeletion deletion) =>
+        db.PendingIdentityDeletions.Remove(deletion);
+}
+
 internal sealed class GroupRepository(PearyDbContext db) : IGroupRepository
 {
     // Members come with every group (AutoInclude): a family is a handful of rows

@@ -44,7 +44,7 @@ public sealed class TaskItem
     /// <summary>The latest due date a member can set (see <see cref="MinDueDate"/>).</summary>
     public static readonly DateOnly MaxDueDate = new(2100, 12, 31);
 
-    private TaskItem(Guid id, Guid groupId, Guid createdById, DateTime createdAt)
+    private TaskItem(Guid id, Guid groupId, Guid? createdById, DateTime createdAt)
     {
         Id = id;
         GroupId = groupId;
@@ -106,7 +106,8 @@ public sealed class TaskItem
     /// </summary>
     public Guid? NextTaskId { get; private set; }
 
-    public Guid CreatedById { get; private set; }
+    /// <summary>Null once the creator's account was deleted (ADR 0007).</summary>
+    public Guid? CreatedById { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
 
