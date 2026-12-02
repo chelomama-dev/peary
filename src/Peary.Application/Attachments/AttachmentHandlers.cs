@@ -130,8 +130,7 @@ public sealed class UploadAttachmentHandler(
                 if (attempt >= maxSaveAttempts)
                 {
                     await BestEffortDeleteBlobAsync(blobName);
-                    throw new ConflictException(
-                        "Otro cambio ocurrió a la vez. Inténtalo de nuevo.", exception);
+                    throw new ConflictException(ConflictRetry.Detail, exception);
                 }
             }
             catch

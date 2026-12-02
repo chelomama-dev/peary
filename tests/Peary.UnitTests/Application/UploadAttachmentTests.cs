@@ -70,6 +70,19 @@ public class UploadAttachmentTests
         Assert.Empty(_attachments.Blobs);
     }
 
+    // Only something else changing the task over and over gets this far, such as edits
+    [Fact]
+    public async Task LosingEveryTry_IsTheSameConflictAsAnywhereElse_AndRemovesTheFile()
+    {
+        var task = await TaskOfANewGroupAsync();
+        _attachments.FailSave = new SaveConflictException("The task changed.", new InvalidOperationException());
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() => UploadAsync(task));
+
+        Assert.Equal(ConflictRetry.Detail, error.Message);
+        Assert.Empty(_attachments.Blobs);
+    }
+
     private async Task<TaskItem> TaskOfANewGroupAsync()
     {
         var group = Group.Create("Casa", "Europe/Madrid", _caller.ObjectId, Now);
