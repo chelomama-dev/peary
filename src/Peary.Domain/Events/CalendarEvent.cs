@@ -36,7 +36,7 @@ public sealed class CalendarEvent
 
     private readonly List<EventParticipant> _participants = [];
 
-    private CalendarEvent(Guid id, Guid groupId, Guid createdById, DateTime createdAt)
+    private CalendarEvent(Guid id, Guid groupId, Guid? createdById, DateTime createdAt)
     {
         Id = id;
         GroupId = groupId;
@@ -83,7 +83,8 @@ public sealed class CalendarEvent
     /// <summary>The last <see cref="ReminderAt"/> whose push was sent.</summary>
     public DateTime? ReminderSentFor { get; private set; }
 
-    public Guid CreatedById { get; private set; }
+    /// <summary>Null once the creator's account was deleted (ADR 0007).</summary>
+    public Guid? CreatedById { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
 

@@ -17,12 +17,15 @@ public sealed record TaskResponse(
     string Status,
     DateTime? CompletedAt,
     TaskPersonResponse? CompletedBy,
-    TaskPersonResponse CreatedBy,
+    TaskPersonResponse? CreatedBy,
     DateTime CreatedAt,
     DateTime UpdatedAt,
     int AttachmentCount = 0);
 
-/// <summary>Someone on a task. A user who left the group keeps their name here.</summary>
+/// <summary>
+/// Someone on a task. A user who left the group keeps their name here; a deleted account is <c>null</c> instead
+/// (ADR 0007).
+/// </summary>
 public sealed record TaskPersonResponse(Guid UserId, string? Name);
 
 public sealed record TaskListResponse(IReadOnlyList<TaskResponse> Items, string? NextCursor);
@@ -67,7 +70,7 @@ public sealed class TaskResponseBuilder(IUserRepository users, IAttachmentReposi
                 TaskContract.ToContract(t.Status),
                 t.CompletedAt,
                 t.CompletedById is { } completedBy ? Person(completedBy) : null,
-                Person(t.CreatedById),
+                t.CreatedById is { } createdBy ? Person(createdBy) : null,
                 t.CreatedAt,
                 t.UpdatedAt,
                 counts.GetValueOrDefault(t.Id))),

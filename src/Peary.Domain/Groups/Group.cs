@@ -99,6 +99,33 @@ public sealed class Group
                 "Eres la última persona administradora del grupo. Haz administrador a otra persona antes de salir.");
         }
 
+        return Remove(member);
+    }
+
+    /// <summary>
+    /// Takes out a member whose account is being deleted (ADR 0007). Unlike <see cref="RemoveMember"/> it never
+    /// refuses: if they were the last admin and others remain, the member who joined first becomes admin (on a tie,
+    /// the lowest user ID). Returns true when nobody is left, and then the caller must delete the group and all its
+    /// data.
+    /// </summary>
+    public bool RemoveDeletedAccount(Guid userId)
+    {
+        var member = FindMember(userId) ?? throw new InvalidOperationException($"User {userId} is not a member.");
+        if (member.IsAdmin && AdminCount == 1 && _members.Count > 1)
+        {
+            var successor = _members
+                .Where(m => m != member)
+                .OrderBy(m => m.JoinedAt)
+                .ThenBy(m => m.UserId)
+                .First();
+            successor.Role = GroupRole.Admin;
+        }
+
+        return Remove(member);
+    }
+
+    private bool Remove(GroupMember member)
+    {
         _members.Remove(member);
         return _members.Count == 0;
     }

@@ -15,11 +15,14 @@ public sealed record EventResponse(
     string? EndTime,
     IReadOnlyList<EventPersonResponse> Participants,
     int? ReminderMinutesBefore,
-    EventPersonResponse CreatedBy,
+    EventPersonResponse? CreatedBy,
     DateTime CreatedAt,
     DateTime UpdatedAt);
 
-/// <summary>Someone on an event. A creator who left the group keeps their name here.</summary>
+/// <summary>
+/// Someone on an event. A creator who left the group keeps their name here; a deleted account is <c>null</c> instead
+/// (ADR 0007).
+/// </summary>
 public sealed record EventPersonResponse(Guid UserId, string? Name);
 
 public sealed record EventListResponse(IReadOnlyList<EventResponse> Items);
@@ -48,7 +51,8 @@ public sealed class EventResponseBuilder(IUserRepository users)
         IReadOnlyList<CalendarEvent> events, CancellationToken cancellationToken)
     {
         var people = events
-            .SelectMany(e => e.Participants.Select(p => p.UserId).Append(e.CreatedById))
+            .SelectMany(e => e.Participants.Select(p => (Guid?)p.UserId).Append(e.CreatedById))
+            .OfType<Guid>()
             .ToHashSet();
         var names = await users.GetNamesAsync(people, cancellationToken);
 
@@ -73,7 +77,7 @@ public sealed class EventResponseBuilder(IUserRepository users)
                         .ThenBy(p => p.UserId),
                 ],
                 e.ReminderMinutesBefore,
-                Person(e.CreatedById),
+                e.CreatedById is { } createdBy ? Person(createdBy) : null,
                 e.CreatedAt,
                 e.UpdatedAt)),
         ];

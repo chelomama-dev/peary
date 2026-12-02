@@ -40,7 +40,7 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
         Assert.Equal("volante-dentista.pdf", uploaded.FileName);
         Assert.Equal("application/pdf", uploaded.ContentType);
         Assert.Equal(SamplePdf.Length, uploaded.SizeBytes);
-        Assert.Equal(ana.Id, uploaded.UploadedBy.UserId);
+        Assert.Equal(ana.Id, uploaded.UploadedBy?.UserId);
         Assert.Equal(
             $"/api/groups/{group.GroupId}/tasks/{createdTask.TaskId}/attachments/{uploaded.AttachmentId}/content",
             uploadResponse.Headers.Location?.ToString());
