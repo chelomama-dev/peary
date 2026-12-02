@@ -101,7 +101,7 @@ class AuthController extends AsyncNotifier<AuthState> {
   Future<AuthState> _forgetUnconfirmedDeletion(
     Authenticator authenticator,
   ) async {
-    ref.read(apiGateProvider).isClosed = true;
+    ref.read(apiGateProvider).close();
     await authenticator.clearLocalSession();
     unawaited(ref.read(pushRegistrationProvider).release());
     return const AuthState(
@@ -125,7 +125,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     // A browser still ending a deleted account's session is not this one's.
     _signOutInFlight = null;
     _deletionUnconfirmed = false;
-    ref.read(apiGateProvider).isClosed = false;
+    ref.read(apiGateProvider).open();
     ref.invalidate(meProvider, asReload: true);
     state = const AsyncData(AuthState(status: AuthStatus.signedIn));
     return true;
@@ -182,7 +182,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     final push = ref.read(pushRegistrationProvider);
     final authenticator = ref.read(authenticatorProvider);
     // Nothing else may be handled after the deletion, so nothing else is sent.
-    gate.isClosed = true;
+    gate.close();
     try {
       // Before it leaves: if the app dies before the answer, the next start
       // must not call the API with this session either.
@@ -194,7 +194,7 @@ class AuthController extends AsyncNotifier<AuthState> {
       // Any call now could create the user again if the server did delete it.
       if (error is ApiOutcomeUnknownException) _deletionUnconfirmed = true;
       if (!_deletionUnconfirmed) {
-        gate.isClosed = false;
+        gate.open();
         push.signOutFailed();
         await _forgetPendingDeletion(authenticator);
       }
@@ -221,7 +221,7 @@ class AuthController extends AsyncNotifier<AuthState> {
   /// [confirmed] is `false` when the server may or may not have deleted it:
   /// the user is told to sign in again to find out.
   Future<void> signOutAfterAccountDeletion({bool confirmed = true}) {
-    ref.read(apiGateProvider).isClosed = true;
+    ref.read(apiGateProvider).close();
     return _trackSignOut(_performSignOutAfterDeletion(confirmed: confirmed));
   }
 

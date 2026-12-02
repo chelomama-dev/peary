@@ -17,7 +17,15 @@ const String _endsAccountExtraKey = '_pearyEndsAccount';
 /// again: a call with the deleted user's token, still valid for a while, would
 /// create them anew (docs/api.md, "Delete my account").
 class ApiGate {
-  bool isClosed = false;
+  bool _closed = false;
+
+  bool get isClosed => _closed;
+
+  /// Only the request that deletes the account gets through from now on.
+  void close() => _closed = true;
+
+  /// Somebody signed in, or the deletion definitely failed.
+  void open() => _closed = false;
 }
 
 final apiGateProvider = Provider<ApiGate>((ref) => ApiGate());
