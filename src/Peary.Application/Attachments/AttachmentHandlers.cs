@@ -97,9 +97,11 @@ public sealed class UploadAttachmentHandler(
             context.UserId,
             uploadedAt);
 
-        // Save the row with a small local retry so a concurrent attachment upload on the same task doesn't bubble
-        // SaveConflictException to ConflictRetryFilter (whose multipart request stream can't be rewound).
-        const int maxSaveAttempts = 5;
+        // Retry the save here: ConflictRetry would run the whole request again, and its body can't be read twice.
+        // Uploads to the same task take turns on its version, one winner at a time, and each lost attempt means another
+        // save got in first. So losing once per attachment that fits, plus one try, always ends in a saved row or in
+        // a full task, however many upload at once: no waiting needed.
+        const int maxSaveAttempts = TaskAttachment.MaxPerTask + 1;
         for (var attempt = 1; ; attempt++)
         {
             attachments.Add(attachment);

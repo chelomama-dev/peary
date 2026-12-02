@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -180,6 +181,42 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
         Assert.Equal(HttpStatusCode.Conflict, eleventh.StatusCode);
     }
 
+    // Only one upload can win each round on the task's version: the others must keep trying until the task is full
+    [Fact]
+    public async Task ParallelUploadsUpToTheLimit_AllSucceed()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync("Casa");
+        var task = await CreateTaskAsync(ana.Client, group.GroupId, "Recibos");
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, TaskAttachment.MaxPerTask)
+            .Select(i => UploadAsync(ana.Client, group.GroupId, task.TaskId, $"doc-{i}.pdf", SamplePdf)));
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        await AssertRowsAndBlobsMatchAsync(group.GroupId, task.TaskId, TaskAttachment.MaxPerTask);
+    }
+
+    [Fact]
+    public async Task ParallelUploadsOverTheLimit_TenSucceedAndTheRestAreToldTheTaskIsFull()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync("Casa");
+        var task = await CreateTaskAsync(ana.Client, group.GroupId, "Recibos");
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, TaskAttachment.MaxPerTask + 4)
+            .Select(i => UploadAsync(ana.Client, group.GroupId, task.TaskId, $"doc-{i}.pdf", SamplePdf)));
+
+        Assert.Equal(TaskAttachment.MaxPerTask, responses.Count(r => r.StatusCode == HttpStatusCode.Created));
+        var rejected = responses.Where(r => r.StatusCode != HttpStatusCode.Created).ToList();
+        Assert.Equal(4, rejected.Count);
+        foreach (var response in rejected)
+        {
+            Assert.Equal("La tarea ya tiene el máximo de 10 adjuntos.", await response.AssertConflictAsync());
+        }
+
+        await AssertRowsAndBlobsMatchAsync(group.GroupId, task.TaskId, TaskAttachment.MaxPerTask);
+    }
+
     [Fact]
     public async Task NonMemberAndWrongTask_Get404()
     {
@@ -286,6 +323,32 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
 
         var error = Assert.Throws<InvalidOperationException>(() => badBuilder.AddInfrastructure());
         Assert.DoesNotContain("not-a-valid-secret-key-marker", error.ToString());
+    }
+
+    private async Task AssertRowsAndBlobsMatchAsync(Guid groupId, Guid taskId, int expected)
+    {
+        var rows = await factory.WithDbAsync(db => db.TaskAttachments
+            .Where(a => a.GroupId == groupId && a.TaskId == taskId)
+            .ToListAsync());
+
+        Assert.Equal(expected, rows.Count);
+        Assert.Equal(rows.Select(a => a.BlobName).Order(), (await BlobNamesAsync(groupId)).Order());
+    }
+
+    /// <summary>Every file the group has in the container.</summary>
+    private async Task<List<string>> BlobNamesAsync(Guid groupId)
+    {
+        var storage = factory.Services.GetRequiredService<IAttachmentStorage>();
+        var names = new List<string>();
+        await foreach (var name in storage.ListBlobsOlderThanAsync(DateTime.UtcNow.AddHours(1), default))
+        {
+            if (name.StartsWith($"{groupId:D}/", StringComparison.Ordinal))
+            {
+                names.Add(name);
+            }
+        }
+
+        return names;
     }
 
     private static async Task<TaskResponse> CreateTaskAsync(
