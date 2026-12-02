@@ -120,6 +120,8 @@ internal static class AttachmentEndpoints
             var download = await handler.HandleAsync(taskId, attachmentId, ct);
             httpContext.Response.Headers.XContentTypeOptions = "nosniff";
             httpContext.Response.Headers.CacheControl = "private, no-store";
+            // The stream comes straight from storage and doesn't know its length: the row does
+            httpContext.Response.ContentLength = download.SizeBytes;
             return Results.File(
                 download.Content,
                 contentType: download.ContentType,

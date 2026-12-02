@@ -29,6 +29,9 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
     private readonly MsSqlContainer _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
     private readonly AzuriteContainer _azurite = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:latest").Build();
 
+    /// <summary>The throwaway Blob Storage (Azurite), for tests that talk to it themselves.</summary>
+    public string BlobStorageConnectionString => _azurite.GetConnectionString();
+
     /// <summary>What the API would have sent through FCM.</summary>
     public FakePushSender Push { get; } = new();
 

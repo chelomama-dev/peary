@@ -217,6 +217,21 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
         await AssertRowsAndBlobsMatchAsync(group.GroupId, task.TaskId, TaskAttachment.MaxPerTask);
     }
 
+    // The app can show how much is left: the length is announced before the bytes
+    [Fact]
+    public async Task Download_AnnouncesTheFileSize()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync("Casa");
+        var task = await CreateTaskAsync(ana.Client, group.GroupId, "Recibos");
+        using var uploadResponse = await UploadAsync(ana.Client, group.GroupId, task.TaskId, "a.pdf", SamplePdf);
+        var location = uploadResponse.Headers.Location!.ToString();
+
+        using var download = await ana.Client.GetAsync(location, HttpCompletionOption.ResponseHeadersRead);
+
+        Assert.Equal(SamplePdf.Length, download.Content.Headers.ContentLength);
+    }
+
     [Fact]
     public async Task NonMemberAndWrongTask_Get404()
     {

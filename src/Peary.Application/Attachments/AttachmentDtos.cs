@@ -16,4 +16,5 @@ public sealed record AttachmentListResponse(IReadOnlyList<AttachmentResponse> It
 public sealed record AttachmentDownload(
     string FileName,
     string ContentType,
+    long SizeBytes,
     Stream Content);

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Azure;
+using Azure.Storage;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Peary.Application.Attachments;
@@ -13,6 +14,10 @@ internal sealed class BlobAttachmentStorage(BlobContainerClient container) : IAt
 {
     public const string ContainerName = "attachments";
 
+    // An upload's length isn't known, so the SDK reads a piece before sending it: 8 MiB with its defaults, kept in
+    // memory for every upload. One piece of this size at a time; a smaller file still takes a single request
+    private const int PieceBytes = 1024 * 1024;
+
     private volatile bool _containerEnsured;
 
     public async Task UploadAsync(
@@ -25,6 +30,12 @@ internal sealed class BlobAttachmentStorage(BlobContainerClient container) : IAt
             new BlobUploadOptions
             {
                 HttpHeaders = new BlobHttpHeaders { ContentType = contentType },
+                TransferOptions = new StorageTransferOptions
+                {
+                    InitialTransferSize = PieceBytes,
+                    MaximumTransferSize = PieceBytes,
+                    MaximumConcurrency = 1,
+                },
             },
             cancellationToken);
     }
@@ -35,7 +46,9 @@ internal sealed class BlobAttachmentStorage(BlobContainerClient container) : IAt
         var blob = container.GetBlobClient(blobName);
         try
         {
-            return await blob.OpenReadAsync(new BlobOpenReadOptions(allowModifications: false), cancellationToken);
+            // The response itself, read as it arrives (OpenReadAsync would fill a 4 MiB buffer for each download)
+            var download = await blob.DownloadStreamingAsync(cancellationToken: cancellationToken);
+            return download.Value.Content;
         }
         catch (RequestFailedException exception) when (exception.Status == 404)
         {

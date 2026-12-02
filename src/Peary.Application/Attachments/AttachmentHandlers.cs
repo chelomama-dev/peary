@@ -197,7 +197,7 @@ public sealed class DownloadAttachmentHandler(
         var stream = await storage.OpenReadAsync(attachment.BlobName, cancellationToken)
             ?? throw new NotFoundException("Attachment content not found.");
 
-        return new AttachmentDownload(attachment.FileName, attachment.ContentType, stream);
+        return new AttachmentDownload(attachment.FileName, attachment.ContentType, attachment.SizeBytes, stream);
     }
 }
 
