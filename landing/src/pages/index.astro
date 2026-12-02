@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import MonthCard from '../components/MonthCard.astro';
 import PlayBadge from '../components/PlayBadge.astro';
+import WeekStrip from '../components/WeekStrip.astro';
 ---
 
 <Base
@@ -35,6 +36,7 @@ import PlayBadge from '../components/PlayBadge.astro';
       <p>Y con un recordatorio, a quien le toca le llega un aviso a la hora que elijas.</p>
     </div>
     <div class="feature-sample" aria-label="Ejemplo de lista de tareas" role="img">
+      <WeekStrip marks={{ 10: { note: '21:00' }, 11: { highlight: true } }} />
       <div class="sample-card">
         <p class="sample-section sample-section--today">Hoy</p>
         <div class="task">
@@ -94,6 +96,7 @@ import PlayBadge from '../components/PlayBadge.astro';
       <p>Tus turnos son tuyos: decides en qué grupos se ven.</p>
     </div>
     <div class="feature-sample" aria-label="Ejemplo de tipos de turno" role="img">
+      <WeekStrip marks={{ 7: { chip: 'T' }, 8: { chip: 'T' }, 9: { chip: 'T' }, 10: { chip: 'T' }, 11: { chip: 'T' } }} />
       <div class="sample-card shift-types">
         <p class="sample-section">Mis tipos de turno</p>
         <div class="shift-type"><span class="swatch swatch--sol"></span><b>Mañana</b><span>07:00 – 15:00</span></div>
@@ -117,6 +120,7 @@ import PlayBadge from '../components/PlayBadge.astro';
       </p>
     </div>
     <div class="feature-sample" aria-label="Ejemplo de avisos en el móvil" role="img">
+      <WeekStrip marks={{ 10: { note: '17:30' } }} />
       <div class="notifications">
         <div class="notification">
           <span class="notification-icon" aria-hidden="true"></span>
@@ -147,6 +151,7 @@ import PlayBadge from '../components/PlayBadge.astro';
       </p>
     </div>
     <div class="feature-sample" aria-label="Ejemplo de tarea con archivos adjuntos" role="img">
+      <WeekStrip marks={{ 11: { highlight: true } }} />
       <div class="sample-card">
         <p class="sample-title">Pagar el comedor</p>
         <p class="sample-meta">Vie 11 · Cada mes · Lucía</p>
@@ -186,10 +191,10 @@ import PlayBadge from '../components/PlayBadge.astro';
       a <a href="mailto:hola@getpeary.com">hola@getpeary.com</a>.
     </p>
     <div class="close-actions">
-      <PlayBadge />
-      <a class="button button--tonal" href="mailto:hola@getpeary.com?subject=Av%C3%ADsame%20cuando%20salga%20Peary"
+      <a class="button button--filled" href="mailto:hola@getpeary.com?subject=Av%C3%ADsame%20cuando%20salga%20Peary"
         >Avísame cuando salga</a
       >
+      <PlayBadge />
     </div>
     <p class="built">
       Hecho con .NET, Flutter y Azure. El código es abierto:{' '}
@@ -235,16 +240,16 @@ import PlayBadge from '../components/PlayBadge.astro';
 
   .hero-month {
     width: 100%;
-    max-width: 34rem;
+    max-width: 40rem;
     justify-self: center;
   }
 
   @media (min-width: 60rem) {
     .hero {
-      grid-template-columns: 5fr 6fr;
+      grid-template-columns: 5fr 7fr;
       align-items: center;
       gap: 4rem;
-      padding-block: 2.5rem 6rem;
+      padding-block: 1rem 6rem;
     }
 
     .hero-month {
@@ -277,15 +282,19 @@ import PlayBadge from '../components/PlayBadge.astro';
 
   .feature-sample {
     width: 100%;
-    max-width: 26rem;
+    max-width: 34rem;
   }
 
   @media (min-width: 52rem) {
     .feature {
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 5fr 7fr;
       align-items: center;
       gap: 4rem;
       padding-block: 4.5rem;
+    }
+
+    .feature--flip {
+      grid-template-columns: 7fr 5fr;
     }
 
     .feature-sample {
@@ -691,8 +700,10 @@ import PlayBadge from '../components/PlayBadge.astro';
   /* ---------- Close ---------- */
   .close {
     padding-block: 4rem 4.5rem;
+  }
+
+  .close > * {
     max-width: 48rem;
-    text-align: left;
   }
 
   .close h2 {

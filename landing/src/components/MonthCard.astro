@@ -487,6 +487,21 @@ const weekdays = [
     }
   }
 
+  /* Wide screens: a wider card with shorter rows, so the month and today's agenda fit in the first viewport */
+  @media (min-width: 60rem) {
+    .day {
+      height: 3.6rem;
+    }
+
+    .agenda {
+      margin-top: 0.5rem;
+    }
+
+    .agenda-row {
+      padding-block: 0.375rem;
+    }
+  }
+
   /* One orchestrated moment: the week's shifts settle into place, week by week */
   @media (prefers-reduced-motion: no-preference) {
     .chip {

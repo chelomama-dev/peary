@@ -8,5 +8,6 @@ node_modules/
 .wrangler/
 # logs
 npm-debug.log*
-# impeccable design hook cache and captures
-.impeccable/
+# impeccable: keep the surface brief (the landing's direction contract), ignore caches and captures
+.impeccable/*
+!.impeccable/surfaces/

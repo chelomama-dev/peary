@@ -1,0 +1,119 @@
+---
+// One week of the hero's month (Monday 7 to Sunday 13, today Thursday 10), to tie each feature sample back to
+// the same made-up family and the same days. Decorative: each sample says the same thing in words.
+interface Mark {
+  /** A shift code chip in Lucía's colour */
+  chip?: string;
+  /** A short line under the day ("17:30") */
+  note?: string;
+  /** The day the sample is about, when it isn't today */
+  highlight?: boolean;
+}
+
+interface Props {
+  marks?: Record<number, Mark>;
+}
+
+const { marks = {} } = Astro.props;
+const today = 10;
+const days = [
+  ['L', 7],
+  ['M', 8],
+  ['X', 9],
+  ['J', 10],
+  ['V', 11],
+  ['S', 12],
+  ['D', 13],
+] as const;
+---
+
+<div class="week" aria-hidden="true">
+  {
+    days.map(([letter, n]) => {
+      const mark = marks[n] ?? {};
+      return (
+        <div class:list={['cell', { 'cell--highlight': mark.highlight }]}>
+          <span class="letter">{letter}</span>
+          <span class:list={['number', { 'number--today': n === today }]}>{n}</span>
+          {mark.chip && <span class="chip">{mark.chip}</span>}
+          {mark.note && <span class="note">{mark.note}</span>}
+        </div>
+      );
+    })
+  }
+</div>
+
+<style>
+  .week {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+    margin-bottom: 0.5rem;
+    padding: 0.5rem;
+    border-radius: 20px;
+    background: var(--surface-container);
+  }
+
+  .cell {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 0.2rem;
+    min-height: 4.25rem;
+    padding: 0.35rem 0.1rem;
+    border-radius: 10px;
+    background: var(--surface-low);
+  }
+
+  .cell--highlight {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+
+  .letter {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--on-surface-variant);
+  }
+
+  .cell--highlight .letter {
+    color: inherit;
+  }
+
+  .number {
+    display: grid;
+    place-items: center;
+    min-width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 9999px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .number--today {
+    background: var(--tertiary);
+    color: var(--on-tertiary);
+    font-weight: 600;
+  }
+
+  .chip {
+    display: grid;
+    place-items: center;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 5px;
+    background: var(--member-1);
+    color: var(--on-member-1);
+    font-size: 0.625rem;
+    font-weight: 600;
+  }
+
+  .note {
+    padding: 0.05rem 0.3rem;
+    border-radius: 5px;
+    background: var(--tertiary-container);
+    color: var(--on-tertiary-container);
+    font-size: 0.625rem;
+    font-weight: 500;
+  }
+</style>
