@@ -38,6 +38,24 @@ public sealed class TaskAttachmentTests
         Assert.EndsWith(".pdf", truncated);
     }
 
+    // Not PDF without the dash: "%PDF" alone is any text that starts like one
+    [Fact]
+    public void DetectContentType_NeedsTheWholePdfSignature()
+    {
+        Assert.Null(TaskAttachment.DetectContentType("%PDF_1.7\n"u8));
+        Assert.Null(TaskAttachment.DetectContentType("%PDF"u8));
+    }
+
+    // Not blank to string.IsNullOrWhiteSpace, but nothing left once cleaned: the name still needs its extension
+    [Theory]
+    [InlineData("\u0001\u0002\u007f")]
+    [InlineData("fotos/")]
+    [InlineData("a\\\u0001")]
+    public void SanitizeFileName_WithNothingLeftAfterCleaning_FallsBackWithTheTypesExtension(string name)
+    {
+        Assert.Equal("adjunto.pdf", TaskAttachment.SanitizeFileName(name, "application/pdf"));
+    }
+
     [Fact]
     public void BlobName_RoundTripsGroupAndAttachmentIds()
     {

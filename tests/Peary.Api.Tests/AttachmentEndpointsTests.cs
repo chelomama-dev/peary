@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -82,6 +83,11 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
         using var afterDeleteDownload = await ana.Client.GetAsync(
             $"/api/groups/{group.GroupId}/tasks/{createdTask.TaskId}/attachments/{uploaded.AttachmentId}/content");
         Assert.Equal(HttpStatusCode.NotFound, afterDeleteDownload.StatusCode);
+
+        // The file goes with the row, not just at the next sweep
+        Assert.Equal(
+            [TaskAttachment.FormatBlobName(group.GroupId, second.AttachmentId)],
+            await BlobNamesAsync(group.GroupId));
 
         var afterDeleteTask = await ana.Client.GetFromJsonAsync<TaskResponse>(
             $"/api/groups/{group.GroupId}/tasks/{createdTask.TaskId}");
@@ -233,6 +239,88 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
     }
 
     [Fact]
+    public async Task AFileOfExactlyTheLimit_IsAccepted()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync("Casa");
+        var task = await CreateTaskAsync(ana.Client, group.GroupId, "Recibos");
+        var file = new byte[TaskAttachment.MaxSizeBytes];
+        SamplePdf.CopyTo(file, 0);
+
+        using var response = await UploadAsync(ana.Client, group.GroupId, task.TaskId, "justo.pdf", file);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var attachment = await response.Content.ReadFromJsonAsync<AttachmentResponse>();
+        Assert.Equal(10_485_760, attachment!.SizeBytes);
+    }
+
+    // The announced length is enough to refuse it: the file in it is small, and is never stored
+    [Fact]
+    public async Task ARequestThatAnnouncesTooMuch_IsRefusedBeforeReadingIt()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync("Casa");
+        var task = await CreateTaskAsync(ana.Client, group.GroupId, "Recibos");
+        using var form = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(new byte[TaskAttachment.MaxSizeBytes + (2 * 1024 * 1024)]), "other" },
+            { new ByteArrayContent(SamplePdf), "file", "a.pdf" },
+        };
+
+        using var response = await ana.Client.PostAsync(AttachmentsPath(group.GroupId, task.TaskId), form);
+
+        var problem = await response.AssertProblemAsync(HttpStatusCode.RequestEntityTooLarge);
+        Assert.Equal("El archivo supera el límite de 10 MB.", problem.GetProperty("detail").GetString());
+        await AssertRowsAndBlobsMatchAsync(group.GroupId, task.TaskId, 0);
+    }
+
+    [Fact]
+    public async Task ABodyThatBreaksAfterTheFile_LeavesNothingAttached()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync("Casa");
+        var task = await CreateTaskAsync(ana.Client, group.GroupId, "Recibos");
+        // A whole file, then a second part cut off in its headers
+        using var body = new ByteArrayContent(
+        [
+            .. "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.pdf\"\r\n\r\n"u8,
+            .. SamplePdf,
+            .. "\r\n--abc\r\nContent-Disposition: form-da"u8,
+        ]);
+        body.Headers.ContentType = MediaTypeHeaderValue.Parse("multipart/form-data; boundary=abc");
+
+        using var response = await ana.Client.PostAsync(AttachmentsPath(group.GroupId, task.TaskId), body);
+
+        await response.AssertValidationErrorAsync("file");
+        await AssertRowsAndBlobsMatchAsync(group.GroupId, task.TaskId, 0);
+    }
+
+    [Fact]
+    public async Task ATaskDeletedWhileItsFileUploads_Is404_AndTheFileIsRemoved()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync("Casa");
+        var task = await CreateTaskAsync(ana.Client, group.GroupId, "Recibos");
+        var storage = new StorageWithAnInterruption(
+            factory.Services.GetRequiredService<IAttachmentStorage>(),
+            async () =>
+            {
+                using var deleted = await ana.Client.DeleteAsync($"/api/groups/{group.GroupId}/tasks/{task.TaskId}");
+                deleted.EnsureSuccessStatusCode();
+            });
+        await using var api = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.AddSingleton<IAttachmentStorage>(storage)));
+        using var client = api.CreateClient();
+        client.DefaultRequestHeaders.Authorization = ana.Client.DefaultRequestHeaders.Authorization;
+
+        using var response = await UploadAsync(client, group.GroupId, task.TaskId, "a.pdf", SamplePdf);
+
+        await response.AssertProblemAsync(HttpStatusCode.NotFound);
+        Assert.Equal(1, storage.Uploads);
+        Assert.Empty(await BlobNamesAsync(group.GroupId));
+    }
+
+    [Fact]
     public async Task NonMemberAndWrongTask_Get404()
     {
         var ana = factory.CreateUser("Ana");
@@ -338,6 +426,33 @@ public sealed class AttachmentEndpointsTests(PearyApiFactory factory)
 
         var error = Assert.Throws<InvalidOperationException>(() => badBuilder.AddInfrastructure());
         Assert.DoesNotContain("not-a-valid-secret-key-marker", error.ToString());
+    }
+
+    private static string AttachmentsPath(Guid groupId, Guid taskId) =>
+        $"/api/groups/{groupId}/tasks/{taskId}/attachments";
+
+    /// <summary>The real storage, with something else happening right after a file is stored.</summary>
+    private sealed class StorageWithAnInterruption(IAttachmentStorage storage, Func<Task> interruption)
+        : IAttachmentStorage
+    {
+        public int Uploads { get; private set; }
+
+        public async Task UploadAsync(
+            string blobName, Stream content, string contentType, CancellationToken cancellationToken)
+        {
+            await storage.UploadAsync(blobName, content, contentType, cancellationToken);
+            Uploads++;
+            await interruption();
+        }
+
+        public Task<Stream?> OpenReadAsync(string blobName, CancellationToken cancellationToken) =>
+            storage.OpenReadAsync(blobName, cancellationToken);
+
+        public Task DeleteIfExistsAsync(string blobName, CancellationToken cancellationToken) =>
+            storage.DeleteIfExistsAsync(blobName, cancellationToken);
+
+        public IAsyncEnumerable<string> ListBlobsOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken) =>
+            storage.ListBlobsOlderThanAsync(cutoffUtc, cancellationToken);
     }
 
     private async Task AssertRowsAndBlobsMatchAsync(Guid groupId, Guid taskId, int expected)

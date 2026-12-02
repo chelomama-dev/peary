@@ -46,6 +46,30 @@ public class UploadAttachmentTests
         Assert.Empty(_attachments.Blobs);
     }
 
+    // Such as a connection lost after storage had taken the whole file
+    [Fact]
+    public async Task AFailedUpload_RemovesWhatReachedStorage()
+    {
+        var task = await TaskOfANewGroupAsync();
+        _attachments.FailUploadAfterStoring = new IOException("Connection reset.");
+
+        await Assert.ThrowsAsync<IOException>(() => UploadAsync(task));
+
+        Assert.Empty(_attachments.Blobs);
+        Assert.Empty(_attachments.Saved);
+    }
+
+    [Fact]
+    public async Task AFailedSave_RemovesTheFile()
+    {
+        var task = await TaskOfANewGroupAsync();
+        _attachments.FailSave = new TimeoutException("The database didn't answer.");
+
+        await Assert.ThrowsAsync<TimeoutException>(() => UploadAsync(task));
+
+        Assert.Empty(_attachments.Blobs);
+    }
+
     private async Task<TaskItem> TaskOfANewGroupAsync()
     {
         var group = Group.Create("Casa", "Europe/Madrid", _caller.ObjectId, Now);
@@ -83,8 +107,17 @@ public class UploadAttachmentTests
 
         public int RivalsToSaveFirst { get; set; }
 
+        public Exception? FailUploadAfterStoring { get; set; }
+
+        public Exception? FailSave { get; set; }
+
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
+            if (FailSave is not null)
+            {
+                throw FailSave;
+            }
+
             if (RivalsToSaveFirst > 0)
             {
                 RivalsToSaveFirst--;
@@ -128,6 +161,10 @@ public class UploadAttachmentTests
         {
             await content.CopyToAsync(Stream.Null, cancellationToken);
             Blobs.Add(blobName);
+            if (FailUploadAfterStoring is not null)
+            {
+                throw FailUploadAfterStoring;
+            }
         }
 
         public Task DeleteIfExistsAsync(string blobName, CancellationToken cancellationToken)
