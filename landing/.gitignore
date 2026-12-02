@@ -11,3 +11,4 @@ npm-debug.log*
 # impeccable: keep the surface brief (the landing's direction contract), ignore caches and captures
 .impeccable/*
 !.impeccable/surfaces/
+!.impeccable/design.json
