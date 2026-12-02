@@ -213,6 +213,7 @@ class StoredAuthSession {
     this.refreshToken,
     this.idToken,
     this.expiresAtUtc,
+    this.deletionPending = false,
   });
 
   factory StoredAuthSession.fromJson(Map<String, dynamic> json) {
@@ -226,6 +227,7 @@ class StoredAuthSession {
       refreshToken: json['refreshToken'] as String?,
       idToken: json['idToken'] as String?,
       expiresAtUtc: rawExpiry is String ? DateTime.tryParse(rawExpiry)?.toUtc() : null,
+      deletionPending: json['deletionPending'] == true,
     );
   }
 
@@ -233,6 +235,18 @@ class StoredAuthSession {
   final String? refreshToken;
   final String? idToken;
   final DateTime? expiresAtUtc;
+
+  /// `DELETE /api/me` may have been sent with this session: it must not call
+  /// the API again (docs/api.md, "Delete my account").
+  final bool deletionPending;
+
+  StoredAuthSession withDeletionPending(bool value) => StoredAuthSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        idToken: idToken,
+        expiresAtUtc: expiresAtUtc,
+        deletionPending: value,
+      );
 
   bool get hasRefreshToken =>
       refreshToken != null && refreshToken!.isNotEmpty;
@@ -248,6 +262,7 @@ class StoredAuthSession {
         'refreshToken': refreshToken,
         'idToken': idToken,
         'expiresAtUtc': expiresAtUtc?.toUtc().toIso8601String(),
+        if (deletionPending) 'deletionPending': true,
       };
 }
 
@@ -463,6 +478,25 @@ class EntraAuthenticator implements Authenticator {
   }
 
   @override
+  Future<bool> isAccountDeletionPending() async =>
+      (await _loadSession())?.deletionPending ?? false;
+
+  @override
+  Future<void> setAccountDeletionPending(bool pending) async {
+    final session = await _loadSession();
+    if (session == null || session.deletionPending == pending) return;
+    final generation = _sessionGeneration;
+    final updated = session.withDeletionPending(pending);
+    await _tokenStorage.write(updated);
+    if (generation != _sessionGeneration) {
+      // Signed out meanwhile: what was just written belongs to nobody.
+      if (_cachedSession == null) await _tokenStorage.clear();
+      return;
+    }
+    _cachedSession = updated;
+  }
+
+  @override
   Future<void> clearLocalSession() async {
     _sessionGeneration++;
     _inFlightRefresh = null;
@@ -539,6 +573,7 @@ class EntraAuthenticator implements Authenticator {
           ? result.idToken
           : previous?.idToken,
       expiresAtUtc: result.accessTokenExpirationDateTime?.toUtc(),
+      deletionPending: previous?.deletionPending ?? false,
     );
     if (expectedGeneration == null) {
       _sessionGeneration++;

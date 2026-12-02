@@ -82,9 +82,31 @@ class AuthController extends AsyncNotifier<AuthState> {
     if (authenticator is UnconfiguredAuthenticator) {
       return const AuthState(status: AuthStatus.unconfigured);
     }
+    if (await authenticator.isAccountDeletionPending()) {
+      return _forgetUnconfirmedDeletion(authenticator);
+    }
     final signedIn = await authenticator.isSignedIn();
     return AuthState(
       status: signedIn ? AuthStatus.signedIn : AuthStatus.signedOut,
+    );
+  }
+
+  /// The app stopped after sending `DELETE /api/me` and before hearing back:
+  /// the account may be gone, and any call with this session would create it
+  /// again. It is forgotten without a call to the API.
+  ///
+  /// Entra's browser session is left alone: opening the browser on its own at
+  /// start would only confuse, and either the account is gone or signing in
+  /// again is what the user is asked to do.
+  Future<AuthState> _forgetUnconfirmedDeletion(
+    Authenticator authenticator,
+  ) async {
+    ref.read(apiGateProvider).isClosed = true;
+    await authenticator.clearLocalSession();
+    unawaited(ref.read(pushRegistrationProvider).release());
+    return const AuthState(
+      status: AuthStatus.signedOut,
+      accountDeletionUnconfirmed: true,
     );
   }
 
@@ -158,9 +180,13 @@ class AuthController extends AsyncNotifier<AuthState> {
   Future<void> _performDeletion() async {
     final gate = ref.read(apiGateProvider);
     final push = ref.read(pushRegistrationProvider);
+    final authenticator = ref.read(authenticatorProvider);
     // Nothing else may be handled after the deletion, so nothing else is sent.
     gate.isClosed = true;
     try {
+      // Before it leaves: if the app dies before the answer, the next start
+      // must not call the API with this session either.
+      await authenticator.setAccountDeletionPending(true);
       ref.read(attachmentSessionProvider).end();
       await push.suspend();
       await ref.read(meRepositoryProvider).deleteAccount();
@@ -170,10 +196,22 @@ class AuthController extends AsyncNotifier<AuthState> {
       if (!_deletionUnconfirmed) {
         gate.isClosed = false;
         push.signOutFailed();
+        await _forgetPendingDeletion(authenticator);
       }
       rethrow;
     }
     await signOutAfterAccountDeletion();
+  }
+
+  Future<void> _forgetPendingDeletion(Authenticator authenticator) async {
+    try {
+      await authenticator.setAccountDeletionPending(false);
+    } on Object catch (error) {
+      // At worst the next start signs out: safe, if annoying.
+      debugPrint(
+        'Forgetting the pending deletion failed: ${error.runtimeType}',
+      );
+    }
   }
 
   /// Signs out once the account is gone from the server, without a single call

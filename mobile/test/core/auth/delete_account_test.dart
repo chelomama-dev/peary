@@ -6,6 +6,7 @@ import 'package:peary/core/api/api_client.dart';
 import 'package:peary/core/api/api_exception.dart';
 import 'package:peary/core/auth/auth_state.dart';
 import 'package:peary/core/auth/authenticator.dart';
+import 'package:peary/core/auth/entra_authenticator.dart';
 import 'package:peary/core/config.dart';
 import 'package:peary/core/push/devices_repository.dart';
 import 'package:peary/core/push/push_messaging.dart';
@@ -44,10 +45,24 @@ void main() {
 
   /// Signed in with a group on screen, as in the app: everything that could
   /// ask the API again is being listened to.
-  Future<void> start({bool registerPush = true}) async {
+  Future<void> start({
+    bool registerPush = true,
+    bool deletionPending = false,
+    bool clearRequests = true,
+  }) async {
     api = AccountApi();
     oidc = AccountOidc();
-    storage = MemoryTokenStorage();
+    storage = MemoryTokenStorage(
+      deletionPending
+          ? StoredAuthSession(
+              accessToken: 'access-1',
+              refreshToken: 'refresh-1',
+              idToken: 'id-1',
+              expiresAtUtc: DateTime.utc(2100),
+              deletionPending: true,
+            )
+          : null,
+    );
     messaging = FakePushMessaging();
     final authenticator = signedInAuthenticator(storage, oidc);
     container = ProviderContainer(
@@ -88,7 +103,7 @@ void main() {
       await push().register();
       await pumpEventQueue();
     }
-    api.requests.clear();
+    if (clearRequests) api.requests.clear();
   }
 
   test('signOutAfterAccountDeletion makes no API call', () async {
@@ -246,6 +261,70 @@ void main() {
 
       expect(controller().isDeletionUnconfirmed, isFalse);
       expect(api.requests, contains('GET /api/me'));
+    });
+  });
+
+  group('a deletion that may have been sent is remembered', () {
+    test('before DELETE /api/me leaves', () async {
+      await start();
+      final gate = api.deleteGate = Completer<void>();
+
+      final done = controller().deleteAccount();
+      await pumpEventQueue();
+
+      expect(api.requests, ['DELETE /api/me']);
+      expect(storage.session?.deletionPending, isTrue);
+      gate.complete();
+      await done;
+      expect(storage.session, isNull);
+    });
+
+    test('and forgotten when it definitely failed', () async {
+      await start();
+      api.deleteStatus = 500;
+
+      await expectLater(
+        controller().deleteAccount(),
+        throwsA(isA<ApiException>()),
+      );
+
+      expect(storage.session?.deletionPending, isFalse);
+    });
+
+    test('but not when its answer is lost', () async {
+      await start();
+      api.loseDeleteAnswer = true;
+
+      await expectLater(
+        controller().deleteAccount(),
+        throwsA(isA<ApiOutcomeUnknownException>()),
+      );
+
+      expect(storage.session?.deletionPending, isTrue);
+    });
+
+    test('so the next start signs out without calling the API', () async {
+      await start(
+        deletionPending: true,
+        registerPush: false,
+        clearRequests: false,
+      );
+      await pumpEventQueue();
+
+      expect(api.requests, isEmpty);
+      expect(storage.session, isNull);
+      expect(
+        authState(),
+        const AuthState(
+          status: AuthStatus.signedOut,
+          accountDeletionUnconfirmed: true,
+        ),
+      );
+
+      await controller().signIn();
+      await pumpEventQueue();
+      expect(api.requests, contains('GET /api/me'));
+      expect(storage.session?.deletionPending, isFalse);
     });
   });
 

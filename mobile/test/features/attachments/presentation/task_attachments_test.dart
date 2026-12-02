@@ -350,6 +350,12 @@ class _FakeTasksRepository implements TasksRepository {
 }
 
 class _FakeAuthenticator implements Authenticator {
+  @override
+  Future<void> setAccountDeletionPending(bool pending) async {}
+
+  @override
+  Future<bool> isAccountDeletionPending() async => false;
+
   bool signedIn = true;
 
   @override

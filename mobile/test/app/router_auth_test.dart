@@ -20,6 +20,12 @@ import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
 
 class _ConfigurableAuthenticator implements Authenticator {
+  @override
+  Future<void> setAccountDeletionPending(bool pending) async {}
+
+  @override
+  Future<bool> isAccountDeletionPending() async => false;
+
   _ConfigurableAuthenticator({
     this._signedIn = false,
     this.onSignIn,

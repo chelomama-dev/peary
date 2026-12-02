@@ -68,8 +68,15 @@ abstract interface class Authenticator {
   /// which one if it is not stored any more.
   Future<void> signOut({String? idTokenHint});
 
-  /// Ends the session on this phone only.
+  /// Ends the session on this phone only. A pending account deletion goes
+  /// with it.
   Future<void> clearLocalSession();
+
+  /// Remembers, with the session and across restarts, that `DELETE /api/me`
+  /// may have been sent with it, so it never calls the API again.
+  Future<void> setAccountDeletionPending(bool pending);
+
+  Future<bool> isAccountDeletionPending();
 }
 
 /// In-memory authenticator used in `DEMO=true` builds and tests (no network).
@@ -95,6 +102,7 @@ class FakeAuthenticator implements Authenticator {
   @override
   Future<void> signIn() async {
     _signedIn = true;
+    _deletionPending = false;
   }
 
   @override
@@ -103,12 +111,23 @@ class FakeAuthenticator implements Authenticator {
   @override
   Future<void> signOut({String? idTokenHint}) async {
     _signedIn = false;
+    _deletionPending = false;
   }
 
   @override
   Future<void> clearLocalSession() async {
     _signedIn = false;
+    _deletionPending = false;
   }
+
+  bool _deletionPending = false;
+
+  @override
+  Future<void> setAccountDeletionPending(bool pending) async =>
+      _deletionPending = _signedIn && pending;
+
+  @override
+  Future<bool> isAccountDeletionPending() async => _deletionPending;
 }
 
 /// Fallback authenticator used when a non-demo build is launched without the
@@ -136,6 +155,12 @@ class UnconfiguredAuthenticator implements Authenticator {
 
   @override
   Future<void> clearLocalSession() async {}
+
+  @override
+  Future<void> setAccountDeletionPending(bool pending) async {}
+
+  @override
+  Future<bool> isAccountDeletionPending() async => false;
 }
 
 final authenticatorProvider = Provider<Authenticator>((ref) {
