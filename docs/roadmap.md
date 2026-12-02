@@ -18,7 +18,19 @@ The goal: the owner's family uses it every day.
 - [x] Push notifications (FCM): a reminder before it's due
   ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md))
 - [x] Attachments on a task: photo or PDF, in Blob Storage ([ADR 0006](adr/0006-attachments-go-through-the-api.md))
-- [ ] Azure: Bicep, Container Apps, Azure SQL free offer, Blob Storage, deploy from GitHub Actions with OIDC
+- [ ] Azure: Bicep, Container Apps, Azure SQL free offer, Blob Storage, deploy from GitHub Actions with OIDC. EU region,
+      and SQL backups and logs kept 30 days at most (the privacy policy promises it)
+
+### Before Google Play
+
+From the Play policy check of 2026-12-02: a public privacy policy, and deleting the account from the app and from
+the web.
+
+- [ ] Landing at [getpeary.com](https://getpeary.com) with the privacy policy, terms and account deletion pages
+- [ ] Delete the account from the app ([ADR 0007](adr/0007-account-deletion.md))
+- [ ] Graph app registration in the `getpeary` tenant (`User.ReadWrite.All`, `User.DeleteRestore.All`), for ADR 0007
+- [ ] Admin tool to delete an account requested by email
+- [ ] Play Console: Data safety, App access with a reviewer account and a demo group, the account deletion URL
 
 ## v0.2: Calendar
 

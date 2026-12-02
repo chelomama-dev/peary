@@ -153,6 +153,27 @@ FCM registration token. The API treats it as opaque text. It isn't the same as `
 Called when signing out. `204 No Content`, also if it didn't exist or belongs to another user (then nothing
 changes).
 
+### Delete my account
+
+`DELETE /api/me`
+
+Deletes the caller's account for good ([ADR 0007](adr/0007-account-deletion.md)). `204 No Content`, also if it was
+already deleted.
+
+- **Deleted**: the user (name, email), their shift types and shifts, their phones (devices), their memberships and
+  settings in every group, and every group where they were the only member, with all its tasks, events,
+  invitations and attachments.
+- **Kept without author**: in groups shared with others, the tasks, events and attachments they created stay, and
+  they become `null` wherever they appeared as author (`createdBy`, `completedBy`, `uploadedBy`, `invitedBy`). As
+  when leaving a group, their tasks become unassigned and they leave the participants of events.
+- **Admins**: if they were the last admin of a group with other members, the member who has been in the group the
+  longest becomes admin (on a tie, the lowest `userId`).
+- **Sign-in account**: their Entra External ID account is deleted within minutes and can't be restored.
+
+The access token stays valid until it expires, and any call with it would create a new, empty user. So right after
+a `2xx` or a `404` the app signs out **locally** and makes no further call with that token (not even
+`DELETE /api/me/devices/{installationId}`: the device is already gone).
+
 ### Shift types (v0.2)
 
 Work shifts belong to the user, not to a group, and each group sees them only if the user shares them there
@@ -432,7 +453,8 @@ the feature doesn't need.
 | `completedAt`, `completedBy` | *nullable*, set when `status` is `done` |
 
 `assignee`, `completedBy` and `createdBy` are `{ userId, name }`, with `name` *nullable*. A user who left the group
-keeps their name here.
+keeps their name here. `createdBy` is *nullable*: `null` when its author deleted their account (as `completedBy`;
+the app shows "Cuenta eliminada").
 
 ### List tasks
 
@@ -542,7 +564,7 @@ them, also on a done task. A task of another group, or an attachment of another 
 | `fileName` | 1 to 200 characters. Only what comes after the last `/` or `\` of the name sent, without control or text direction characters, and cut at 200 keeping its extension and whole characters; `adjunto` plus the type's extension if nothing but dots is left |
 | `contentType` | `image/jpeg`, `image/png`, `image/webp` or `application/pdf`, from the file's content |
 | `sizeBytes` | 1 to 10485760 (10 MB) |
-| `uploadedBy` | as `createdBy` in tasks: kept if they leave the group |
+| `uploadedBy` | *nullable*, as `createdBy` in tasks: kept if they leave the group, `null` if they deleted their account |
 
 - `GET .../attachments` → `200 OK` with `{ "items": [ attachment, ... ] }`, oldest first. Not paged.
 - `POST .../attachments` as `multipart/form-data`, with exactly one file in the field `file` → `201 Created` with the
@@ -594,7 +616,8 @@ zone. Unlike a task, an appointment isn't completed: it just happens.
 | `participants` | Members of the group, each once, at most 20. Empty means it's for the whole group |
 | `reminderMinutesBefore` | *nullable*, 0 to 10080 (a week). Needs `startTime`. The participants get a push at that time; if there are none, every member does |
 
-`participants[]` and `createdBy` are `{ userId, name }`, with `name` *nullable*, as in tasks. Events don't repeat
+`participants[]` and `createdBy` are `{ userId, name }`, with `name` *nullable*, as in tasks. `createdBy` is *nullable*:
+`null` when its author deleted their account. Events don't repeat
 yet.
 
 ### List events
@@ -700,3 +723,5 @@ Completing a task that repeats, or reopening one, assigns nobody: the next task 
 - 2026-12-02: reminders and attachments implemented (from their PRs and reviews): a reminder says "el dd/MM" for
   any day but today and tomorrow; attachment names lose text direction characters, are cut on whole characters,
   and a name of only dots becomes `adjunto` plus the extension.
+- 2026-12-02: `DELETE /api/me`, and `createdBy` (tasks, events) and `uploadedBy` (attachments) become nullable for
+  deleted accounts ([ADR 0007](adr/0007-account-deletion.md)). Not implemented yet.
