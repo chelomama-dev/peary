@@ -6,6 +6,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/api_exception.dart';
 import '../../../core/config.dart';
 import '../../../core/demo/demo_store.dart';
+import '../../calendar/data/calendar_providers.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../me/data/me_repository.dart';
@@ -508,6 +509,7 @@ class TasksListNotifier extends AsyncNotifier<TasksListState> {
       await _handleMutationError(groupId, error, refreshOnTaskConflict: true);
       rethrow;
     }
+    _calendarChanged();
 
     final current = state.value;
     if (current != null &&
@@ -563,6 +565,7 @@ class TasksListNotifier extends AsyncNotifier<TasksListState> {
       await _handleMutationError(groupId, error, refreshOnTaskConflict: true);
       rethrow;
     }
+    _calendarChanged();
 
     final current = state.value;
     if (current != null &&
@@ -590,6 +593,7 @@ class TasksListNotifier extends AsyncNotifier<TasksListState> {
       }
       rethrow;
     }
+    _calendarChanged();
     await refresh();
     return created;
   }
@@ -608,6 +612,7 @@ class TasksListNotifier extends AsyncNotifier<TasksListState> {
       await _handleMutationError(groupId, error, refreshOnTaskConflict: true);
       rethrow;
     }
+    _calendarChanged();
     await refresh();
     return updated;
   }
@@ -623,8 +628,13 @@ class TasksListNotifier extends AsyncNotifier<TasksListState> {
       await _handleMutationError(groupId, error, refreshOnTaskConflict: false);
       rethrow;
     }
+    _calendarChanged();
     await refresh();
   }
+
+  /// The calendar shows dated tasks, and keeps its month while the user is
+  /// on another tab: it loads again the next time it is shown.
+  void _calendarChanged() => ref.invalidate(calendarMonthProvider);
 
   Future<void> _handleMutationError(
     String groupId,
