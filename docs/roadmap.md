@@ -27,7 +27,10 @@ From the Play policy check of 2026-12-02: a public privacy policy, and deleting 
 the web.
 
 - [ ] Landing at [getpeary.com](https://getpeary.com) with the privacy policy, terms and account deletion pages
-- [ ] Delete the account from the app ([ADR 0007](adr/0007-account-deletion.md))
+      (built in `landing/` on 2026-12-02; live once the owner sets up Cloudflare)
+- [x] Delete the account from the app ([ADR 0007](adr/0007-account-deletion.md)), 2026-12-02
+- [ ] Refuse to re-create a user whose deletion is pending (a sign-in or a token from before the deletion must not
+      bring the account back), keeping only the `oid` for the token's lifetime
 - [ ] Graph app registration in the `getpeary` tenant (`User.ReadWrite.All`, `User.DeleteRestore.All`), for ADR 0007
 - [ ] Admin tool to delete an account requested by email
 - [ ] Play Console: Data safety, App access with a reviewer account and a demo group, the account deletion URL
