@@ -366,7 +366,7 @@ class ApiClient {
     bool bestEffortAuth = false,
     bool endsAccount = false,
   }) async {
-    return _guard(() async {
+    try {
       await dio.delete<void>(
         path,
         options: Options(
@@ -376,8 +376,18 @@ class ApiClient {
           },
         ),
       );
-    });
+    } on DioException catch (error) {
+      final mapped = ApiException.fromDioException(error);
+      if (endsAccount && _mayHaveBeenHandled(error)) {
+        throw ApiOutcomeUnknownException(message: mapped.message);
+      }
+      throw mapped;
+    }
   }
+
+  /// No answer came, and it was not the app that kept the request from leaving.
+  static bool _mayHaveBeenHandled(DioException error) =>
+      error.response == null && error.error is! ApiException;
 
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {

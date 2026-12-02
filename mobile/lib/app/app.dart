@@ -59,15 +59,13 @@ class _PearyAppState extends ConsumerState<PearyApp> {
     final router = ref.watch(routerProvider);
     // Here and not on the sign-in screen: it is said once, when it happens.
     ref.listen(authStateProvider, (previous, next) {
-      if (next.value?.accountDeleted != true ||
-          previous?.value?.accountDeleted == true) {
+      final notice = _accountDeletionNotice(next.value);
+      if (notice == null || notice == _accountDeletionNotice(previous?.value)) {
         return;
       }
       _scaffoldMessengerKey.currentState
         ?..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Tu cuenta se ha eliminado')),
-        );
+        ..showSnackBar(SnackBar(content: Text(notice)));
     });
     return PushHost(
       router: router,
@@ -90,4 +88,14 @@ class _PearyAppState extends ConsumerState<PearyApp> {
       ),
     );
   }
+}
+
+String? _accountDeletionNotice(AuthState? auth) {
+  if (auth == null) return null;
+  if (auth.accountDeleted) return 'Tu cuenta se ha eliminado';
+  if (auth.accountDeletionUnconfirmed) {
+    return 'No sabemos si tu cuenta se eliminó. Vuelve a entrar para '
+        'comprobarlo.';
+  }
+  return null;
 }

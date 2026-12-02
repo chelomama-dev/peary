@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -83,13 +85,28 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
     }
   }
 
+  /// Once `DELETE /api/me` may have reached the server, nothing else can be
+  /// asked with this session: leaving signs out, without calling the API.
+  void _cancel() {
+    final auth = ref.read(authStateProvider.notifier);
+    if (auth.isDeletionUnconfirmed) {
+      unawaited(auth.signOutAfterAccountDeletion(confirmed: false));
+    }
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final unconfirmed =
+        ref.read(authStateProvider.notifier).isDeletionUnconfirmed;
 
     return PopScope(
-      canPop: !_deleting,
+      canPop: !_deleting && !unconfirmed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_deleting && unconfirmed) _cancel();
+      },
       child: AlertDialog(
         title: const Text('Eliminar cuenta'),
         scrollable: true,
@@ -123,7 +140,11 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
             if (_error case final error?) ...[
               const SizedBox(height: 16),
               Text(
-                userErrorMessage(error),
+                unconfirmed
+                    ? 'No sabemos si tu cuenta se eliminó: no ha llegado la '
+                          'respuesta. Pulsa Reintentar, o Cancelar para cerrar '
+                          'la sesión.'
+                    : userErrorMessage(error),
                 style: TextStyle(color: colorScheme.error),
               ),
             ],
@@ -131,7 +152,7 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
         ),
         actions: [
           TextButton(
-            onPressed: _deleting ? null : () => Navigator.of(context).pop(),
+            onPressed: _deleting ? null : _cancel,
             child: const Text('Cancelar'),
           ),
           FilledButton(

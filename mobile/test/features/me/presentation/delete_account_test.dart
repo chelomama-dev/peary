@@ -49,6 +49,8 @@ class _MeRepository extends DemoMeRepository {
 }
 
 const _deletedNotice = 'Tu cuenta se ha eliminado';
+const _unconfirmedNotice =
+    'No sabemos si tu cuenta se eliminó. Vuelve a entrar para comprobarlo.';
 
 void main() {
   setUpAll(() => initializeDateFormatting(kSpanishLocale));
@@ -237,6 +239,62 @@ void main() {
     expect(me.deletions, 2);
     expect(find.text('Iniciar sesión'), findsOneWidget);
     expect(find.text(_deletedNotice), findsOneWidget);
+  });
+
+  group('when the answer is lost', () {
+    Future<void> loseTheAnswer(WidgetTester tester) async {
+      await pumpDemoApp(tester);
+      await openGroupTab(tester);
+      await chooseDeleteAccount(tester);
+      me.deleteError = const ApiOutcomeUnknownException(
+        message: 'No se ha podido conectar con el servidor.',
+      );
+      await tester.tap(find.text('Eliminar mi cuenta'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('says it may be deleted and offers Reintentar', (
+      tester,
+    ) async {
+      await loseTheAnswer(tester);
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.textContaining('No sabemos si tu cuenta'), findsOneWidget);
+      expect(authState(tester)?.isSignedIn, isTrue);
+
+      me.deleteError = null;
+      await tester.tap(find.text('Reintentar'));
+      await tester.pumpAndSettle();
+
+      expect(me.deletions, 2);
+      expect(find.text(_deletedNotice), findsOneWidget);
+    });
+
+    testWidgets('Cancelar signs out without asking the API', (tester) async {
+      await loseTheAnswer(tester);
+      final reads = me.reads;
+
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Iniciar sesión'), findsOneWidget);
+      expect(find.text(_unconfirmedNotice), findsOneWidget);
+      expect(me.reads, reads);
+    });
+
+    testWidgets('the back button signs out too', (tester) async {
+      await loseTheAnswer(tester);
+      final reads = me.reads;
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Iniciar sesión'), findsOneWidget);
+      expect(find.text(_unconfirmedNotice), findsOneWidget);
+      expect(me.reads, reads);
+    });
   });
 
   testWidgets('is offered to someone without a group yet', (tester) async {

@@ -19,6 +19,9 @@ class AccountApi implements HttpClientAdapter {
   /// What `DELETE /api/me` answers.
   int deleteStatus = 204;
 
+  /// `DELETE /api/me` reaches the server, but its answer is lost on the way.
+  bool loseDeleteAnswer = false;
+
   /// While set, the next matching requests wait for it before being answered.
   Completer<void>? deleteGate;
   Completer<void>? deviceGate;
@@ -37,6 +40,12 @@ class AccountApi implements HttpClientAdapter {
     requests.add('${options.method} $path');
     if (options.method == 'DELETE' && path == '/api/me') {
       await deleteGate?.future;
+      if (loseDeleteAnswer) {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'Connection reset by peer',
+        );
+      }
       return _answer(deleteStatus, deleteStatus < 300 ? null : {});
     }
     if (path.startsWith('/api/me/devices/')) {

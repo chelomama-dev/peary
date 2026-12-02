@@ -9,9 +9,12 @@ import 'package:peary/core/auth/authenticator.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 
 class _Adapter implements HttpClientAdapter {
-  _Adapter(this.statusCode);
+  _Adapter(this.statusCode, {this.failure});
 
   final int statusCode;
+
+  /// Thrown instead of answering, once the request has been sent.
+  final DioExceptionType? failure;
   final requests = <String>[];
 
   @override
@@ -21,6 +24,9 @@ class _Adapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add('${options.method} ${options.path}');
+    if (failure case final type?) {
+      throw DioException(requestOptions: options, type: type);
+    }
     return ResponseBody.fromString(
       statusCode == 204 ? '' : jsonEncode({'status': statusCode}),
       statusCode,
@@ -35,8 +41,11 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
-  (HttpMeRepository, _Adapter) build(int statusCode) {
-    final adapter = _Adapter(statusCode);
+  (HttpMeRepository, _Adapter) build(
+    int statusCode, {
+    DioExceptionType? failure,
+  }) {
+    final adapter = _Adapter(statusCode, failure: failure);
     final dio = createDio(
       baseUrl: 'http://api.test',
       authenticator: FakeAuthenticator(accessToken: 'token-1'),
@@ -69,4 +78,54 @@ void main() {
       ),
     );
   });
+
+  test('deleteAccount knows a 5xx deleted nothing', () async {
+    final (repository, _) = build(500);
+
+    await expectLater(
+      repository.deleteAccount(),
+      throwsA(isNot(isA<ApiOutcomeUnknownException>())),
+    );
+  });
+
+  for (final type in [
+    DioExceptionType.connectionError,
+    DioExceptionType.sendTimeout,
+    DioExceptionType.receiveTimeout,
+    DioExceptionType.cancel,
+    DioExceptionType.unknown,
+  ]) {
+    test('deleteAccount does not know the outcome on $type', () async {
+      final (repository, _) = build(204, failure: type);
+
+      await expectLater(
+        repository.deleteAccount(),
+        throwsA(isA<ApiOutcomeUnknownException>()),
+      );
+    });
+  }
+
+  test('deleteAccount knows nothing was sent if it had no session', () async {
+    final dio = createDio(
+      baseUrl: 'http://api.test',
+      authenticator: _NoSession(),
+      httpClientAdapter: _Adapter(204),
+    );
+    final repository = HttpMeRepository(ApiClient(dio));
+
+    await expectLater(
+      repository.deleteAccount(),
+      throwsA(
+        allOf(isA<ApiException>(), isNot(isA<ApiOutcomeUnknownException>())),
+      ),
+    );
+  });
+}
+
+class _NoSession extends FakeAuthenticator {
+  @override
+  Future<String?> getAccessToken({
+    bool forceRefresh = false,
+    bool allowRefresh = true,
+  }) async => throw const AuthException('Inicia sesión de nuevo.');
 }

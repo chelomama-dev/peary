@@ -163,6 +163,92 @@ void main() {
     expect(api.requests, contains('PUT /api/me/devices/install-1'));
   });
 
+  group('when the answer to DELETE /api/me is lost', () {
+    const unconfirmed = AuthState(
+      status: AuthStatus.signedOut,
+      accountDeletionUnconfirmed: true,
+    );
+
+    Future<void> loseTheAnswer() async {
+      api.loseDeleteAnswer = true;
+      await expectLater(
+        controller().deleteAccount(),
+        throwsA(isA<ApiOutcomeUnknownException>()),
+      );
+      api.loseDeleteAnswer = false;
+      api.requests.clear();
+    }
+
+    test('the API stays closed: the account may be gone', () async {
+      await start();
+      await loseTheAnswer();
+
+      await container.read(meProvider.notifier).refresh();
+      await push().register();
+      await pumpEventQueue();
+
+      expect(api.requests, isEmpty);
+      expect(controller().isDeletionUnconfirmed, isTrue);
+      // Still signed in, until the user retries or gives up.
+      expect(authState()?.isSignedIn, isTrue);
+      expect(storage.session, isNotNull);
+    });
+
+    test('Reintentar deletes it', () async {
+      await start();
+      await loseTheAnswer();
+      api.deleteStatus = 404;
+
+      await controller().deleteAccount();
+
+      expect(api.requests, ['DELETE /api/me']);
+      expect(authState(), deleted);
+    });
+
+    test('a later failure keeps the API closed all the same', () async {
+      await start();
+      await loseTheAnswer();
+      api.deleteStatus = 500;
+
+      await expectLater(
+        controller().deleteAccount(),
+        throwsA(isA<ApiException>()),
+      );
+      api.requests.clear();
+      await container.read(meProvider.notifier).refresh();
+      await push().register();
+      await pumpEventQueue();
+
+      expect(api.requests, isEmpty);
+      expect(controller().isDeletionUnconfirmed, isTrue);
+    });
+
+    test('giving up signs out without calling the API', () async {
+      await start();
+      await loseTheAnswer();
+
+      await controller().signOutAfterAccountDeletion(confirmed: false);
+      await pumpEventQueue();
+
+      expect(api.requests, isEmpty);
+      expect(storage.session, isNull);
+      expect(oidc.endedSessions, ['id-1']);
+      expect(authState(), unconfirmed);
+    });
+
+    test('signing in again opens the API', () async {
+      await start();
+      await loseTheAnswer();
+      await controller().signOutAfterAccountDeletion(confirmed: false);
+
+      await controller().signIn();
+      await pumpEventQueue();
+
+      expect(controller().isDeletionUnconfirmed, isFalse);
+      expect(api.requests, contains('GET /api/me'));
+    });
+  });
+
   test('nothing else is sent while the account is being deleted', () async {
     await start();
     final gate = api.deleteGate = Completer<void>();

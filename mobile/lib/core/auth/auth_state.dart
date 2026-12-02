@@ -10,6 +10,7 @@ import '../../features/invitations/data/invitations_repository.dart';
 import '../../features/me/data/me_repository.dart';
 import '../../features/tasks/data/tasks_repository.dart';
 import '../api/api_client.dart';
+import '../api/api_exception.dart';
 import '../push/push_registration.dart';
 import 'authenticator.dart';
 
@@ -32,6 +33,7 @@ class AuthState {
     required this.status,
     this.sessionExpired = false,
     this.accountDeleted = false,
+    this.accountDeletionUnconfirmed = false,
   });
 
   final AuthStatus status;
@@ -39,6 +41,10 @@ class AuthState {
 
   /// Signed out because the account was just deleted.
   final bool accountDeleted;
+
+  /// Signed out after deleting the account without knowing whether the server
+  /// did: its answer never came.
+  final bool accountDeletionUnconfirmed;
 
   bool get isSignedIn => status == AuthStatus.signedIn;
 
@@ -48,15 +54,27 @@ class AuthState {
       other is AuthState &&
           status == other.status &&
           sessionExpired == other.sessionExpired &&
-          accountDeleted == other.accountDeleted;
+          accountDeleted == other.accountDeleted &&
+          accountDeletionUnconfirmed == other.accountDeletionUnconfirmed;
 
   @override
-  int get hashCode => Object.hash(status, sessionExpired, accountDeleted);
+  int get hashCode => Object.hash(
+    status,
+    sessionExpired,
+    accountDeleted,
+    accountDeletionUnconfirmed,
+  );
 }
 
 class AuthController extends AsyncNotifier<AuthState> {
   Future<void>? _signOutInFlight;
   Future<void>? _deletionInFlight;
+
+  bool _deletionUnconfirmed = false;
+
+  /// `DELETE /api/me` may have reached the server, but no answer came: the API
+  /// stays closed until the user retries or gives up and signs out.
+  bool get isDeletionUnconfirmed => _deletionUnconfirmed;
 
   @override
   Future<AuthState> build() async {
@@ -84,6 +102,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     if (!ref.mounted) return false;
     // A browser still ending a deleted account's session is not this one's.
     _signOutInFlight = null;
+    _deletionUnconfirmed = false;
     ref.read(apiGateProvider).isClosed = false;
     ref.invalidate(meProvider, asReload: true);
     state = const AsyncData(AuthState(status: AuthStatus.signedIn));
@@ -126,7 +145,10 @@ class AuthController extends AsyncNotifier<AuthState> {
   }
 
   /// Deletes the account and signs out. Throws if it could not be deleted: the
-  /// user is then still signed in.
+  /// user is then still signed in. If it is not known whether the server
+  /// deleted it ([isDeletionUnconfirmed]), the API stays closed: retrying is
+  /// safe (`DELETE /api/me` answers `204` or `404` once it is gone), and giving
+  /// up is [signOutAfterAccountDeletion] with `confirmed: false`.
   Future<void> deleteAccount() {
     return _deletionInFlight ??= _performDeletion().whenComplete(
       () => _deletionInFlight = null,
@@ -142,9 +164,13 @@ class AuthController extends AsyncNotifier<AuthState> {
       ref.read(attachmentSessionProvider).end();
       await push.suspend();
       await ref.read(meRepositoryProvider).deleteAccount();
-    } catch (_) {
-      gate.isClosed = false;
-      push.signOutFailed();
+    } catch (error) {
+      // Any call now could create the user again if the server did delete it.
+      if (error is ApiOutcomeUnknownException) _deletionUnconfirmed = true;
+      if (!_deletionUnconfirmed) {
+        gate.isClosed = false;
+        push.signOutFailed();
+      }
       rethrow;
     }
     await signOutAfterAccountDeletion();
@@ -153,12 +179,15 @@ class AuthController extends AsyncNotifier<AuthState> {
   /// Signs out once the account is gone from the server, without a single call
   /// to the API: it would create the user again. Ends the Entra session and
   /// forgets everything on this phone, its push registration included.
-  Future<void> signOutAfterAccountDeletion() {
+  ///
+  /// [confirmed] is `false` when the server may or may not have deleted it:
+  /// the user is told to sign in again to find out.
+  Future<void> signOutAfterAccountDeletion({bool confirmed = true}) {
     ref.read(apiGateProvider).isClosed = true;
-    return _trackSignOut(_performSignOutAfterDeletion());
+    return _trackSignOut(_performSignOutAfterDeletion(confirmed: confirmed));
   }
 
-  Future<void> _performSignOutAfterDeletion() async {
+  Future<void> _performSignOutAfterDeletion({required bool confirmed}) async {
     final authenticator = ref.read(authenticatorProvider);
     final push = ref.read(pushRegistrationProvider);
     ref.read(attachmentSessionProvider).end();
@@ -176,8 +205,12 @@ class AuthController extends AsyncNotifier<AuthState> {
     }
     // Said once the browser is gone, unless somebody has signed in meanwhile.
     if (!ref.mounted || state.value?.status != AuthStatus.signedOut) return;
-    state = const AsyncData(
-      AuthState(status: AuthStatus.signedOut, accountDeleted: true),
+    state = AsyncData(
+      AuthState(
+        status: AuthStatus.signedOut,
+        accountDeleted: confirmed,
+        accountDeletionUnconfirmed: !confirmed,
+      ),
     );
   }
 
