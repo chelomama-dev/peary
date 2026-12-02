@@ -50,7 +50,10 @@ namespace Peary.Infrastructure.Persistence.Migrations
                 });
         }
 
-        /// <inheritdoc />
+        /// <remarks>
+        /// Not reversible once an account has been deleted: the null authors become <c>Guid.Empty</c>, which breaks the
+        /// foreign keys to <c>Users</c>. Only for rolling back before any deletion.
+        /// </remarks>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(

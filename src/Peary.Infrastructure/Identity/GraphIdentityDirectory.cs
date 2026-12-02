@@ -23,11 +23,21 @@ public sealed class GraphIdentityDirectory(
     {
         try
         {
-            // A 404 on the first: deleted before (a run that failed on the second step), so it may still be restorable
-            return await DeleteAsync("users", $"users/{userId:D}", cancellationToken)
-                && await DeleteAsync("deleted items", $"directory/deletedItems/{userId:D}", cancellationToken)
-                    ? IdentityDeletionResult.Deleted
-                    : IdentityDeletionResult.Failed;
+            var deleted = await DeleteAsync("users", $"users/{userId:D}", cancellationToken);
+            if (deleted == Answer.Failed)
+            {
+                return IdentityDeletionResult.Failed;
+            }
+
+            // Graph is eventually consistent: right after deleting, the user may not be in deleted items yet, and a 404
+            // then would leave it restorable for 30 days. Only a 404 after an earlier run's delete (404 on the first
+            // call too) means it's gone; otherwise the next run tries again
+            return await DeleteAsync("deleted items", $"directory/deletedItems/{userId:D}", cancellationToken) switch
+            {
+                Answer.Deleted => IdentityDeletionResult.Deleted,
+                Answer.NotFound when deleted == Answer.NotFound => IdentityDeletionResult.Deleted,
+                _ => IdentityDeletionResult.Failed,
+            };
         }
         catch (Exception exception) when (
             exception is HttpRequestException or AuthenticationFailedException
@@ -39,20 +49,26 @@ public sealed class GraphIdentityDirectory(
         }
     }
 
-    /// <summary>Whether it's gone: deleted now, or not there.</summary>
-    private async Task<bool> DeleteAsync(string what, string path, CancellationToken cancellationToken)
+    private enum Answer { Deleted, NotFound, Failed }
+
+    private async Task<Answer> DeleteAsync(string what, string path, CancellationToken cancellationToken)
     {
         var token = await credential.GetTokenAsync(GraphScope, cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Delete, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         using var response = await http.SendAsync(request, cancellationToken);
-        if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound)
+        if (response.IsSuccessStatusCode)
         {
-            return true;
+            return Answer.Deleted;
+        }
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return Answer.NotFound;
         }
 
         logger.LogWarning(
             "Microsoft Graph answered {StatusCode} to deleting a user from {What}.", (int)response.StatusCode, what);
-        return false;
+        return Answer.Failed;
     }
 }

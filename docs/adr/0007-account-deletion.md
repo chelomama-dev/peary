@@ -23,6 +23,8 @@ The question is what happens to what they created in groups shared with others, 
     like the messages of someone who leaves a chat group. Every reference to them as author (`CreatedById`,
     `CompletedById`, `UploadedById`, `InvitedById`) becomes `null`; the app shows "Cuenta eliminada".
   - Their own data is deleted: user, shift types and shifts, devices, memberships.
+  - Invitations other groups sent **to** their email stay until they are answered or expire (7 days, then the
+    purge deletes them): they are the inviting group's data, typed by its admin.
 - **The Entra account is deleted for good** through Microsoft Graph: `DELETE /users/{oid}` and then
   `DELETE /directory/deletedItems/{oid}`, so it can't be restored during the 30 days Entra otherwise keeps it.
   Application permissions `User.ReadWrite.All` and `User.DeleteRestore.All` (checked on 2026-12-02), in an app
@@ -45,6 +47,8 @@ Bad:
   that content; we don't rewrite it.
 - The foreign keys to the user stay `Restrict`, because SQL Server rejects `SET NULL` there (multiple cascade paths
   through the group). The handler nulls the authors explicitly, and a new reference to the user must be added to it.
+- A purge right after the delete can miss the user while Graph catches up (eventual consistency), so it only counts
+  as done after a `404` on both calls; otherwise the job tries again on its next run.
 - The access token stays valid until it expires, and a call with it would create an empty user. The app signs out
   locally right after, with no further calls; with the Entra account gone no new token can be issued.
 - A request by email (from someone without the app) needs an admin tool that runs the same deletion. It is on the

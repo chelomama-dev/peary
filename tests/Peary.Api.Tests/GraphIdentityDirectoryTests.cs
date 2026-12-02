@@ -42,9 +42,19 @@ public sealed class GraphIdentityDirectoryTests
     }
 
     [Fact]
-    public async Task DeleteUser_404OnDeletedItems_ReturnsDeleted()
+    public async Task DeleteUser_404OnDeletedItemsRightAfterDeleting_ReturnsFailed()
     {
+        // Graph is eventually consistent: the user may not be in deleted items yet. Done would leave it restorable
         _graph.Answers.Enqueue(HttpStatusCode.NoContent);
+        _graph.Answers.Enqueue(HttpStatusCode.NotFound);
+
+        Assert.Equal(IdentityDeletionResult.Failed, await NewDirectory().DeleteUserAsync(UserId, default));
+    }
+
+    [Fact]
+    public async Task DeleteUser_404OnBoth_ReturnsDeleted()
+    {
+        _graph.Answers.Enqueue(HttpStatusCode.NotFound);
         _graph.Answers.Enqueue(HttpStatusCode.NotFound);
 
         Assert.Equal(IdentityDeletionResult.Deleted, await NewDirectory().DeleteUserAsync(UserId, default));

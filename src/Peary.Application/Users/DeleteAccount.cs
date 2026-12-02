@@ -14,7 +14,7 @@ namespace Peary.Application.Users;
 /// <remarks>
 /// One transaction: the domain's changes are saved first (their memberships must be gone before their row), then the
 /// statements over every group run, then the pending identity deletion is saved. A save that loses a race rolls it all
-/// back, and <see cref="ConflictRetry"/> runs it again.
+/// back, and the endpoint's <c>ConflictRetryFilter</c> (<see cref="ConflictRetry"/>) runs it again.
 /// </remarks>
 public sealed class DeleteAccountHandler(
     ICurrentUser currentUser,
