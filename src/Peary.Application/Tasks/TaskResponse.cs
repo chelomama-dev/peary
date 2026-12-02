@@ -30,7 +30,7 @@ public sealed record TaskListResponse(IReadOnlyList<TaskResponse> Items, string?
 public sealed record CompleteTaskResponse(TaskResponse Completed, TaskResponse? Next);
 
 /// <summary>Builds task objects, looking up the names of everyone on them in one query.</summary>
-public sealed class TaskResponseBuilder(IUserRepository users, IAttachmentRepository? attachments = null)
+public sealed class TaskResponseBuilder(IUserRepository users, IAttachmentRepository attachments)
 {
     public async Task<TaskResponse> BuildAsync(TaskItem task, CancellationToken cancellationToken) =>
         (await BuildAsync([task], cancellationToken))[0];
@@ -48,9 +48,8 @@ public sealed class TaskResponseBuilder(IUserRepository users, IAttachmentReposi
             .OfType<Guid>()
             .ToHashSet();
         var names = await users.GetNamesAsync(people, cancellationToken);
-        var counts = attachments is not null
-            ? await attachments.CountByTaskIdsAsync(tasks[0].GroupId, [.. tasks.Select(t => t.Id)], cancellationToken)
-            : new Dictionary<Guid, int>();
+        var counts = await attachments.CountByTaskIdsAsync(
+            tasks[0].GroupId, [.. tasks.Select(t => t.Id)], cancellationToken);
 
         TaskPersonResponse Person(Guid userId) => new(userId, names.GetValueOrDefault(userId));
 

@@ -1,4 +1,5 @@
 using Peary.Application.Abstractions;
+using Peary.Application.Attachments;
 using Peary.Application.Common;
 using Peary.Application.Events;
 using Peary.Application.Tasks;
@@ -14,7 +15,7 @@ namespace Peary.UnitTests.Application;
 /// <summary>In-memory stand-ins for the repositories: the handlers' rules, without a database.</summary>
 internal sealed class FakeStore
     : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, ITaskRepository, IEventRepository,
-        IUnitOfWork
+        IAttachmentRepository, IUnitOfWork
 {
     public List<User> Users { get; } = [];
     public List<Group> Groups { get; } = [];
@@ -22,6 +23,7 @@ internal sealed class FakeStore
     public List<Device> Devices { get; } = [];
     public List<TaskItem> Tasks { get; } = [];
     public List<CalendarEvent> Events { get; } = [];
+    public List<TaskAttachment> Attachments { get; } = [];
     public int Saves { get; private set; }
 
     Task<User?> IUserRepository.GetAsync(Guid userId, CancellationToken cancellationToken) =>
@@ -175,6 +177,35 @@ internal sealed class FakeStore
     public void Add(CalendarEvent calendarEvent) => Events.Add(calendarEvent);
 
     public void Remove(CalendarEvent calendarEvent) => Events.Remove(calendarEvent);
+
+    Task<IReadOnlyList<TaskAttachment>> IAttachmentRepository.ListForTaskAsync(
+        Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TaskAttachment>>(
+            [.. Attachments.Where(a => a.GroupId == groupId && a.TaskId == taskId)]);
+
+    Task<TaskAttachment?> IAttachmentRepository.FindAsync(
+        Guid groupId, Guid taskId, Guid attachmentId, CancellationToken cancellationToken) =>
+        Task.FromResult(Attachments.Find(a => a.GroupId == groupId && a.TaskId == taskId && a.Id == attachmentId));
+
+    Task<int> IAttachmentRepository.CountForTaskAsync(
+        Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(Attachments.Count(a => a.GroupId == groupId && a.TaskId == taskId));
+
+    Task<IReadOnlyDictionary<Guid, int>> IAttachmentRepository.CountByTaskIdsAsync(
+        Guid groupId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(Attachments
+            .Where(a => a.GroupId == groupId && taskIds.Contains(a.TaskId))
+            .GroupBy(a => a.TaskId)
+            .ToDictionary(g => g.Key, g => g.Count()));
+
+    Task<IReadOnlySet<Guid>> IAttachmentRepository.FindExistingIdsAsync(
+        IReadOnlyCollection<Guid> attachmentIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<Guid>>(
+            Attachments.Select(a => a.Id).Where(attachmentIds.Contains).ToHashSet());
+
+    public void Add(TaskAttachment attachment) => Attachments.Add(attachment);
+
+    public void Remove(TaskAttachment attachment) => Attachments.Remove(attachment);
 
     /// <summary>How many of the next saves lose a race with another request.</summary>
     public int ConflictsToThrow { get; set; }
