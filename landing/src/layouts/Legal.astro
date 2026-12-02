@@ -1,0 +1,28 @@
+---
+import Base from './Base.astro';
+
+interface Props {
+  title: string;
+  description: string;
+  /** Date of the last change, already written in Spanish ("2 de diciembre de 2026") */
+  updated: string;
+  /** Optional short intro under the heading */
+  lede?: string;
+}
+
+const { title, description, updated, lede } = Astro.props;
+---
+
+<Base title={`${title} · Peary`} description={description}>
+  <article class="legal wrap">
+    <header class="legal-head">
+      <h1>{title}</h1>
+      {lede && <p class="lede">{lede}</p>}
+      <p class="updated">Última actualización: {updated}</p>
+    </header>
+    <slot name="toc" />
+    <div class="prose">
+      <slot />
+    </div>
+  </article>
+</Base>

@@ -1,7 +1,720 @@
 ---
 import Base from '../layouts/Base.astro';
+import MonthCard from '../components/MonthCard.astro';
+import PlayBadge from '../components/PlayBadge.astro';
 ---
 
-<Base title="Peary" description="Tareas, calendario y recordatorios compartidos para tu familia o tu piso.">
-  <h1>Peary</h1>
+<Base
+  title="Peary · Tareas, turnos y citas de toda la casa"
+  description="Peary es una app gratuita para familias y pisos compartidos: tareas con recordatorios, un calendario con los turnos de trabajo y las citas de todos, avisos en el móvil y fotos y PDF en cada tarea."
+>
+  <section class="hero wrap" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <h1 id="hero-title">Toda la casa, en un mismo calendario</h1>
+      <p class="hero-lede">
+        Las tareas, las citas y los turnos de trabajo de cada uno, juntos en una app para tu familia o tu piso.
+        Sin perseguir a nadie por WhatsApp.
+      </p>
+      <div class="hero-actions">
+        <PlayBadge />
+        <p class="hero-note">Gratis, para Android.</p>
+      </div>
+    </div>
+    <div class="hero-month">
+      <MonthCard />
+    </div>
+  </section>
+
+  <section class="feature wrap" aria-labelledby="tareas">
+    <div class="feature-copy">
+      <h2 id="tareas">Cada tarea, con su quién y su cuándo</h2>
+      <p>
+        Apunta lo que hay que hacer, asígnaselo a alguien y ponle fecha. Si se repite cada día, cada semana o cada
+        mes, Peary crea la siguiente cuando marcas la anterior como hecha.
+      </p>
+      <p>Y con un recordatorio, a quien le toca le llega un aviso a la hora que elijas.</p>
+    </div>
+    <div class="feature-sample" aria-label="Ejemplo de lista de tareas" role="img">
+      <div class="sample-card">
+        <p class="sample-section sample-section--today">Hoy</p>
+        <div class="task">
+          <span class="check" aria-hidden="true"></span>
+          <span class="task-body">
+            <b>Sacar la basura</b>
+            <span class="badges">
+              <span class="badge badge--today">Hoy · 21:00</span>
+              <span class="badge">Cada semana</span>
+              <span class="badge badge--today">30 min antes</span>
+            </span>
+          </span>
+          <span class="avatar avatar--3" aria-hidden="true">P</span>
+        </div>
+        <div class="task">
+          <span class="check" aria-hidden="true"></span>
+          <span class="task-body">
+            <b>Recoger la secadora</b>
+            <span class="badges">
+              <span class="badge badge--today">Hoy · 19:00</span>
+            </span>
+          </span>
+          <span class="avatar avatar--2" aria-hidden="true">J</span>
+        </div>
+        <p class="sample-section">Próximamente</p>
+        <div class="task">
+          <span class="check" aria-hidden="true"></span>
+          <span class="task-body">
+            <b>Pagar el comedor</b>
+            <span class="badges">
+              <span class="badge">Vie 11</span>
+              <span class="badge">Cada mes</span>
+              <span class="badge">2 adjuntos</span>
+            </span>
+          </span>
+          <span class="avatar avatar--1" aria-hidden="true">L</span>
+        </div>
+        <div class="task task--done">
+          <span class="check check--done" aria-hidden="true"></span>
+          <span class="task-body">
+            <b>Comprar el regalo de la abuela</b>
+            <span class="badges"><span class="badge">Hecha por Lucía</span></span>
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="feature feature--flip wrap" aria-labelledby="turnos">
+    <div class="feature-copy">
+      <h2 id="turnos">Los turnos de todos, a la vista</h2>
+      <p>
+        Quien trabaja a turnos los apunta en un momento, con sus propios tipos: mañana, noche, libre o los que
+        tenga. En el calendario de la casa se ven junto a las citas, y así se sabe quién puede llevar a Pablo al
+        dentista sin preguntar.
+      </p>
+      <p>Tus turnos son tuyos: decides en qué grupos se ven.</p>
+    </div>
+    <div class="feature-sample" aria-label="Ejemplo de tipos de turno" role="img">
+      <div class="sample-card shift-types">
+        <p class="sample-section">Mis tipos de turno</p>
+        <div class="shift-type"><span class="swatch swatch--sol"></span><b>Mañana</b><span>07:00 – 15:00</span></div>
+        <div class="shift-type"><span class="swatch swatch--cielo"></span><b>Tarde</b><span>15:00 – 23:00</span></div>
+        <div class="shift-type"><span class="swatch swatch--noche"></span><b>Noche</b><span>23:00 – 07:00</span></div>
+        <div class="shift-type"><span class="swatch swatch--menta"></span><b>Libre</b><span>Sin horario</span></div>
+        <div class="share-row">
+          <span>Compartir mis turnos con <b>Casa</b></span>
+          <span class="switch" aria-hidden="true"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="feature wrap" aria-labelledby="avisos">
+    <div class="feature-copy">
+      <h2 id="avisos">Avisos en el móvil, cuando hacen falta</h2>
+      <p>
+        Peary te avisa cuando alguien te asigna una tarea y cuando llega la hora de un recordatorio, de una tarea
+        o de una cita. Nada más: no hay avisos para que abras la app.
+      </p>
+    </div>
+    <div class="feature-sample" aria-label="Ejemplo de avisos en el móvil" role="img">
+      <div class="notifications">
+        <div class="notification">
+          <span class="notification-icon" aria-hidden="true"></span>
+          <span class="notification-body">
+            <span class="notification-meta">Peary · ahora</span>
+            <b>Casa</b>
+            <span>Dentista de Pablo, hoy a las 17:30</span>
+          </span>
+        </div>
+        <div class="notification">
+          <span class="notification-icon" aria-hidden="true"></span>
+          <span class="notification-body">
+            <span class="notification-meta">Peary · hace 5 min</span>
+            <b>Casa</b>
+            <span>Lucía te ha asignado: Recoger la secadora</span>
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="feature feature--flip wrap" aria-labelledby="adjuntos">
+    <div class="feature-copy">
+      <h2 id="adjuntos">La factura, con la tarea de pagarla</h2>
+      <p>
+        Añade fotos y PDF a cualquier tarea: el recibo del comedor, la foto del contador, la receta del médico.
+        Están donde se necesitan y los ve todo el grupo.
+      </p>
+    </div>
+    <div class="feature-sample" aria-label="Ejemplo de tarea con archivos adjuntos" role="img">
+      <div class="sample-card">
+        <p class="sample-title">Pagar el comedor</p>
+        <p class="sample-meta">Vie 11 · Cada mes · Lucía</p>
+        <div class="files">
+          <div class="file">
+            <span class="file-thumb file-thumb--pdf" aria-hidden="true">PDF</span>
+            <span><b>recibo-diciembre.pdf</b><span>184 KB</span></span>
+          </div>
+          <div class="file">
+            <span class="file-thumb file-thumb--photo" aria-hidden="true"></span>
+            <span><b>Foto del justificante</b><span>1,2 MB</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="privacidad">
+    <div class="wrap band-inner">
+      <h2 id="privacidad">Tus datos son tuyos</h2>
+      <ul class="promises">
+        <li><b>Sin anuncios.</b> Peary es gratis y no vende nada, tampoco tus datos.</li>
+        <li><b>Sin rastreo.</b> Ni en la app ni en esta web: no hay cookies ni analítica.</li>
+        <li><b>Los borras cuando quieras.</b> Eliminas tu cuenta desde la app y desaparece contigo.</li>
+      </ul>
+      <p class="band-links">
+        <a href="/privacidad">Lee la política de privacidad</a>
+        <a href="/eliminar-cuenta">Cómo eliminar tu cuenta</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="close wrap" aria-labelledby="pronto">
+    <h2 id="pronto">Muy pronto en tu móvil</h2>
+    <p>
+      Peary está terminando de prepararse para Google Play. Si quieres saber cuándo sale, o tienes una idea, escribe
+      a <a href="mailto:hola@getpeary.com">hola@getpeary.com</a>.
+    </p>
+    <div class="close-actions">
+      <PlayBadge />
+      <a class="button button--tonal" href="mailto:hola@getpeary.com?subject=Av%C3%ADsame%20cuando%20salga%20Peary"
+        >Avísame cuando salga</a
+      >
+    </div>
+    <p class="built">
+      Hecho con .NET, Flutter y Azure. El código es abierto:{' '}
+      <a href="https://github.com/chelomama-dev/peary">míralo en GitHub</a>.
+    </p>
+  </section>
 </Base>
+
+<style>
+  /* ---------- Hero ---------- */
+  .hero {
+    display: grid;
+    gap: 1.75rem;
+    padding-block: 0.5rem 1.5rem;
+  }
+
+  .hero h1 {
+    font-size: clamp(2.2rem, 1.4rem + 4.2vw, 4.5rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    max-width: 12ch;
+  }
+
+  .hero-lede {
+    margin-top: 1.25rem;
+    font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+    color: var(--on-surface-variant);
+    max-width: 34rem;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    margin-top: 1.5rem;
+  }
+
+  .hero-note {
+    font-size: 0.9375rem;
+    color: var(--on-surface-variant);
+  }
+
+  .hero-month {
+    width: 100%;
+    max-width: 34rem;
+    justify-self: center;
+  }
+
+  @media (min-width: 60rem) {
+    .hero {
+      grid-template-columns: 5fr 6fr;
+      align-items: center;
+      gap: 4rem;
+      padding-block: 2.5rem 6rem;
+    }
+
+    .hero-month {
+      justify-self: end;
+    }
+  }
+
+  /* ---------- Feature rows ---------- */
+  .feature {
+    display: grid;
+    gap: 1.75rem;
+    padding-block: 3rem;
+  }
+
+  .feature h2 {
+    font-size: clamp(1.75rem, 1.3rem + 2vw, 2.75rem);
+    max-width: 16ch;
+  }
+
+  .feature-copy p {
+    margin-top: 1rem;
+    font-size: 1.0625rem;
+    color: var(--on-surface-variant);
+    max-width: 34rem;
+  }
+
+  .feature-copy p + p {
+    margin-top: 0.75rem;
+  }
+
+  .feature-sample {
+    width: 100%;
+    max-width: 26rem;
+  }
+
+  @media (min-width: 52rem) {
+    .feature {
+      grid-template-columns: 1fr 1fr;
+      align-items: center;
+      gap: 4rem;
+      padding-block: 4.5rem;
+    }
+
+    .feature-sample {
+      justify-self: center;
+    }
+
+    .feature--flip .feature-copy {
+      order: 2;
+    }
+  }
+
+  /* ---------- Samples drawn as the app draws them ---------- */
+  .sample-card {
+    padding: 0.75rem 1rem 1rem;
+    border-radius: var(--radius-sheet);
+    background: var(--surface-container);
+  }
+
+  .sample-section {
+    margin: 0.5rem 0.25rem 0.25rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--primary);
+  }
+
+  .sample-section--today {
+    color: var(--tertiary);
+  }
+
+  .task {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+    padding: 0.75rem;
+    border-radius: var(--radius-card);
+    background: var(--surface-lowest);
+  }
+
+  .task-body {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .task-body b {
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .task--done b {
+    color: var(--on-surface-variant);
+    text-decoration: line-through;
+    font-weight: 500;
+  }
+
+  .check {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: 2px solid var(--on-surface-variant);
+  }
+
+  .check--done {
+    border-color: var(--primary);
+    background: var(--primary)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 16px no-repeat;
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.4rem;
+  }
+
+  .badge {
+    padding: 0.1rem 0.45rem;
+    border-radius: 6px;
+    background: var(--surface-high);
+    color: var(--on-surface-variant);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+  }
+
+  .badge--today {
+    background: var(--tertiary-container);
+    color: var(--on-tertiary-container);
+  }
+
+  .avatar {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .avatar--1 {
+    background: var(--member-1);
+    color: var(--on-member-1);
+  }
+
+  .avatar--2 {
+    background: var(--member-2);
+    color: var(--on-member-2);
+  }
+
+  .avatar--3 {
+    background: var(--member-3);
+    color: var(--on-member-3);
+  }
+
+  /* Shift types: their colours are the swatches the user picks (PearyPalette.shiftSwatchValues) */
+  .shift-type {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 0.5rem;
+  }
+
+  .shift-type + .shift-type {
+    border-top: 1px solid var(--outline-variant);
+  }
+
+  .shift-type b {
+    font-weight: 600;
+  }
+
+  .shift-type span:last-child {
+    font-size: 0.875rem;
+    color: var(--on-surface-variant);
+  }
+
+  .swatch {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 8px;
+  }
+
+  .swatch--sol {
+    background: #f2cc4e;
+  }
+
+  .swatch--cielo {
+    background: #9ccbf0;
+  }
+
+  .swatch--noche {
+    background: #264653;
+  }
+
+  .swatch--menta {
+    background: #8fd9b6;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .swatch--sol {
+      background: #5c4a00;
+    }
+
+    .swatch--cielo {
+      background: #1e4a6e;
+    }
+
+    .swatch--noche {
+      background: #2f5b6b;
+    }
+
+    .swatch--menta {
+      background: #00513c;
+    }
+  }
+
+  .share-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 0.75rem;
+    padding: 0.875rem 1rem;
+    border-radius: var(--radius-card);
+    background: var(--surface-lowest);
+    font-size: 0.9375rem;
+  }
+
+  .share-row b {
+    font-weight: 600;
+  }
+
+  .switch {
+    position: relative;
+    flex: none;
+    width: 52px;
+    height: 32px;
+    border-radius: 9999px;
+    background: var(--primary);
+  }
+
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--on-primary);
+  }
+
+  /* Notifications, as the phone's shade shows them */
+  .notifications {
+    display: grid;
+    gap: 0.5rem;
+    padding: 1rem;
+    border-radius: var(--radius-sheet);
+    background: var(--surface-highest);
+  }
+
+  .notification {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.75rem;
+    padding: 0.875rem 1rem;
+    border-radius: 20px;
+    background: var(--surface-lowest);
+  }
+
+  .notification-icon {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: var(--primary-container)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 17c-5 0-7.5 4-7.5 8.6 0 4.6-8.5 8.4-8.5 18.2C16 52.4 23.2 57 32 57s16-4.6 16-13.2c0-9.8-8.5-13.6-8.5-18.2C39.5 21 37 17 32 17Z' fill='%233B6B26'/%3E%3C/svg%3E")
+      center / 22px no-repeat;
+  }
+
+  .notification-body {
+    display: grid;
+    gap: 0.1rem;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+  }
+
+  .notification-meta {
+    font-size: 0.75rem;
+    color: var(--on-surface-variant);
+  }
+
+  .notification-body b {
+    font-weight: 600;
+  }
+
+  /* Attachments */
+  .sample-title {
+    margin: 0.5rem 0.25rem 0;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  .sample-meta {
+    margin: 0.15rem 0.25rem 0.75rem;
+    font-size: 0.875rem;
+    color: var(--on-surface-variant);
+  }
+
+  .files {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .file {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.875rem;
+    padding: 0.625rem;
+    border-radius: var(--radius-card);
+    background: var(--surface-lowest);
+  }
+
+  .file > span:last-child {
+    display: grid;
+    min-width: 0;
+  }
+
+  .file b {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .file b + span {
+    font-size: 0.8125rem;
+    color: var(--on-surface-variant);
+  }
+
+  .file-thumb {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 10px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .file-thumb--pdf {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+
+  /* A receipt photo, drawn: paper on a table */
+  .file-thumb--photo {
+    background:
+      linear-gradient(var(--surface-lowest), var(--surface-lowest)) center / 55% 72% no-repeat,
+      var(--primary-container);
+    position: relative;
+  }
+
+  .file-thumb--photo::after {
+    content: '';
+    width: 1.1rem;
+    height: 1.1rem;
+    background: repeating-linear-gradient(
+      var(--outline-variant) 0 2px,
+      transparent 2px 5px
+    );
+  }
+
+  /* ---------- Privacy band ---------- */
+  .band {
+    margin-top: 3rem;
+    background: var(--band);
+    color: var(--on-band);
+  }
+
+  .band-inner {
+    padding-block: 3.5rem;
+  }
+
+  .band h2 {
+    font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem);
+    letter-spacing: -0.03em;
+  }
+
+  .promises {
+    display: grid;
+    gap: 1.25rem;
+    margin: 2rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 1.0625rem;
+    color: var(--on-band-variant);
+  }
+
+  .promises b {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    font-weight: 600;
+    color: var(--on-band);
+    margin-bottom: 0.25rem;
+  }
+
+  .band-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin-top: 2rem;
+  }
+
+  .band-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--on-band);
+    font-weight: 600;
+  }
+
+  .band :focus-visible {
+    outline-color: var(--on-band);
+  }
+
+  @media (min-width: 52rem) {
+    .band-inner {
+      padding-block: 5rem;
+    }
+
+    .promises {
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2.5rem;
+    }
+  }
+
+  /* ---------- Close ---------- */
+  .close {
+    padding-block: 4rem 4.5rem;
+    max-width: 48rem;
+    text-align: left;
+  }
+
+  .close h2 {
+    font-size: clamp(2rem, 1.4rem + 3vw, 3.25rem);
+  }
+
+  .close > p {
+    margin-top: 1rem;
+    font-size: 1.0625rem;
+    color: var(--on-surface-variant);
+  }
+
+  .close-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-top: 1.75rem;
+  }
+
+  .close .built {
+    margin-top: 2.5rem;
+    font-size: 0.9375rem;
+  }
+</style>
