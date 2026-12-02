@@ -1,6 +1,6 @@
 ---
-// The URL Google Play links to for account deletion. Keep it in line with the app's "Eliminar cuenta" flow and
-// with the account deletion handler in the API.
+// The URL Google Play links to for account deletion. Keep it in line with the app's "Eliminar cuenta" flow,
+// "Delete my account" in docs/api.md and ADR 0007.
 import Legal from '../layouts/Legal.astro';
 
 const mailto =
@@ -35,7 +35,7 @@ const mailto =
   <h2>Qué se borra</h2>
   <ul>
     <li>Tu perfil: nombre y correo electrónico.</li>
-    <li>Tu cuenta de inicio de sesión en Microsoft Entra, para que no se pueda recuperar.</li>
+    <li>Tu cuenta de inicio de sesión en Microsoft Entra, en unos minutos y para siempre: no se puede recuperar.</li>
     <li>Tus turnos de trabajo y tus tipos de turno.</li>
     <li>Los móviles registrados para recibir avisos.</li>
     <li>Tus ajustes en cada grupo (por ejemplo, si compartes tus turnos).</li>
@@ -52,8 +52,8 @@ const mailto =
   </p>
   <ul>
     <li>
-      Las tareas, citas y archivos adjuntos que creaste o subiste siguen en el grupo y aparecen como creados por
-      «Cuenta eliminada».
+      Las tareas, citas y archivos adjuntos que creaste o subiste siguen en el grupo, y donde aparecías como autor
+      (quién la creó, quién la completó, quién lo subió) ahora pone «Cuenta eliminada».
     </li>
     <li>Las tareas que tenías asignadas se quedan sin asignar, y dejas de participar en las citas.</li>
     <li>
