@@ -40,7 +40,7 @@ internal sealed class EventConfiguration : IEntityTypeConfiguration<CalendarEven
 
         // Deleting a group deletes its events (and their participants)
         builder.HasOne<Group>().WithMany().HasForeignKey(e => e.GroupId).OnDelete(DeleteBehavior.Cascade);
-        // User rows are anonymized, not deleted (see TaskConfiguration)
+        // Nulled before an account's user row is deleted (see TaskConfiguration)
         builder.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedById).OnDelete(DeleteBehavior.Restrict);
     }
 }

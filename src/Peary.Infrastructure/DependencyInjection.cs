@@ -29,6 +29,7 @@ public static class DependencyInjection
 
         builder.Services.AddScoped<IUnitOfWork>(services => services.GetRequiredService<PearyDbContext>());
         builder.Services.AddScoped<IUserRepository, UserRepository>();
+        builder.Services.AddScoped<IAccountRepository, AccountRepository>();
         builder.Services.AddScoped<IGroupRepository, GroupRepository>();
         builder.Services.AddScoped<IInvitationRepository, InvitationRepository>();
         builder.Services.AddScoped<IDeviceRepository, DeviceRepository>();

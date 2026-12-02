@@ -186,11 +186,48 @@ public interface IEventRepository
     void Remove(CalendarEvent calendarEvent);
 }
 
+/// <summary>
+/// What deleting an account (ADR 0007) does beyond the domain's rules: statements over every group at once, run
+/// right away inside the current transaction (<see cref="IUnitOfWork.ExecuteInTransactionAsync"/>), and the pending
+/// deletions of the Entra users.
+/// </summary>
+public interface IAccountRepository
+{
+    /// <summary>
+    /// Nulls the user as author everywhere: tasks (<c>CreatedById</c>, <c>CompletedById</c>), events
+    /// (<c>CreatedById</c>), attachments (<c>UploadedById</c>) and invitations (<c>InvitedById</c>). Also any task
+    /// still assigned to them, which leaving their groups should already have unassigned. A new reference to the user
+    /// must be added here.
+    /// </summary>
+    Task AnonymiseAuthorshipAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes what is only theirs: shifts, shift types, devices and the user row, and any place among the participants
+    /// of an event that leaving their groups should already have removed. Their memberships must be gone first.
+    /// </summary>
+    Task DeletePersonalDataAsync(Guid userId, CancellationToken cancellationToken);
+
+    void AddPendingIdentityDeletion(PendingIdentityDeletion deletion);
+
+    /// <summary>Up to <paramref name="max"/> pending deletions, oldest first, to change or remove them.</summary>
+    Task<IReadOnlyList<PendingIdentityDeletion>> ListPendingIdentityDeletionsAsync(
+        int max, CancellationToken cancellationToken);
+
+    void RemovePendingIdentityDeletion(PendingIdentityDeletion deletion);
+}
+
 /// <summary>Saves every change the repositories track, in one transaction.</summary>
 public interface IUnitOfWork
 {
     /// <exception cref="SaveConflictException">Another request changed the same data first.</exception>
     Task SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="work"/> in one database transaction: its saves and the statements the repositories run
+    /// right away all commit together, or none does. If the connection fails for a transient reason, the work runs
+    /// again from scratch.
+    /// </summary>
+    Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken);
 
     /// <summary>Forgets everything loaded or changed so far, so the next reads come fresh from the database.</summary>
     void DiscardChanges();

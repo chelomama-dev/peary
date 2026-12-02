@@ -225,6 +225,15 @@ internal sealed class FakeStore
     }
 
     public void DiscardChanges() => Discards++;
+
+    /// <summary>How many times work ran inside <see cref="ExecuteInTransactionAsync"/>.</summary>
+    public int Transactions { get; private set; }
+
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        Transactions++;
+        await work(cancellationToken);
+    }
 }
 
 internal sealed class FakeCurrentUser : ICurrentUser

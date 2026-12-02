@@ -147,6 +147,9 @@ public class UploadAttachmentTests
 
         public void DiscardChanges() => _pending.Clear();
 
+        public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken) =>
+            work(cancellationToken);
+
         public void Add(TaskAttachment attachment) => _pending.Add(attachment);
 
         public void Remove(TaskAttachment attachment) => Saved.Remove(attachment);

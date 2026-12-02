@@ -21,7 +21,6 @@ internal sealed class TaskAttachmentConfiguration : IEntityTypeConfiguration<Tas
         builder.Property(a => a.FileName).HasMaxLength(TaskAttachment.MaxFileNameLength).IsRequired();
         builder.Property(a => a.ContentType).HasMaxLength(100).IsRequired();
         builder.Property(a => a.SizeBytes).IsRequired();
-        builder.Property(a => a.UploadedById).IsRequired();
         builder.Property(a => a.UploadedAt).IsRequired();
 
         // Deleting a task (or its group, which cascades to tasks) deletes its attachment rows; the sweeper removes the blobs.
@@ -31,6 +30,7 @@ internal sealed class TaskAttachmentConfiguration : IEntityTypeConfiguration<Tas
             .HasConstraintName(TaskForeignKey)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // Nulled before an account's user row is deleted (see TaskConfiguration)
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(a => a.UploadedById)
