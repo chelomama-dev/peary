@@ -50,7 +50,8 @@ class _MeRepository extends DemoMeRepository {
 
 const _deletedNotice = 'Tu cuenta se ha eliminado';
 const _unconfirmedNotice =
-    'No sabemos si tu cuenta se eliminó. Vuelve a entrar para comprobarlo.';
+    'No sabemos si tu cuenta se eliminó. Espera unos minutos antes de volver a '
+    'entrar.';
 
 void main() {
   setUpAll(() => initializeDateFormatting(kSpanishLocale));

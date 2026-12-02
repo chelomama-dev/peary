@@ -105,6 +105,18 @@ void main() {
     });
   }
 
+  // A gateway may answer these after the API already committed the deletion
+  for (final status in [408, 502, 504]) {
+    test('deleteAccount does not know the outcome on a $status', () async {
+      final (repository, _) = build(status);
+
+      await expectLater(
+        repository.deleteAccount(),
+        throwsA(isA<ApiOutcomeUnknownException>()),
+      );
+    });
+  }
+
   test('deleteAccount knows nothing was sent if it had no session', () async {
     final dio = createDio(
       baseUrl: 'http://api.test',

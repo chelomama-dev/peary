@@ -94,8 +94,10 @@ String? _accountDeletionNotice(AuthState? auth) {
   if (auth == null) return null;
   if (auth.accountDeleted) return 'Tu cuenta se ha eliminado';
   if (auth.accountDeletionUnconfirmed) {
-    return 'No sabemos si tu cuenta se eliminó. Vuelve a entrar para '
-        'comprobarlo.';
+    // Signing in while the Entra account still exists would create an empty
+    // user again (ADR 0007): the deletion of the Entra account takes minutes
+    return 'No sabemos si tu cuenta se eliminó. Espera unos minutos antes de '
+        'volver a entrar.';
   }
   return null;
 }

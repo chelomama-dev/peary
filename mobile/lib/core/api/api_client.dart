@@ -491,9 +491,14 @@ class ApiClient {
     }
   }
 
-  /// No answer came, and it was not the app that kept the request from leaving.
-  static bool _mayHaveBeenHandled(DioException error) =>
-      error.response == null && error.error is! ApiException;
+  /// No answer came, and it was not the app that kept the request from leaving;
+  /// or a gateway answered for the API (408, 502, 504), which may already have
+  /// committed the deletion behind it.
+  static bool _mayHaveBeenHandled(DioException error) {
+    final status = error.response?.statusCode;
+    if (status != null) return const {408, 502, 504}.contains(status);
+    return error.error is! ApiException;
+  }
 
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {
