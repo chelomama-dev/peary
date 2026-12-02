@@ -1,0 +1,210 @@
+---
+// Every fact here must match what the app and the API do (src/, mobile/, docs/api.md). A PR that changes the data
+// they collect updates this page too.
+import Legal from '../layouts/Legal.astro';
+
+const sections = [
+  ['quien', 'Quién es el responsable'],
+  ['datos', 'Qué datos tratamos y para qué'],
+  ['base', 'Por qué podemos tratarlos'],
+  ['quien-ve', 'Quién más los ve'],
+  ['plazos', 'Cuánto tiempo los guardamos'],
+  ['derechos', 'Tus derechos'],
+  ['edad', 'Edad mínima'],
+  ['web', 'Esta web'],
+  ['cambios', 'Cambios en esta política'],
+];
+---
+
+<Legal
+  title="Política de privacidad"
+  description="Qué datos guarda Peary, para qué, quién más los ve, cuánto tiempo y cómo ejercer tus derechos."
+  updated="2 de diciembre de 2026"
+  lede="Peary guarda lo justo para que tu familia o tu piso se organice. No hay anuncios, no vendemos datos y no seguimos lo que haces. Aquí tienes los detalles, sin letra pequeña."
+>
+  <nav class="toc" aria-labelledby="toc-title" slot="toc">
+    <h2 id="toc-title">En esta página</h2>
+    <ol>
+      {
+        sections.map(([id, label]) => (
+          <li>
+            <a href={`#${id}`}>{label}</a>
+          </li>
+        ))
+      }
+    </ol>
+  </nav>
+
+  <h2 id="quien">Quién es el responsable</h2>
+  <p>
+    El responsable del tratamiento es <strong>Roberto López Barbarin</strong>, la persona que desarrolla Peary. Para
+    cualquier cosa sobre tus datos, escribe a
+    <a href="mailto:privacidad@getpeary.com">privacidad@getpeary.com</a>.
+  </p>
+  <p>
+    Peary no tiene delegado de protección de datos: por su tamaño y por el tipo de datos que trata, no es
+    obligatorio.
+  </p>
+
+  <h2 id="datos">Qué datos tratamos y para qué</h2>
+  <h3>Tu cuenta</h3>
+  <p>
+    Cuando creas tu cuenta guardamos un identificador interno de Microsoft (el que nos da el inicio de sesión), tu
+    nombre y tu correo electrónico. Sirven para que entres en la app y para que los demás miembros de tus grupos
+    sepan quién eres. Tu contraseña no la vemos nunca: la gestiona Microsoft.
+  </p>
+
+  <h3>Lo que pones en la app</h3>
+  <ul>
+    <li>
+      <strong>Grupos y miembros</strong>: el nombre y la zona horaria del grupo, quién pertenece a él, con qué rol
+      (administrador o miembro) y desde cuándo.
+    </li>
+    <li>
+      <strong>Invitaciones</strong>: el correo electrónico de la persona invitada, quién la invitó y cuándo. Caducan
+      a los 7 días.
+    </li>
+    <li>
+      <strong>Tareas</strong>: título, notas, a quién se asigna, fecha y hora, si se repite, el recordatorio, quién
+      la creó y quién la completó.
+    </li>
+    <li>
+      <strong>Citas</strong>: título, notas, lugar (el texto que escribas), fechas y horas, participantes,
+      recordatorio y quién la creó.
+    </li>
+    <li>
+      <strong>Turnos de trabajo</strong>: tus tipos de turno (nombre, código, color y horario), los días en que
+      trabajas y en qué grupos decides compartirlos.
+    </li>
+    <li>
+      <strong>Archivos adjuntos</strong>: fotos y PDF que añades a una tarea, con su nombre, tipo y tamaño, y quién
+      los subió. Antes de subir una foto, la app la vuelve a generar desde cero, así que no lleva los metadatos
+      del original (ni la ubicación GPS, ni el modelo de móvil).
+    </li>
+  </ul>
+  <p>Todo esto sirve para una sola cosa: que funcione Peary y que tu grupo lo vea.</p>
+
+  <h3>Tu móvil, para los avisos</h3>
+  <p>
+    Para mandarte notificaciones guardamos el token de notificaciones push que Google Firebase asigna a tu móvil,
+    un identificador aleatorio de la instalación de la app y el sistema operativo. Si cierras sesión en ese móvil,
+    se borran.
+  </p>
+
+  <h3>Registros técnicos</h3>
+  <p>
+    Como cualquier servicio en internet, el servidor registra datos técnicos de las peticiones (cuándo, qué
+    operación, tu dirección IP, si falló y por qué) para que funcione, para detectar errores y para protegerlo frente a abusos.
+  </p>
+
+  <h3>Lo que no hacemos</h3>
+  <p>
+    Peary no usa tu ubicación, no lee tus contactos, no tiene publicidad, no te hace perfiles y no vende ni cede tus
+    datos a nadie. La app no incluye herramientas de analítica ni de seguimiento.
+  </p>
+
+  <h2 id="base">Por qué podemos tratarlos</h2>
+  <ul>
+    <li>
+      <strong>Para darte el servicio</strong> que pides al crear tu cuenta (artículo 6.1.b del Reglamento General de
+      Protección de Datos, RGPD): tu cuenta, lo que pones en la app y los avisos.
+    </li>
+    <li>
+      <strong>Por interés legítimo</strong> en mantener el servicio seguro y funcionando (artículo 6.1.f del RGPD):
+      los registros técnicos.
+    </li>
+    <li>
+      <strong>Por interés legítimo</strong> de tu grupo en invitar a otras personas (artículo 6.1.f del RGPD): el
+      correo de quien recibe una invitación, que se borra al aceptarla, rechazarla o caducar a los 7 días.
+    </li>
+  </ul>
+
+  <h2 id="quien-ve">Quién más los ve</h2>
+  <p>
+    <strong>Los miembros de tus grupos</strong> ven lo que compartes en cada grupo: tu nombre y correo, las tareas,
+    las citas, los adjuntos y, si decides compartirlos en ese grupo, tus turnos. Nadie de fuera del grupo los ve.
+  </p>
+  <p>
+    Para que Peary funcione usamos estos proveedores, que tratan los datos solo por cuenta nuestra (son
+    encargados del tratamiento) y con contrato:
+  </p>
+  <dl>
+    <dt>Microsoft</dt>
+    <dd>
+      Microsoft Entra External ID para crear la cuenta e iniciar sesión, y Microsoft Azure para el servidor, la base
+      de datos, los archivos adjuntos, la programación de recordatorios y los registros técnicos, en regiones de
+      Azure situadas en la Unión Europea.
+    </dd>
+    <dt>Google</dt>
+    <dd>
+      Firebase Cloud Messaging, para hacer llegar las notificaciones a tu móvil Android. El texto del aviso (por
+      ejemplo, el título de la tarea o de la cita y quién te la asignó) pasa por sus servidores.
+    </dd>
+    <dt>Cloudflare</dt>
+    <dd>Para servir esta web.</dd>
+  </dl>
+  <p>
+    Estas empresas tienen sede en Estados Unidos y pueden acceder a datos desde allí. Esas transferencias están
+    cubiertas por el Marco de Privacidad de Datos UE-EE. UU. (EU-US Data Privacy Framework), en el que están
+    certificadas, y por las cláusulas contractuales tipo de la Comisión Europea.
+  </p>
+
+  <h2 id="plazos">Cuánto tiempo los guardamos</h2>
+  <p>
+    Mientras tengas la cuenta. Cuando la eliminas, tus datos se borran de la base de datos en ese momento, y
+    desaparecen de las copias de seguridad y de los registros técnicos en un máximo de 30 días, cuando esas copias
+    caducan.
+  </p>
+  <p>
+    Los registros técnicos y las copias de seguridad se guardan un máximo de 30 días, tengas o no la cuenta.
+  </p>
+  <p>
+    Lo que creaste en grupos con más personas (tareas, citas y archivos adjuntos) se queda en el grupo, porque
+    también es suyo, pero <strong>sin tu nombre</strong>: aparece como «Cuenta eliminada». Los detalles están en
+    <a href="/eliminar-cuenta">Eliminar tu cuenta</a>.
+  </p>
+  <p>
+    También puedes borrar en cualquier momento cada tarea, cita, turno o archivo que hayas creado, o salir de un
+    grupo.
+  </p>
+
+  <h2 id="derechos">Tus derechos</h2>
+  <p>Puedes pedirnos en cualquier momento:</p>
+  <ul>
+    <li><strong>Acceso</strong>: saber qué datos tuyos tenemos y recibir una copia.</li>
+    <li><strong>Rectificación</strong>: corregir los que estén mal.</li>
+    <li><strong>Supresión</strong>: que los borremos (o eliminar tu cuenta tú mismo desde la app).</li>
+    <li><strong>Oposición</strong> y <strong>limitación</strong> del tratamiento.</li>
+    <li><strong>Portabilidad</strong>: recibir tus datos en un formato que puedas llevarte a otro servicio.</li>
+  </ul>
+  <p>
+    Escribe a <a href="mailto:privacidad@getpeary.com">privacidad@getpeary.com</a> desde el correo de tu cuenta, y
+    te contestamos en un máximo de un mes. Si crees que no hemos tratado bien tus datos, puedes reclamar ante la
+    Agencia Española de Protección de Datos en <a href="https://www.aepd.es">aepd.es</a>.
+  </p>
+
+  <h2 id="edad">Edad mínima</h2>
+  <p>
+    Para crear una cuenta en Peary tienes que tener al menos <strong>14 años</strong>, la edad a partir de la cual
+    puedes dar tu consentimiento en España (artículo 7 de la Ley Orgánica 3/2018 de Protección de Datos). Los niños
+    más pequeños pueden aparecer en Peary solo a través de la cuenta de un adulto de su familia (por ejemplo, en el
+    título de una cita) y con el consentimiento de sus padres.
+  </p>
+
+  <h2 id="web">Esta web</h2>
+  <p>
+    getpeary.com no usa cookies, no tiene analítica y no carga nada de otros sitios: ni fuentes, ni scripts, ni
+    vídeos. Cloudflare, que la sirve, trata tu dirección IP para entregarte las páginas y protegerlas de ataques.
+  </p>
+  <p>
+    Si nos escribes a <a href="mailto:hola@getpeary.com">hola@getpeary.com</a> o a
+    <a href="mailto:privacidad@getpeary.com">privacidad@getpeary.com</a>, usamos tu correo solo para contestarte.
+    Cloudflare nos reenvía esos mensajes, y los guardamos mientras sea necesario para atender tu petición.
+  </p>
+
+  <h2 id="cambios">Cambios en esta política</h2>
+  <p>
+    Si cambiamos lo que hace Peary con tus datos, actualizaremos esta página y la fecha de arriba, y si el cambio es
+    importante te lo diremos en la app o en esta web antes de que se aplique.
+  </p>
+</Legal>

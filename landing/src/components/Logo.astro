@@ -1,0 +1,16 @@
+---
+// Peary's mark: a pear with its leaf on a leaf-green tile. Decorative: the name is always written beside it.
+interface Props {
+  class?: string;
+}
+const { class: className } = Astro.props;
+---
+
+<svg class={className} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+  <rect width="64" height="64" rx="16" fill="#3B6B26"></rect>
+  <path
+    d="M32 17c-5 0-7.5 4-7.5 8.6 0 4.6-8.5 8.4-8.5 18.2C16 52.4 23.2 57 32 57s16-4.6 16-13.2c0-9.8-8.5-13.6-8.5-18.2C39.5 21 37 17 32 17Z"
+    fill="#CDEBB0"></path>
+  <path d="M32 18.5c0-4 1.2-7 3.6-9.5" fill="none" stroke="#E6EC9A" stroke-width="2.6" stroke-linecap="round"></path>
+  <path d="M35.2 12.6c3.6-5 9.4-6 13.3-4-2.4 4.6-8.2 6.6-13.3 4Z" fill="#E6EC9A"></path>
+</svg>

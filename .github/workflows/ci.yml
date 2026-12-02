@@ -115,3 +115,36 @@ jobs:
       - name: Build debug APK
         if: steps.app.outputs.exists == 'true'
         run: flutter build apk --debug --dart-define=DEMO=true
+
+  # The static site in landing/ (getpeary.com). Not a required check in the ruleset yet
+  landing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: landing
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: landing/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Check
+        run: npm run check
+
+      - name: Build
+        run: npm run build
+
+      # The site promises no trackers: fail if the build loads anything from another origin
+      - name: No third-party requests
+        run: npm run check:third-parties

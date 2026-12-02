@@ -35,6 +35,7 @@ contract are what keep us from stepping on each other.
 | Backend | Claude (lead) or a backend subagent | `src/`, `tests/`, `*.slnx` |
 | Infra and CI/CD | Claude (lead) | `infra/`, `.github/` |
 | Flutter app | Claude app subagents | `mobile/` |
+| Landing | Claude (lead) or a subagent | `landing/` |
 | Contract and docs | whoever needs the change, the owner approves | `docs/`, `AGENTS.md`, `README.md` |
 
 - Stay in your lane. If you need something from another lane, change the contract in `docs/api.md` in its own
@@ -105,6 +106,7 @@ docs/api.md                  HTTP contract between the API and the app
 docs/adr/                    architecture decision records
 docs/roadmap.md              phases and what is left out on purpose
 mobile/                      Flutter app
+landing/                     website for getpeary.com (Astro, Cloudflare Workers)
 ```
 
 ## Backend
@@ -143,3 +145,17 @@ mobile/                      Flutter app
 - Timestamps from the API are UTC; show them in local time.
 - Commands, from `mobile/`: `flutter pub get`, `dart run build_runner build --delete-conflicting-outputs`,
   `flutter analyze`, `flutter test`, `flutter run --dart-define=DEMO=true`.
+
+## Landing
+
+- `landing/` is the static Astro site served at `https://getpeary.com` from Cloudflare Workers static assets: the
+  home page and the legal pages Google Play links to (`/privacidad`, `/terminos`, `/eliminar-cuenta`). No SSR, no
+  UI framework, works without JavaScript. Site text in Spanish.
+- Commands, from `landing/`: `npm ci`, `npm run dev`, `npm run check`, `npm run build`, `npm run check:third-parties`.
+- Deploy: `.github/workflows/landing.yml` runs `wrangler deploy` when `landing/**` changes on `main`.
+- **No third-party requests**: no external fonts, scripts, analytics, cookies or embeds. `check:third-parties` fails
+  the build in CI otherwise.
+- **Any change to the data the app or the API collects updates `/privacidad` in the same PR.** The legal pages state
+  only what the code does.
+- The data controller's name and the two contact addresses (`hola@getpeary.com`, `privacidad@getpeary.com`) are
+  the only real personal data allowed in the repo, published there on purpose.

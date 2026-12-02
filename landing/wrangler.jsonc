@@ -1,0 +1,18 @@
+// Cloudflare Workers with static assets: serves dist/ as is, no server code.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "peary-landing",
+  "compatibility_date": "2026-11-26",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  },
+  // The getpeary.com zone lives in the same Cloudflare account; Cloudflare creates the DNS records and certificates
+  "routes": [
+    { "pattern": "getpeary.com", "custom_domain": true },
+    { "pattern": "www.getpeary.com", "custom_domain": true }
+  ],
+  // No *.workers.dev subdomain or preview URLs: the site only exists on its own domain
+  "workers_dev": false,
+  "preview_urls": false
+}
