@@ -471,6 +471,43 @@ void main() {
       expect(find.text('1/10'), findsOneWidget);
     });
 
+    testWidgets('says "Cuenta eliminada" for a deleted uploader',
+        (tester) async {
+      final repo = _FakeAttachmentsRepository(
+        initial: [
+          Attachment(
+            attachmentId: 'att-orphan',
+            fileName: 'volante-dentista.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 245760,
+            uploadedBy: null,
+            uploadedAt: DateTime.utc(2026, 12, 1, 18, 10),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          const Scaffold(
+            body: SingleChildScrollView(
+              child: TaskAttachmentsSection(
+                groupId: DemoStore.casaGroupId,
+                taskId: 'task-1',
+              ),
+            ),
+          ),
+          overrides: [
+            attachmentsRepositoryProvider.overrideWithValue(repo),
+            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Cuenta eliminada'), findsOneWidget);
+    });
+
     testWidgets('hides add button at 10 attachments', (tester) async {
       final repo = _FakeAttachmentsRepository(
         initial: [

@@ -43,8 +43,28 @@ void main() {
       expect(task.isDone, isFalse);
       expect(task.completedAt, isNull);
       expect(task.completedBy, isNull);
-      expect(task.createdBy.name, 'Roberto');
+      expect(task.createdBy?.name, 'Roberto');
       expect(task.createdAt, DateTime.utc(2026, 11, 25, 18, 10, 0));
+    });
+
+    test('a deleted account leaves createdBy and completedBy null', () {
+      final task = TaskItem.fromJson({
+        ...sampleTaskJson,
+        'status': 'done',
+        'completedAt': '2026-11-28T18:00:00Z',
+        'completedBy': null,
+        'createdBy': null,
+      });
+
+      expect(task.createdBy, isNull);
+      expect(task.createdBy.authorName, 'Cuenta eliminada');
+      expect(task.completedBy.authorName, 'Cuenta eliminada');
+    });
+
+    test('an author without a name is not a deleted account', () {
+      const author = TaskUserRef(userId: 'u', name: null);
+
+      expect(author.authorName, 'Sin nombre');
     });
 
     test('parses TasksPage and CompleteTaskResponse examples', () {

@@ -585,5 +585,50 @@ void main() {
       );
       expect(find.text('Guardar cambios'), findsOneWidget);
     });
+
+    testWidgets('says "Cuenta eliminada" for authors who deleted their account',
+        (tester) async {
+      final created = DateTime.utc(2026, 11, 20, 10, 0);
+      final repo = _RecordingTasksRepository(
+        existingTask: TaskItem(
+          taskId: 'task-orphan',
+          title: 'Cambiar las sábanas',
+          notes: null,
+          assignee: null,
+          dueDate: null,
+          dueTime: null,
+          recurrence: TaskRecurrence.none,
+          reminderMinutesBefore: null,
+          status: TaskStatus.done,
+          completedAt: DateTime.utc(2026, 11, 24, 18, 0),
+          completedBy: null,
+          createdBy: null,
+          createdAt: created,
+          updatedAt: created,
+        ),
+      );
+
+      await tester.pumpWidget(
+        _buildRouterApp(
+          tasksRepository: repo,
+          initialLocation: '/home/edit/task-orphan',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.textContaining('Completada por'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(
+        find.textContaining('Creada por Cuenta eliminada el'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Completada por Cuenta eliminada el'),
+        findsOneWidget,
+      );
+    });
   });
 }

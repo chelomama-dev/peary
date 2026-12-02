@@ -29,7 +29,7 @@ class Attachment {
   /// `image/jpeg`, `image/png`, `image/webp` or `application/pdf`.
   final String contentType;
   final int sizeBytes;
-  final TaskUserRef uploadedBy;
+  final TaskUserRef? uploadedBy;
   final DateTime uploadedAt;
 
   bool get isImage => contentType.startsWith('image/');

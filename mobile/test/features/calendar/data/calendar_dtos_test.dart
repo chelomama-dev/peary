@@ -165,6 +165,15 @@ void main() {
       expect(_roundTrip(event.toJson()), example);
     });
 
+    test('an event of a deleted account has no createdBy', () {
+      final json = {...example, 'createdBy': null};
+
+      final event = EventItem.fromJson(json);
+
+      expect(event.createdBy, isNull);
+      expect(_roundTrip(event.toJson()), json);
+    });
+
     test('create sends the example body', () {
       const request = CreateEventRequest(
         title: 'Cena en casa de los abuelos',

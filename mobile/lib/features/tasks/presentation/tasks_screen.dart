@@ -562,20 +562,17 @@ class _TaskCard extends StatelessWidget {
     final metaWidgets = <Widget>[];
     if (task.isDone) {
       final completedAt = task.completedAt;
-      final completedBy = task.completedBy?.displayName;
       final parts = <String>[
-        if (completedBy != null) 'Hecha por $completedBy',
+        'Hecha por ${task.completedBy.authorName}',
         if (completedAt != null) formatUtcTimestampLocal(completedAt),
       ];
-      if (parts.isNotEmpty) {
-        metaWidgets.add(
-          _MetaBadge(
-            icon: Icons.check_circle_outline,
-            label: parts.join(' · '),
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        );
-      }
+      metaWidgets.add(
+        _MetaBadge(
+          icon: Icons.check_circle_outline,
+          label: parts.join(' · '),
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      );
     } else if (task.dueDate != null) {
       metaWidgets.add(
         _MetaBadge(

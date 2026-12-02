@@ -647,7 +647,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
               const Divider(),
               const SizedBox(height: 8),
               Text(
-                'Creada por ${existingTask.createdBy.displayName} el ${formatUtcTimestampLocal(existingTask.createdAt)}',
+                'Creada por ${existingTask.createdBy.authorName} el ${formatUtcTimestampLocal(existingTask.createdAt)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -655,7 +655,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen>
               if (existingTask.completedAt != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Completada por ${existingTask.completedBy?.displayName ?? 'Sin nombre'} el ${formatUtcTimestampLocal(existingTask.completedAt!)}',
+                  'Completada por ${existingTask.completedBy.authorName} el ${formatUtcTimestampLocal(existingTask.completedAt!)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

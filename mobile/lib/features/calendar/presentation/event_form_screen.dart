@@ -12,7 +12,7 @@ import '../../../core/widgets/unsaved_changes_guard.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../me/data/me_repository.dart';
-import '../../tasks/data/task_dtos.dart' show PatchField;
+import '../../tasks/data/task_dtos.dart' show AuthorName, PatchField;
 import '../data/calendar_dates.dart';
 import '../data/calendar_formatting.dart';
 import '../data/calendar_providers.dart';
@@ -681,7 +681,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen>
               if (original != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Creada por ${original.createdBy.displayName}',
+                  'Creada por ${original.createdBy.authorName}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

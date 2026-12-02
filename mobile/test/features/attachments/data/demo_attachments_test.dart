@@ -49,7 +49,7 @@ void main() {
     expect(items.first.fileName, 'volante-dentista.pdf');
     expect(items.first.contentType, 'application/pdf');
     expect(items.first.sizeBytes, 245760);
-    expect(items.first.uploadedBy.displayName, 'Roberto');
+    expect(items.first.uploadedBy?.displayName, 'Roberto');
     expect(items.first.uploadedAt, DateTime.utc(2026, 12, 1, 18, 10));
     expect(items.last.contentType, 'image/jpeg');
     expect(store.getTask(_group, _dentist).attachmentCount, 2);
@@ -85,7 +85,7 @@ void main() {
 
     expect(created.contentType, 'application/pdf');
     expect(created.sizeBytes, 20);
-    expect(created.uploadedBy.userId, DemoStore.currentUserId);
+    expect(created.uploadedBy?.userId, DemoStore.currentUserId);
     expect(created.uploadedAt, DateTime.utc(2026, 12, 2, 9));
     expect(progress.last, 1.0);
     expect((await repo.list(_group, _bread)).single.fileName, 'ticket.pdf');
