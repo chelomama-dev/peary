@@ -41,7 +41,7 @@ class EventItem {
   /// Empty means it's for the whole group.
   final List<TaskUserRef> participants;
   final int? reminderMinutesBefore;
-  final TaskUserRef createdBy;
+  final TaskUserRef? createdBy;
   final DateTime createdAt;
   final DateTime updatedAt;
 

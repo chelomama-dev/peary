@@ -41,9 +41,17 @@ void main() {
     expect(attachment.fileName, 'volante-dentista.pdf');
     expect(attachment.contentType, 'application/pdf');
     expect(attachment.sizeBytes, 245760);
-    expect(attachment.uploadedBy.displayName, 'Roberto');
+    expect(attachment.uploadedBy?.displayName, 'Roberto');
     expect(attachment.uploadedAt, DateTime.utc(2026, 12, 1, 18, 10));
     expect(attachment.isImage, isFalse);
+  });
+
+  test('Attachment of a deleted account has no uploadedBy', () {
+    final attachment =
+        Attachment.fromJson({..._attachmentJson, 'uploadedBy': null});
+
+    expect(attachment.uploadedBy, isNull);
+    expect(attachment.uploadedBy.authorName, 'Cuenta eliminada');
   });
 
   test('Attachment tells photos from PDFs by content type', () {

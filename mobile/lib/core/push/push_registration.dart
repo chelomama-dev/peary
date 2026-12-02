@@ -102,6 +102,16 @@ class PushRegistration {
     }).timeout(_signOutTimeout, onTimeout: () => givenUp = true);
   }
 
+  /// Stops sending to the API without calling it again, and waits for what is
+  /// already on its way, so it can't arrive after the account is deleted.
+  /// [signOutFailed] undoes it.
+  Future<void> suspend() async {
+    if (_messaging.platform == null) return;
+    _signingOut = true;
+    _endSession();
+    await _api.timeout(_signOutTimeout, onTimeout: () {});
+  }
+
   /// The user is still signed in after all: the next [register] works again.
   void signOutFailed() => _signingOut = false;
 

@@ -300,7 +300,7 @@ void main() {
       expect(completion.next, isNotNull);
       expect(completion.next!.dueDate, '2026-12-02');
       expect(completion.next!.isDone, isFalse);
-      expect(completion.next!.createdBy.userId, created.createdBy.userId);
+      expect(completion.next!.createdBy?.userId, created.createdBy?.userId);
 
       // Completing an already done task returns 409 with Spanish detail.
       await expectLater(
@@ -443,7 +443,7 @@ void main() {
         DemoStore.casaGroupId,
         '22222222-2222-4222-8222-222222222222',
       );
-      expect(luciaCreated.next!.createdBy.userId, DemoStore.luciaUserId);
+      expect(luciaCreated.next!.createdBy?.userId, DemoStore.luciaUserId);
 
       // 4. Reopen + complete again reuses the first next task (no duplicate).
       final firstNextId = lateCompletion.next!.taskId;

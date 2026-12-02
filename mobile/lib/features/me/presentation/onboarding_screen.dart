@@ -9,6 +9,7 @@ import '../../invitations/data/invitation_dtos.dart';
 import '../../invitations/presentation/pending_invitation_card.dart';
 import '../data/me_dtos.dart';
 import '../data/me_repository.dart';
+import 'delete_account_action.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -111,6 +112,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             icon: const Icon(Icons.logout),
             onPressed: () => confirmAndSignOut(context, ref),
           ),
+          const AccountMenuButton(),
         ],
       ),
       body: meAsync.when(

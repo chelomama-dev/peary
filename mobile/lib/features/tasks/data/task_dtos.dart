@@ -63,6 +63,12 @@ class TaskUserRef {
   Map<String, dynamic> toJson() => _$TaskUserRefToJson(this);
 }
 
+/// The author of something (`createdBy`, `completedBy`, `uploadedBy`), who is
+/// `null` once they delete their account.
+extension AuthorName on TaskUserRef? {
+  String get authorName => this?.displayName ?? 'Cuenta eliminada';
+}
+
 @JsonSerializable()
 class TaskItem {
   const TaskItem({
@@ -106,7 +112,7 @@ class TaskItem {
   final TaskStatus status;
   final DateTime? completedAt;
   final TaskUserRef? completedBy;
-  final TaskUserRef createdBy;
+  final TaskUserRef? createdBy;
   final DateTime createdAt;
   final DateTime updatedAt;
 

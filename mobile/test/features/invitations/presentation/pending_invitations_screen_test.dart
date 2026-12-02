@@ -19,6 +19,9 @@ import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 
 class _ConfigurableMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _ConfigurableMeRepository({
     required this.onGetMe,
     this.onAcceptInvitation,

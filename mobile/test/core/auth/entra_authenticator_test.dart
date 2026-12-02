@@ -258,6 +258,68 @@ void main() {
       expect(storage.session?.idToken, 'id-1');
     });
 
+    group('a pending account deletion', () {
+      setUp(() {
+        storage.session = StoredAuthSession(
+          accessToken: 'access-1',
+          refreshToken: 'refresh-1',
+          idToken: 'id-1',
+          expiresAtUtc: currentTime.add(const Duration(hours: 1)),
+        );
+      });
+
+      test('is stored with the session and survives a restart', () async {
+        await authenticator.setAccountDeletionPending(true);
+        final restarted = EntraAuthenticator(
+          config: entraConfig,
+          oidcClient: oidcClient,
+          tokenStorage: _InMemoryTokenStorage()
+            ..session = StoredAuthSession.fromJson(storage.session!.toJson()),
+          now: () => currentTime,
+        );
+
+        expect(await restarted.isAccountDeletionPending(), isTrue);
+        expect(await restarted.getAccessToken(), 'access-1');
+      });
+
+      test('can be cleared', () async {
+        await authenticator.setAccountDeletionPending(true);
+        await authenticator.setAccountDeletionPending(false);
+
+        expect(await authenticator.isAccountDeletionPending(), isFalse);
+        expect(storage.session?.deletionPending, isFalse);
+      });
+
+      test('is kept across a refresh', () async {
+        await authenticator.setAccountDeletionPending(true);
+        oidcClient.onRefresh = ({
+          required clientId,
+          required redirectUrl,
+          required discoveryUrl,
+          required refreshToken,
+          required scopes,
+        }) async =>
+            OidcTokenResult(
+              accessToken: 'fresh-access',
+              accessTokenExpirationDateTime:
+                  currentTime.add(const Duration(hours: 1)),
+            );
+
+        expect(
+          await authenticator.getAccessToken(forceRefresh: true),
+          'fresh-access',
+        );
+        expect(storage.session?.deletionPending, isTrue);
+      });
+
+      test('goes with the session', () async {
+        await authenticator.setAccountDeletionPending(true);
+        await authenticator.clearLocalSession();
+
+        expect(await authenticator.isAccountDeletionPending(), isFalse);
+      });
+    });
+
     test('forceRefresh deduplicates concurrent refresh requests', () async {
       storage.session = StoredAuthSession(
         accessToken: 'valid-access',

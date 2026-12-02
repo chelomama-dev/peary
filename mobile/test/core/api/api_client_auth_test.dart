@@ -11,6 +11,12 @@ import 'package:peary/core/auth/authenticator.dart';
 import 'package:peary/core/config.dart';
 
 class _ScriptedAuthenticator implements Authenticator {
+  @override
+  Future<void> setAccountDeletionPending(bool pending) async {}
+
+  @override
+  Future<bool> isAccountDeletionPending() async => false;
+
   _ScriptedAuthenticator({
     required this.onGetAccessToken,
   });

@@ -20,6 +20,9 @@ import 'package:peary/features/tasks/presentation/tasks_screen.dart';
 
 class _StubMeRepository implements MeRepository {
   @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
+  @override
   Future<MeResponse> getMe() async => const MeResponse(
         userId: DemoStore.currentUserId,
         name: 'Roberto',
@@ -286,6 +289,29 @@ void main() {
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('Cargando tareas…'), findsOneWidget);
+  });
+
+  testWidgets('says who did a task was "Cuenta eliminada" once deleted', (
+    tester,
+  ) async {
+    final repo = _ConfigurableTasksRepository(
+      onListTasks: ({required status, assignee, cursor}) async => TasksPage(
+        items: [
+          _sampleTask(
+            id: 'done-1',
+            title: 'Cambiar las sábanas',
+            status: TaskStatus.done,
+            completedAt: DateTime.utc(2026, 11, 24, 18, 0),
+          ),
+        ],
+        nextCursor: null,
+      ),
+    );
+
+    await tester.pumpWidget(_buildTestApp(tasksRepository: repo));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Hecha por Cuenta eliminada'), findsOneWidget);
   });
 
   testWidgets('shows empty state when there are no open tasks', (tester) async {

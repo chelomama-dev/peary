@@ -152,6 +152,12 @@ class ApiException implements Exception {
   }
 }
 
+/// A request that may or may not have been handled: it was sent, or may have
+/// been, and no answer came back (lost connection, timeout, cancelled).
+class ApiOutcomeUnknownException extends ApiException {
+  const ApiOutcomeUnknownException({required super.message});
+}
+
 /// Returns a Spanish message suitable for UI display from any thrown error.
 ///
 /// Per `docs/api.md`, 409 Conflict responses carry a user-facing Spanish

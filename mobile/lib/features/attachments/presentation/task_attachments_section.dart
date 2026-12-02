@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';
+import '../../tasks/data/task_dtos.dart' show AuthorName;
 import '../data/attachment_dtos.dart';
 import '../data/attachment_picker.dart';
 import 'attachment_photo_viewer_screen.dart';
@@ -274,7 +275,7 @@ class _AttachmentTile extends StatelessWidget {
     final theme = Theme.of(context);
     final subtitle = [
       formatAttachmentSize(attachment.sizeBytes),
-      attachment.uploadedBy.displayName,
+      attachment.uploadedBy.authorName,
       formatUtcTimestampLocal(attachment.uploadedAt),
     ].join(' · ');
 

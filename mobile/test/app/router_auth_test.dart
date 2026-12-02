@@ -20,6 +20,12 @@ import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
 
 class _ConfigurableAuthenticator implements Authenticator {
+  @override
+  Future<void> setAccountDeletionPending(bool pending) async {}
+
+  @override
+  Future<bool> isAccountDeletionPending() async => false;
+
   _ConfigurableAuthenticator({
     this._signedIn = false,
     this.onSignIn,
@@ -63,6 +69,9 @@ class _ConfigurableAuthenticator implements Authenticator {
 }
 
 class _CountingMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _CountingMeRepository(this._inner);
 
   final MeRepository _inner;
@@ -609,6 +618,9 @@ void main() {
 }
 
 class _CallbackMeRepository implements MeRepository {
+  @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
   _CallbackMeRepository({required this.onGetMe});
 
   final Future<MeResponse> Function() onGetMe;

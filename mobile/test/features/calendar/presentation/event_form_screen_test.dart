@@ -14,6 +14,17 @@ import 'calendar_test_app.dart';
 
 const _tutoriaId = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
 
+/// The demo event, as if whoever created it had deleted their account.
+class _OrphanEventsRepository extends _RecordingEventsRepository {
+  _OrphanEventsRepository(super.store);
+
+  @override
+  Future<EventItem> getEvent(String groupId, String eventId) async {
+    final event = await super.getEvent(groupId, eventId);
+    return EventItem.fromJson({...event.toJson(), 'createdBy': null});
+  }
+}
+
 class _RecordingEventsRepository extends DemoEventsRepository {
   _RecordingEventsRepository(super.store);
 
@@ -161,6 +172,22 @@ void main() {
     await _save(tester, 'Guardar cita');
     expect(find.text('Escribe un título para la cita.'), findsOneWidget);
     expect(events.created, isEmpty);
+  });
+
+  testWidgets('says "Cuenta eliminada" for a deleted creator', (tester) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(
+      _app(
+        store,
+        _OrphanEventsRepository(store),
+        location: '/groups/${DemoStore.casaGroupId}/events/$_tutoriaId',
+      ),
+    );
+    await _open(tester);
+
+    final line = find.text('Creada por Cuenta eliminada');
+    await tester.ensureVisible(line);
+    expect(line, findsOneWidget);
   });
 
   testWidgets('shows the API message when saving fails', (tester) async {

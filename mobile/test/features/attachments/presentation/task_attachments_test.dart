@@ -221,6 +221,9 @@ class _FakePdfOpener implements PdfOpener {
 
 class _FakeMeRepository implements MeRepository {
   @override
+  Future<void> deleteAccount() => throw UnimplementedError();
+
+  @override
   Future<MeResponse> getMe() async => const MeResponse(
         userId: DemoStore.currentUserId,
         name: 'Roberto',
@@ -347,6 +350,12 @@ class _FakeTasksRepository implements TasksRepository {
 }
 
 class _FakeAuthenticator implements Authenticator {
+  @override
+  Future<void> setAccountDeletionPending(bool pending) async {}
+
+  @override
+  Future<bool> isAccountDeletionPending() async => false;
+
   bool signedIn = true;
 
   @override
@@ -469,6 +478,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('volante-dentista.pdf'), findsOneWidget);
       expect(find.text('1/10'), findsOneWidget);
+    });
+
+    testWidgets('says "Cuenta eliminada" for a deleted uploader',
+        (tester) async {
+      final repo = _FakeAttachmentsRepository(
+        initial: [
+          Attachment(
+            attachmentId: 'att-orphan',
+            fileName: 'volante-dentista.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 245760,
+            uploadedBy: null,
+            uploadedAt: DateTime.utc(2026, 12, 1, 18, 10),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          const Scaffold(
+            body: SingleChildScrollView(
+              child: TaskAttachmentsSection(
+                groupId: DemoStore.casaGroupId,
+                taskId: 'task-1',
+              ),
+            ),
+          ),
+          overrides: [
+            attachmentsRepositoryProvider.overrideWithValue(repo),
+            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Cuenta eliminada'), findsOneWidget);
     });
 
     testWidgets('hides add button at 10 attachments', (tester) async {
