@@ -324,7 +324,7 @@ void main() {
     expect(find.text(_deletedNotice), findsOneWidget);
   });
 
-  testWidgets('over HTTP, the app asks nothing more after DELETE /api/me', (
+  testWidgets('over HTTP, nothing reaches the API after DELETE /api/me', (
     tester,
   ) async {
     final api = AccountApi();
@@ -356,8 +356,25 @@ void main() {
     await openGroupTab(tester);
     expect(api.requests, contains('PUT /api/me/devices/install-1'));
     await chooseDeleteAccount(tester);
+    // Coming back to the app just before: its GET /api/me is on its way, and
+    // will be refused with a 401 that the app would retry.
+    final meGate = api.meGate = Completer<void>();
+    api.expireNextMe = true;
+    resume(tester);
+    await tester.pump();
+    api.requests.clear();
+    final deleteGate = api.deleteGate = Completer<void>();
 
     await tester.tap(find.text('Eliminar mi cuenta'));
+    await tester.pump();
+    meGate.complete();
+    await tester.pump();
+    await tester.pump();
+    // Meanwhile a new FID arrives and the app comes back to the foreground.
+    messaging.registered.add('fid-2');
+    resume(tester);
+    await tester.pump();
+    deleteGate.complete();
     await tester.pumpAndSettle();
     // Back from the browser's Custom Tab, still ending the Entra session.
     resume(tester);
@@ -369,10 +386,7 @@ void main() {
     resume(tester);
     await tester.pumpAndSettle();
 
-    expect(
-      api.requests.sublist(api.requests.indexOf('DELETE /api/me')),
-      ['DELETE /api/me'],
-    );
+    expect(api.requests, ['DELETE /api/me']);
     expect(find.text(_deletedNotice), findsOneWidget);
     expect(storage.session, isNull);
     expect(messaging.unregistrations, 1);
