@@ -1,0 +1,255 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:peary/core/api/api_client.dart';
+import 'package:peary/core/api/api_exception.dart';
+import 'package:peary/core/auth/auth_state.dart';
+import 'package:peary/core/auth/authenticator.dart';
+import 'package:peary/core/config.dart';
+import 'package:peary/core/push/devices_repository.dart';
+import 'package:peary/core/push/push_messaging.dart';
+import 'package:peary/core/push/push_registration.dart';
+import 'package:peary/core/push/push_store.dart';
+import 'package:peary/features/attachments/data/attachment_cache.dart';
+import 'package:peary/features/calendar/data/calendar_providers.dart';
+import 'package:peary/features/groups/data/groups_repository.dart';
+import 'package:peary/features/invitations/data/invitations_repository.dart';
+import 'package:peary/features/me/data/me_repository.dart';
+import 'package:peary/features/tasks/data/tasks_repository.dart';
+
+import '../../support/account_api.dart';
+import '../../support/fake_push.dart';
+
+/// After `DELETE /api/me`, any call with the token that is still valid would
+/// create the user again (docs/api.md, "Delete my account").
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const signedOut = AuthState(status: AuthStatus.signedOut);
+  const deleted = AuthState(
+    status: AuthStatus.signedOut,
+    accountDeleted: true,
+  );
+
+  late AccountApi api;
+  late AccountOidc oidc;
+  late MemoryTokenStorage storage;
+  late FakePushMessaging messaging;
+  late ProviderContainer container;
+
+  AuthController controller() => container.read(authStateProvider.notifier);
+  AuthState? authState() => container.read(authStateProvider).value;
+  PushRegistration push() => container.read(pushRegistrationProvider);
+
+  /// Signed in with a group on screen, as in the app: everything that could
+  /// ask the API again is being listened to.
+  Future<void> start({bool registerPush = true}) async {
+    api = AccountApi();
+    oidc = AccountOidc();
+    storage = MemoryTokenStorage();
+    messaging = FakePushMessaging();
+    final authenticator = signedInAuthenticator(storage, oidc);
+    container = ProviderContainer(
+      retry: (retryCount, error) => null,
+      overrides: [
+        appConfigProvider.overrideWithValue(
+          const AppConfig(apiBaseUrl: 'http://api.test', demoMode: false),
+        ),
+        authenticatorProvider.overrideWithValue(authenticator),
+        dioProvider.overrideWith(
+          (ref) => createDio(
+            baseUrl: 'http://api.test',
+            authenticator: authenticator,
+            isClosed: () => ref.read(apiGateProvider).isClosed,
+            onUnauthorized: () =>
+                ref.read(authStateProvider.notifier).handleSessionExpired(),
+            httpClientAdapter: api,
+          ),
+        ),
+        pushMessagingProvider.overrideWithValue(messaging),
+        pushStoreProvider.overrideWithValue(InMemoryPushStore()),
+        attachmentCacheProvider.overrideWithValue(const NoAttachmentCache()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authStateProvider.future);
+    for (final provider in [
+      meProvider,
+      currentGroupProvider,
+      groupInvitationsProvider,
+      tasksListProvider,
+      myShiftTypesProvider,
+    ]) {
+      container.listen(provider, (_, _) {});
+    }
+    await pumpEventQueue();
+    if (registerPush) {
+      await push().register();
+      await pumpEventQueue();
+    }
+    api.requests.clear();
+  }
+
+  test('signOutAfterAccountDeletion makes no API call', () async {
+    await start();
+
+    await controller().signOutAfterAccountDeletion();
+    await pumpEventQueue();
+
+    expect(api.requests, isEmpty);
+    expect(oidc.endedSessions, ['id-1']);
+    expect(storage.session, isNull);
+    expect(authState(), deleted);
+    // Push is only undone on the phone: the server already dropped the device.
+    expect(messaging.unregistrations, 1);
+  });
+
+  test('nothing reaches the API afterwards either', () async {
+    await start();
+    await controller().signOutAfterAccountDeletion();
+
+    await container.read(meProvider.notifier).refresh();
+    await expectLater(
+      container.read(devicesRepositoryProvider).unregister('install-1'),
+      throwsA(isA<ApiException>()),
+    );
+    await pumpEventQueue();
+
+    expect(api.requests, isEmpty);
+  });
+
+  test('deleteAccount sends DELETE /api/me and nothing else', () async {
+    await start();
+
+    await controller().deleteAccount();
+    await pumpEventQueue();
+
+    expect(api.requests, ['DELETE /api/me']);
+    expect(storage.session, isNull);
+    expect(authState(), deleted);
+  });
+
+  test('a 404 means it is already deleted', () async {
+    await start();
+    api.deleteStatus = 404;
+
+    await controller().deleteAccount();
+    await pumpEventQueue();
+
+    expect(api.requests, ['DELETE /api/me']);
+    expect(authState(), deleted);
+  });
+
+  test('a failed deletion keeps the session, with the API and push working', () async {
+    await start();
+    api.deleteStatus = 500;
+    final states = <AuthState?>[];
+    container.listen(authStateProvider, (_, next) => states.add(next.value));
+
+    await expectLater(
+      controller().deleteAccount(),
+      throwsA(isA<ApiException>()),
+    );
+    api.requests.clear();
+    await container.read(meProvider.notifier).refresh();
+    await push().register();
+    await pumpEventQueue();
+
+    expect(states, isEmpty);
+    expect(storage.session, isNotNull);
+    expect(oidc.endedSessions, isEmpty);
+    expect(api.requests, contains('GET /api/me'));
+    expect(api.requests, contains('PUT /api/me/devices/install-1'));
+  });
+
+  test('nothing else is sent while the account is being deleted', () async {
+    await start();
+    final gate = api.deleteGate = Completer<void>();
+
+    final done = controller().deleteAccount();
+    await pumpEventQueue();
+    // The app comes back to the foreground, a new FID arrives.
+    await container.read(meProvider.notifier).refresh();
+    messaging.registered.add('fid-2');
+    await pumpEventQueue();
+    expect(api.requests, ['DELETE /api/me']);
+
+    gate.complete();
+    await done;
+    await pumpEventQueue();
+    expect(api.requests, ['DELETE /api/me']);
+  });
+
+  test('waits for a registration on its way before deleting', () async {
+    await start(registerPush: false);
+    final gate = api.deviceGate = Completer<void>();
+    await push().register();
+    await pumpEventQueue();
+    expect(api.requests, ['PUT /api/me/devices/install-1']);
+
+    final done = controller().deleteAccount();
+    await pumpEventQueue();
+    // Sent now, it could be handled before the registration.
+    expect(api.requests, hasLength(1));
+
+    gate.complete();
+    await done;
+    expect(api.requests, ['PUT /api/me/devices/install-1', 'DELETE /api/me']);
+  });
+
+  test('a request refused with 401 meanwhile is not sent again', () async {
+    await start();
+    final meGate = api.meGate = Completer<void>();
+    api.expireNextMe = true;
+    final refresh = container.read(meProvider.notifier).refresh();
+    await pumpEventQueue();
+    final deleteGate = api.deleteGate = Completer<void>();
+
+    final done = controller().deleteAccount();
+    await pumpEventQueue();
+    meGate.complete();
+    await refresh;
+    deleteGate.complete();
+    await done;
+
+    expect(api.requests, ['GET /api/me', 'DELETE /api/me']);
+  });
+
+  test('the session is over before the browser comes back', () async {
+    await start();
+    final gate = oidc.endSessionGate = Completer<void>();
+
+    final done = controller().deleteAccount();
+    await pumpEventQueue();
+
+    expect(authState(), signedOut);
+    expect(storage.session, isNull);
+
+    gate.complete();
+    await done;
+    expect(authState(), deleted);
+  });
+
+  test('a browser that fails to end the session changes nothing', () async {
+    await start();
+    oidc.endSessionError = StateError('unmapped');
+
+    await expectLater(controller().deleteAccount(), completes);
+
+    expect(authState(), deleted);
+    expect(storage.session, isNull);
+  });
+
+  test('signing in again opens the API', () async {
+    await start();
+    await controller().deleteAccount();
+    api.requests.clear();
+
+    await controller().signIn();
+    await pumpEventQueue();
+
+    expect(authState()?.isSignedIn, isTrue);
+    expect(api.requests, contains('GET /api/me'));
+  });
+}

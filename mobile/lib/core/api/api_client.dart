@@ -11,6 +11,16 @@ import 'api_exception.dart';
 
 const String _authRetriedExtraKey = '_pearyAuthRetried';
 const String _bestEffortAuthExtraKey = '_pearyBestEffortAuth';
+const String _endsAccountExtraKey = '_pearyEndsAccount';
+
+/// Closed from the moment the account is being deleted until somebody signs in
+/// again: a call with the deleted user's token, still valid for a while, would
+/// create them anew (docs/api.md, "Delete my account").
+class ApiGate {
+  bool isClosed = false;
+}
+
+final apiGateProvider = Provider<ApiGate>((ref) => ApiGate());
 
 /// A file of up to 10 MB on a slow network: dio's send timeout covers the whole
 /// body, and the answer comes once the server has stored it.
@@ -29,6 +39,7 @@ Dio createDio({
   required String baseUrl,
   required Authenticator authenticator,
   Future<void> Function()? onUnauthorized,
+  bool Function()? isClosed,
   HttpClientAdapter? httpClientAdapter,
 }) {
   final dio = Dio(
@@ -47,9 +58,27 @@ Dio createDio({
     dio.httpClientAdapter = httpClientAdapter;
   }
 
+  /// Only the request that deletes the account gets through a closed API.
+  bool refuse(RequestOptions options, RequestInterceptorHandler handler) {
+    if (isClosed?.call() != true ||
+        options.extra[_endsAccountExtraKey] == true) {
+      return false;
+    }
+    handler.reject(
+      DioException(
+        requestOptions: options,
+        error: const ApiException(
+          message: 'La cuenta se está eliminando o ya no existe.',
+        ),
+      ),
+    );
+    return true;
+  }
+
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) async {
+        if (refuse(options, handler)) return;
         if (options.extra[_authRetriedExtraKey] == true) {
           handler.next(options);
           return;
@@ -74,6 +103,8 @@ Dio createDio({
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
+          // It may have closed while the token was being fetched.
+          if (refuse(options, handler)) return;
           handler.next(options);
         } on AuthException catch (error) {
           handler.reject(
@@ -328,16 +359,22 @@ class ApiClient {
     }
   }
 
+  /// [endsAccount] marks the request that deletes the account, the only one
+  /// sent while [ApiGate] is closed.
   Future<void> deleteNoContent(
     String path, {
     bool bestEffortAuth = false,
+    bool endsAccount = false,
   }) async {
     return _guard(() async {
       await dio.delete<void>(
         path,
-        options: bestEffortAuth
-            ? Options(extra: const {_bestEffortAuthExtraKey: true})
-            : null,
+        options: Options(
+          extra: {
+            if (bestEffortAuth) _bestEffortAuthExtraKey: true,
+            if (endsAccount) _endsAccountExtraKey: true,
+          },
+        ),
       );
     });
   }
@@ -365,9 +402,11 @@ class ApiClient {
 final dioProvider = Provider<Dio>((ref) {
   final config = ref.watch(appConfigProvider);
   final authenticator = ref.watch(authenticatorProvider);
+  final gate = ref.watch(apiGateProvider);
   return createDio(
     baseUrl: config.apiBaseUrl,
     authenticator: authenticator,
+    isClosed: () => gate.isClosed,
     onUnauthorized: () =>
         ref.read(authStateProvider.notifier).handleSessionExpired(),
   );

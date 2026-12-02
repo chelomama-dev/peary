@@ -45,7 +45,7 @@ class HttpMeRepository implements MeRepository {
   @override
   Future<void> deleteAccount() async {
     try {
-      await _client.deleteNoContent('/api/me');
+      await _client.deleteNoContent('/api/me', endsAccount: true);
     } on ApiException catch (error) {
       if (!error.isNotFound) rethrow;
     }

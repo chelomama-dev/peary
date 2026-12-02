@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/attachments/data/attachment_session.dart';
@@ -6,6 +9,7 @@ import '../../features/groups/data/groups_repository.dart';
 import '../../features/invitations/data/invitations_repository.dart';
 import '../../features/me/data/me_repository.dart';
 import '../../features/tasks/data/tasks_repository.dart';
+import '../api/api_client.dart';
 import '../push/push_registration.dart';
 import 'authenticator.dart';
 
@@ -27,10 +31,14 @@ class AuthState {
   const AuthState({
     required this.status,
     this.sessionExpired = false,
+    this.accountDeleted = false,
   });
 
   final AuthStatus status;
   final bool sessionExpired;
+
+  /// Signed out because the account was just deleted.
+  final bool accountDeleted;
 
   bool get isSignedIn => status == AuthStatus.signedIn;
 
@@ -39,14 +47,16 @@ class AuthState {
       identical(this, other) ||
       other is AuthState &&
           status == other.status &&
-          sessionExpired == other.sessionExpired;
+          sessionExpired == other.sessionExpired &&
+          accountDeleted == other.accountDeleted;
 
   @override
-  int get hashCode => Object.hash(status, sessionExpired);
+  int get hashCode => Object.hash(status, sessionExpired, accountDeleted);
 }
 
 class AuthController extends AsyncNotifier<AuthState> {
   Future<void>? _signOutInFlight;
+  Future<void>? _deletionInFlight;
 
   @override
   Future<AuthState> build() async {
@@ -72,16 +82,19 @@ class AuthController extends AsyncNotifier<AuthState> {
       return false;
     }
     if (!ref.mounted) return false;
+    // A browser still ending a deleted account's session is not this one's.
+    _signOutInFlight = null;
+    ref.read(apiGateProvider).isClosed = false;
     ref.invalidate(meProvider, asReload: true);
     state = const AsyncData(AuthState(status: AuthStatus.signedIn));
     return true;
   }
 
   /// Signs the current user out and clears in-memory user/group state.
-  Future<void> signOut() {
-    final existing = _signOutInFlight;
-    if (existing != null) return existing;
-    final future = _performSignOut();
+  Future<void> signOut() =>
+      _signOutInFlight ?? _trackSignOut(_performSignOut());
+
+  Future<void> _trackSignOut(Future<void> future) {
     _signOutInFlight = future;
     return future.whenComplete(() {
       if (identical(_signOutInFlight, future)) {
@@ -110,6 +123,62 @@ class AuthController extends AsyncNotifier<AuthState> {
     }
     if (!ref.mounted) return;
     _clearUserSessionState(sessionExpired: false);
+  }
+
+  /// Deletes the account and signs out. Throws if it could not be deleted: the
+  /// user is then still signed in.
+  Future<void> deleteAccount() {
+    return _deletionInFlight ??= _performDeletion().whenComplete(
+      () => _deletionInFlight = null,
+    );
+  }
+
+  Future<void> _performDeletion() async {
+    final gate = ref.read(apiGateProvider);
+    final push = ref.read(pushRegistrationProvider);
+    // Nothing else may be handled after the deletion, so nothing else is sent.
+    gate.isClosed = true;
+    try {
+      ref.read(attachmentSessionProvider).end();
+      await push.suspend();
+      await ref.read(meRepositoryProvider).deleteAccount();
+    } catch (_) {
+      gate.isClosed = false;
+      push.signOutFailed();
+      rethrow;
+    }
+    await signOutAfterAccountDeletion();
+  }
+
+  /// Signs out once the account is gone from the server, without a single call
+  /// to the API: it would create the user again. Ends the Entra session and
+  /// forgets everything on this phone, its push registration included.
+  Future<void> signOutAfterAccountDeletion() {
+    ref.read(apiGateProvider).isClosed = true;
+    return _trackSignOut(_performSignOutAfterDeletion());
+  }
+
+  Future<void> _performSignOutAfterDeletion() async {
+    final authenticator = ref.read(authenticatorProvider);
+    final push = ref.read(pushRegistrationProvider);
+    ref.read(attachmentSessionProvider).end();
+    final idTokenHint = await authenticator.currentIdToken();
+    // The token goes first: whatever asks from here on has nothing to send.
+    await authenticator.clearLocalSession();
+    if (!ref.mounted) return;
+    _clearUserSessionState(sessionExpired: false);
+    unawaited(push.release());
+    try {
+      await authenticator.signOut(idTokenHint: idTokenHint);
+    } catch (error) {
+      // Nothing to retry: the account is gone and the phone has forgotten it.
+      debugPrint('End session failed: ${error.runtimeType}');
+    }
+    // Said once the browser is gone, unless somebody has signed in meanwhile.
+    if (!ref.mounted || state.value?.status != AuthStatus.signedOut) return;
+    state = const AsyncData(
+      AuthState(status: AuthStatus.signedOut, accountDeleted: true),
+    );
   }
 
   /// Transitions the app to signed-out after an unrecoverable HTTP 401.
