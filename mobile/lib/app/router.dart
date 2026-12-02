@@ -16,6 +16,7 @@ import '../features/groups/presentation/group_screen.dart';
 import '../features/invitations/presentation/pending_invitations_screen.dart';
 import '../features/me/data/me_dtos.dart';
 import '../features/me/data/me_repository.dart';
+import '../features/me/presentation/delete_account_action.dart';
 import '../features/me/presentation/onboarding_screen.dart';
 import '../features/tasks/presentation/task_form_screen.dart';
 import '../features/tasks/presentation/tasks_screen.dart';
@@ -307,6 +308,7 @@ class _StartupErrorScreen extends ConsumerWidget {
             icon: const Icon(Icons.logout),
             onPressed: () => confirmAndSignOut(context, ref),
           ),
+          const AccountMenuButton(),
         ],
       ),
       body: ErrorView(

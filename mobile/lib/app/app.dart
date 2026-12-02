@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/api/api_client.dart';
 import '../core/api/api_exception.dart';
 import '../core/auth/auth_state.dart';
 import '../features/me/data/me_repository.dart';
@@ -39,6 +40,8 @@ class _PearyAppState extends ConsumerState<PearyApp> {
   Future<void> _onAppResumed() async {
     final auth = ref.read(authStateProvider).value;
     if (auth == null || !auth.isSignedIn) return;
+    // The account is being deleted: there is nothing to ask for.
+    if (ref.read(apiGateProvider).isClosed) return;
     final current = ref.read(meProvider);
     if (current.isLoading) return;
     final hadValue = current.hasValue;
@@ -54,6 +57,18 @@ class _PearyAppState extends ConsumerState<PearyApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    // Here and not on the sign-in screen: it is said once, when it happens.
+    ref.listen(authStateProvider, (previous, next) {
+      if (next.value?.accountDeleted != true ||
+          previous?.value?.accountDeleted == true) {
+        return;
+      }
+      _scaffoldMessengerKey.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Tu cuenta se ha eliminado')),
+        );
+    });
     return PushHost(
       router: router,
       messengerKey: _scaffoldMessengerKey,

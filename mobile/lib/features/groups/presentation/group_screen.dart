@@ -15,6 +15,7 @@ import '../../invitations/data/invitations_repository.dart';
 import '../../invitations/presentation/pending_invitation_card.dart';
 import '../../me/data/me_dtos.dart';
 import '../../me/data/me_repository.dart';
+import '../../me/presentation/delete_account_action.dart';
 import '../data/group_dtos.dart';
 import '../data/groups_repository.dart';
 import 'group_switcher.dart';
@@ -27,6 +28,7 @@ enum _MemberAction {
 
 enum _GroupMenuAction {
   signOut,
+  deleteAccount,
 }
 
 class GroupScreen extends ConsumerStatefulWidget {
@@ -381,6 +383,8 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
               switch (action) {
                 case _GroupMenuAction.signOut:
                   confirmAndSignOut(context, ref);
+                case _GroupMenuAction.deleteAccount:
+                  confirmAndDeleteAccount(context);
               }
             },
             itemBuilder: (_) => const [
@@ -392,6 +396,10 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
                   leading: Icon(Icons.logout),
                   title: Text('Cerrar sesión'),
                 ),
+              ),
+              PopupMenuItem(
+                value: _GroupMenuAction.deleteAccount,
+                child: DeleteAccountMenuLabel(),
               ),
             ],
           ),
