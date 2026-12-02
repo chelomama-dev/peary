@@ -27,7 +27,8 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
     public static readonly string Audience = Guid.NewGuid().ToString();
 
     private readonly MsSqlContainer _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
-    private readonly AzuriteContainer _azurite = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:latest").Build();
+    // Pinned so a new release can't change what the tests run against. 3.38.0: the newest tag on 2026-12-02
+    private readonly AzuriteContainer _azurite = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:3.38.0").Build();
 
     /// <summary>The throwaway Blob Storage (Azurite), for tests that talk to it themselves.</summary>
     public string BlobStorageConnectionString => _azurite.GetConnectionString();
