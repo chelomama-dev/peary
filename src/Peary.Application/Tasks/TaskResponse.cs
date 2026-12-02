@@ -1,3 +1,4 @@
+using Peary.Application.Attachments;
 using Peary.Application.Common;
 using Peary.Domain.Tasks;
 
@@ -18,7 +19,8 @@ public sealed record TaskResponse(
     TaskPersonResponse? CompletedBy,
     TaskPersonResponse CreatedBy,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    int AttachmentCount = 0);
 
 /// <summary>Someone on a task. A user who left the group keeps their name here.</summary>
 public sealed record TaskPersonResponse(Guid UserId, string? Name);
@@ -28,7 +30,7 @@ public sealed record TaskListResponse(IReadOnlyList<TaskResponse> Items, string?
 public sealed record CompleteTaskResponse(TaskResponse Completed, TaskResponse? Next);
 
 /// <summary>Builds task objects, looking up the names of everyone on them in one query.</summary>
-public sealed class TaskResponseBuilder(IUserRepository users)
+public sealed class TaskResponseBuilder(IUserRepository users, IAttachmentRepository attachments)
 {
     public async Task<TaskResponse> BuildAsync(TaskItem task, CancellationToken cancellationToken) =>
         (await BuildAsync([task], cancellationToken))[0];
@@ -36,11 +38,18 @@ public sealed class TaskResponseBuilder(IUserRepository users)
     public async Task<IReadOnlyList<TaskResponse>> BuildAsync(
         IReadOnlyList<TaskItem> tasks, CancellationToken cancellationToken)
     {
+        if (tasks.Count == 0)
+        {
+            return [];
+        }
+
         var people = tasks
             .SelectMany(t => new[] { t.AssigneeId, t.CompletedById, t.CreatedById })
             .OfType<Guid>()
             .ToHashSet();
         var names = await users.GetNamesAsync(people, cancellationToken);
+        var counts = await attachments.CountByTaskIdsAsync(
+            tasks[0].GroupId, [.. tasks.Select(t => t.Id)], cancellationToken);
 
         TaskPersonResponse Person(Guid userId) => new(userId, names.GetValueOrDefault(userId));
 
@@ -60,7 +69,8 @@ public sealed class TaskResponseBuilder(IUserRepository users)
                 t.CompletedById is { } completedBy ? Person(completedBy) : null,
                 Person(t.CreatedById),
                 t.CreatedAt,
-                t.UpdatedAt)),
+                t.UpdatedAt,
+                counts.GetValueOrDefault(t.Id))),
         ];
     }
 }

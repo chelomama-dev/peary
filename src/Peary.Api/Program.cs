@@ -54,6 +54,7 @@ api.MapMeEndpoints();
 api.MapGroupEndpoints(group);
 api.MapInvitationEndpoints(group);
 api.MapTaskEndpoints(group);
+api.MapAttachmentEndpoints(group);
 api.MapShiftEndpoints(group);
 api.MapEventEndpoints(group);
 

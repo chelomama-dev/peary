@@ -107,6 +107,7 @@ public sealed class PushNotificationsSetupTests : IDisposable
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:pearydb"] = "Server=nowhere;Database=none;User Id=none;Password=none",
+            ["ConnectionStrings:attachments"] = "UseDevelopmentStorage=true",
             ["Firebase:CredentialsPath"] = credentialsPath,
         });
         builder.Logging.AddProvider(new ListLoggerProvider(_logs));

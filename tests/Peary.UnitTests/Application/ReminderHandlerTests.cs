@@ -276,16 +276,16 @@ public class ReminderHandlerTests
     }
 
     private CreateTaskHandler CreateTask() =>
-        new(_context, _store, _store, new(_store), _notifier, _scheduler, _store, _time);
+        new(_context, _store, _store, new(_store, _store), _notifier, _scheduler, _store, _time);
 
     private ChangeTaskHandler ChangeTask() =>
-        new(_context, _store, _store, new(_store), _notifier, _scheduler, _store, _time);
+        new(_context, _store, _store, new(_store, _store), _notifier, _scheduler, _store, _time);
 
     private CompleteTaskHandler CompleteTask() =>
-        new(_context, _store, _store, new(_store), _scheduler, _store, _time);
+        new(_context, _store, _store, new(_store, _store), _scheduler, _store, _time);
 
     private ReopenTaskHandler ReopenTask() =>
-        new(_context, _store, _store, new(_store), _scheduler, _store, _time);
+        new(_context, _store, _store, new(_store, _store), _scheduler, _store, _time);
 
     private CreateEventHandler CreateEvent() =>
         new(_context, _store, _store, new(_store), _scheduler, _store, _time);

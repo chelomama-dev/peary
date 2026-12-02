@@ -94,6 +94,7 @@ public sealed class RemindersSetupTests
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:pearydb"] = "Server=nowhere;Database=none;User Id=none;Password=none",
+            ["ConnectionStrings:attachments"] = "UseDevelopmentStorage=true",
             ["ConnectionStrings:reminders"] = connection,
         });
         builder.Logging.AddProvider(new ListLoggerProvider(_logs));

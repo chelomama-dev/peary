@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Peary.Application.Attachments;
 using Peary.Application.Common;
 using Peary.Application.Reminders;
+using Peary.Infrastructure.Attachments;
 using Peary.Infrastructure.BackgroundJobs;
 using Peary.Infrastructure.Notifications;
 using Peary.Infrastructure.Persistence;
@@ -31,6 +33,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<IInvitationRepository, InvitationRepository>();
         builder.Services.AddScoped<IDeviceRepository, DeviceRepository>();
         builder.Services.AddScoped<ITaskRepository, TaskRepository>();
+        builder.Services.AddScoped<IAttachmentRepository, AttachmentRepository>();
         builder.Services.AddScoped<IShiftTypeRepository, ShiftTypeRepository>();
         builder.Services.AddScoped<IShiftRepository, ShiftRepository>();
         builder.Services.AddScoped<IEventRepository, EventRepository>();
@@ -38,6 +41,7 @@ public static class DependencyInjection
 
         builder.Services.AddHostedService<ExpiredInvitationsPurger>();
 
+        builder.AddBlobAttachments();
         builder.AddFirebasePushNotifications();
         builder.AddServiceBusReminders();
 

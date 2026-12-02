@@ -26,6 +26,10 @@ internal sealed class ProblemExceptionHandler(IProblemDetailsService problemDeta
             {
                 Status = StatusCodes.Status403Forbidden, Detail = exception.Message,
             },
+            PayloadTooLargeException => new Microsoft.AspNetCore.Mvc.ProblemDetails
+            {
+                Status = StatusCodes.Status413PayloadTooLarge, Detail = exception.Message,
+            },
             // Malformed JSON or a body that doesn't bind. Outside Development the endpoint answers 400 itself; in
             // Development it throws instead (ThrowOnBadRequest), and it must still be a 400, not a 500
             BadHttpRequestException badRequest => new Microsoft.AspNetCore.Mvc.ProblemDetails

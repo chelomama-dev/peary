@@ -27,6 +27,8 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
 
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
 
+    public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
+
     public DbSet<ShiftType> ShiftTypes => Set<ShiftType>();
 
     public DbSet<Shift> Shifts => Set<Shift>();
@@ -49,6 +51,10 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
         {
             throw new SaveConflictException("Another request inserted the same key first.", exception);
         }
+        catch (DbUpdateException exception) when (IsAttachmentToAMissingTask(exception))
+        {
+            throw new SaveConflictException("The task was deleted since it was read.", exception);
+        }
     }
 
     void IUnitOfWork.DiscardChanges() => ChangeTracker.Clear();
@@ -70,11 +76,28 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
 
     private void RenewVersions()
     {
-        foreach (var entry in ChangeTracker.Entries()
-            .Where(e => e.Entity is TaskItem or CalendarEvent
-                && e.State is EntityState.Added or EntityState.Modified))
+        var tasksWithNewAttachments = ChangeTracker.Entries<TaskAttachment>()
+            .Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity.TaskId)
+            .ToHashSet();
+
+        foreach (var entry in ChangeTracker.Entries())
         {
-            entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
+            if (entry.Entity is TaskItem task
+                && entry.State == EntityState.Unchanged
+                && tasksWithNewAttachments.Contains(task.Id))
+            {
+                // Serialize concurrent attachment uploads against the 10-per-task limit without changing UpdatedAt.
+                entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
+                entry.Property(RowVersion.PropertyName).IsModified = true;
+                continue;
+            }
+
+            if (entry.Entity is TaskItem or CalendarEvent
+                && entry.State is EntityState.Added or EntityState.Modified)
+            {
+                entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
+            }
         }
     }
 
@@ -131,6 +154,12 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     // 2627: violation of a primary key or unique constraint; 2601: duplicate key in a unique index
     private static bool IsDuplicateKey(DbUpdateException exception) =>
         exception.InnerException is SqlException { Number: 2601 or 2627 };
+
+    // 547: a constraint violation. Only the attachment's task, which another request can delete while a file uploads;
+    // any other broken reference is a bug, and running the request again wouldn't mend it
+    private static bool IsAttachmentToAMissingTask(DbUpdateException exception) =>
+        exception.InnerException is SqlException { Number: 547 } error
+        && error.Message.Contains(TaskAttachmentConfiguration.TaskForeignKey, StringComparison.Ordinal);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PearyDbContext).Assembly);

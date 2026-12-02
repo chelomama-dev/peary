@@ -21,7 +21,7 @@ public class TaskHandlerTests
     private readonly RecordingNotifier _notifier = new();
     private readonly Guid _luis = Guid.NewGuid();
 
-    private TaskResponseBuilder Responses => new(_store);
+    private TaskResponseBuilder Responses => new(_store, _store);
 
     [Fact]
     public async Task Create_WithOnlyATitle_DefaultsTheRest()

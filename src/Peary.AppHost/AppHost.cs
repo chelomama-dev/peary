@@ -16,12 +16,21 @@ var reminders = builder.AddAzureServiceBus("servicebus")
         .WithLifetime(ContainerLifetime.Persistent))
     .AddServiceBusQueue("reminders");
 
+// Private blob container for task attachments (ADR 0006), backed by Azurite locally.
+var attachments = builder.AddAzureStorage("storage")
+    .RunAsEmulator(emulator => emulator
+        .WithLifetime(ContainerLifetime.Persistent)
+        .WithDataVolume())
+    .AddBlobs("attachments");
+
 // The API keeps its own port (launchSettings, 5080): the Android emulator reaches it at http://10.0.2.2:5080.
 // Without the Entra section it runs with the development sign-in (see Peary.Api/Common/Authentication.cs)
 builder.AddDotnetProject("api", "../Peary.Api/Peary.Api.csproj")
     .WithReference(db)
     .WaitFor(db)
     .WithReference(reminders)
-    .WaitFor(reminders);
+    .WaitFor(reminders)
+    .WithReference(attachments)
+    .WaitFor(attachments);
 
 builder.Build().Run();

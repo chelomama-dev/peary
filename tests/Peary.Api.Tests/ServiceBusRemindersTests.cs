@@ -95,10 +95,29 @@ public class ServiceBusRemindersTests(PearyApiFactory factory, ServiceBusEmulato
                 // Now and then the emulator refuses to complete one, with its lock just taken (MessageLockLost)
                 ReceiveMode = ServiceBusReceiveMode.ReceiveAndDelete,
             });
-        var dead = await deadLetters.ReceiveMessageAsync(Patience);
-        Assert.NotNull(dead);
+        var dead = await ReceiveWithinPatienceAsync(deadLetters);
         Assert.Equal(("not a reminder", "Malformed"), (dead.Body.ToString(), dead.DeadLetterReason));
         await AssertNothingLeftAsync();
+    }
+
+    /// <summary>
+    /// The next message, asking again until <see cref="Patience"/> runs out. The emulator (2.0.1) can answer its very
+    /// first dead-letter receive empty at once, whatever the wait asked for, while that message is still being
+    /// dead-lettered.
+    /// </summary>
+    private static async Task<ServiceBusReceivedMessage> ReceiveWithinPatienceAsync(ServiceBusReceiver receiver)
+    {
+        var deadline = DateTime.UtcNow + Patience;
+        while (true)
+        {
+            if (await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(5)) is { } message)
+            {
+                return message;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, "No message came.");
+            await Task.Delay(200);
+        }
     }
 
     /// <summary>The API with the emulator's queue, its worker included.</summary>
