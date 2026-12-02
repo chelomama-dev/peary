@@ -75,6 +75,21 @@ public sealed class AttachmentPersistenceTests(PearyApiFactory factory)
         await Assert.ThrowsAsync<SaveConflictException>(request.SaveAsync);
     }
 
+    // Any other broken reference is a bug: running the request again wouldn't help, and would hide it behind a 409
+    [Fact]
+    public async Task AnotherBrokenReference_IsNotTakenForARace()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync("Casa");
+        var task = await ana.CreateTaskAsync(group, new { title = "Recibos" });
+        await using var request = new Request(factory);
+        await request.Db.Tasks.SingleAsync(t => t.Id == task.TaskId);
+
+        request.Db.TaskAttachments.Add(NewAttachment(group.GroupId, task.TaskId, uploadedById: Guid.NewGuid()));
+
+        await Assert.ThrowsAsync<DbUpdateException>(request.SaveAsync);
+    }
+
     private static TaskAttachment NewAttachment(Guid groupId, Guid taskId, Guid uploadedById) =>
         TaskAttachment.Create(
             Guid.NewGuid(), groupId, taskId, "a.pdf", "application/pdf", 1, uploadedById, DateTime.UtcNow);

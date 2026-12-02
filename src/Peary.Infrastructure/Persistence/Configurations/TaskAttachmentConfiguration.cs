@@ -7,6 +7,9 @@ namespace Peary.Infrastructure.Persistence.Configurations;
 
 internal sealed class TaskAttachmentConfiguration : IEntityTypeConfiguration<TaskAttachment>
 {
+    /// <summary>Named so that breaking it can be told apart from any other reference (PearyDbContext).</summary>
+    public const string TaskForeignKey = "FK_TaskAttachments_Tasks_TaskId";
+
     public void Configure(EntityTypeBuilder<TaskAttachment> builder)
     {
         builder.ToTable("TaskAttachments");
@@ -25,6 +28,7 @@ internal sealed class TaskAttachmentConfiguration : IEntityTypeConfiguration<Tas
         builder.HasOne<TaskItem>()
             .WithMany()
             .HasForeignKey(a => a.TaskId)
+            .HasConstraintName(TaskForeignKey)
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne<User>()

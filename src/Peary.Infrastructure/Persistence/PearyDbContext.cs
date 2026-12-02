@@ -51,9 +51,9 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
         {
             throw new SaveConflictException("Another request inserted the same key first.", exception);
         }
-        catch (DbUpdateException exception) when (IsForeignKeyViolation(exception))
+        catch (DbUpdateException exception) when (IsAttachmentToAMissingTask(exception))
         {
-            throw new SaveConflictException("A referenced row disappeared since it was read.", exception);
+            throw new SaveConflictException("The task was deleted since it was read.", exception);
         }
     }
 
@@ -155,9 +155,11 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     private static bool IsDuplicateKey(DbUpdateException exception) =>
         exception.InnerException is SqlException { Number: 2601 or 2627 };
 
-    // 547: foreign key constraint violation (e.g., parent task deleted concurrently)
-    private static bool IsForeignKeyViolation(DbUpdateException exception) =>
-        exception.InnerException is SqlException { Number: 547 };
+    // 547: a constraint violation. Only the attachment's task, which another request can delete while a file uploads;
+    // any other broken reference is a bug, and running the request again wouldn't mend it
+    private static bool IsAttachmentToAMissingTask(DbUpdateException exception) =>
+        exception.InnerException is SqlException { Number: 547 } error
+        && error.Message.Contains(TaskAttachmentConfiguration.TaskForeignKey, StringComparison.Ordinal);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PearyDbContext).Assembly);
