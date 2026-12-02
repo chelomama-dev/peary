@@ -207,6 +207,9 @@ public interface IAccountRepository
     /// </summary>
     Task DeletePersonalDataAsync(Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>The user's pending deletion, to change it, or null if there is none.</summary>
+    Task<PendingIdentityDeletion?> FindPendingIdentityDeletionAsync(Guid userId, CancellationToken cancellationToken);
+
     void AddPendingIdentityDeletion(PendingIdentityDeletion deletion);
 
     /// <summary>Up to <paramref name="max"/> pending deletions, oldest first, to change or remove them.</summary>

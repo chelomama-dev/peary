@@ -64,6 +64,10 @@ internal sealed class AccountRepository(PearyDbContext db) : IAccountRepository
         await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(cancellationToken);
     }
 
+    public Task<PendingIdentityDeletion?> FindPendingIdentityDeletionAsync(
+        Guid userId, CancellationToken cancellationToken) =>
+        db.PendingIdentityDeletions.FirstOrDefaultAsync(p => p.UserId == userId, cancellationToken);
+
     public void AddPendingIdentityDeletion(PendingIdentityDeletion deletion) =>
         db.PendingIdentityDeletions.Add(deletion);
 

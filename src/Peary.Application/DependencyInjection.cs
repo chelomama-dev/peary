@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<ConflictRetry>();
         services.AddScoped<CurrentUserProvisioner>();
         services.AddScoped<GetMeHandler>();
+        services.AddScoped<DeleteAccountHandler>();
         services.AddScoped<RegisterDeviceHandler>();
         services.AddScoped<UnregisterDeviceHandler>();
 
