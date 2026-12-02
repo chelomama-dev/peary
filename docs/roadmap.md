@@ -15,9 +15,9 @@ The goal: the owner's family uses it every day.
 - [x] Invitations by email, accepted from the app
 - [x] Tasks: title, notes, assignee, due date, simple recurrence (daily, weekly, monthly), complete
 - [x] Push notifications (FCM): a task assigned to you (tried on a real phone on 2026-12-01)
-- [ ] Push notifications (FCM): a reminder before it's due
+- [x] Push notifications (FCM): a reminder before it's due
   ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md))
-- [ ] Attachments on a task: photo or PDF, in Blob Storage ([ADR 0006](adr/0006-attachments-go-through-the-api.md))
+- [x] Attachments on a task: photo or PDF, in Blob Storage ([ADR 0006](adr/0006-attachments-go-through-the-api.md))
 - [ ] Azure: Bicep, Container Apps, Azure SQL free offer, Blob Storage, deploy from GitHub Actions with OIDC
 
 ## v0.2: Calendar
@@ -34,7 +34,8 @@ v0.1's push and Azure are still open, and its reminders reach the phone once pus
 From the owner's first use (2026-12-01), for later:
 
 - [ ] The month view feels small: make better use of the screen
-- [ ] Some things that should show up as tasks aren't marked in the calendar (get the exact cases first)
+- [x] Some things that should show up as tasks aren't marked in the calendar: tasks changed in the tasks tab
+      didn't reach the calendar until a pull to refresh (fixed 2026-12-02; to confirm on the phone)
 
 Later, if real use asks for it: rotation patterns (M-M-T-T-N-N-L-L), worked hours per month, pay per hour,
 holidays, repeating appointments, several shifts in one day.

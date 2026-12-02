@@ -28,18 +28,27 @@ is deployed.
   message unless `ReminderAt` is still the message's instant, the task is open, and the reminder wasn't sent yet.
   So **nothing is cancelled**: changing, completing or deleting leaves a stale message that does nothing, and
   recipients are read at that moment too.
-- **Scheduling is best effort, and repaired.** It runs right after the save and never fails the request. The row
-  keeps which instant was scheduled (`ReminderScheduledFor`); when the API starts, and daily while it runs, it
-  schedules the future reminders where it isn't `ReminderAt`. This also covers rows from before this feature and a change of the
-  group's time zone, which recomputes `ReminderAt` of its open tasks and its events.
-- **At least once.** The push is sent and then the row is marked (`ReminderSentFor`), and the message is completed
-  last. After a crash in between, a reminder can arrive twice: better than losing it. Messages are processed one at
-  a time per replica. A failure abandons the message, which Service Bus delivers again up to 10 times and then
-  dead-letters.
+- **Scheduling is best effort, and repaired.** It runs right after the save, waits 1.5 s at most and never fails
+  the request. The row keeps which instant was scheduled (`ReminderScheduledFor`); when the API starts, daily while it
+  runs, and about a minute after a scheduling failed or timed out, it schedules the future reminders where it isn't
+  `ReminderAt`. This also covers rows from before this feature and a change of the group's time zone, which
+  recomputes `ReminderAt` of its open tasks and its events.
+- **Marks don't fight users' saves.** Tasks and events have a version token the API renews on each save of the
+  user's, not a `rowversion`: SQL Server would change that on every update, so marking `ReminderScheduledFor` or
+  `ReminderSentFor` would make a concurrent edit fail. Marks are conditional updates on `ReminderAt` and `GroupId`.
+  Saving a reminder also saves the group's version, so it can't race with a change of time zone; a save that loses a
+  race is tried again up to 5 times, after short random waits.
+- **At least once, never twice to the same phone on purpose.** The push is sent and then the row is marked
+  (`ReminderSentFor`), and the message is completed last. The sender tells what became of each phone: if any phone may
+  have got it (accepted, or no answer in time), it counts as sent and isn't retried; only if nobody got it is the
+  message abandoned, and Service Bus delivers it again up to 10 times and then dead-letters it. If only the mark fails
+  after sending, or the API stops in the middle, it is marked as sent too, so the push isn't repeated. Messages are
+  processed one at a time per replica. After a crash at the wrong instant a reminder can still arrive twice: better
+  than losing it.
 - **Up to one hour late.** A later one (the API or the queue was down) is dropped: a reminder for something long
   gone is noise.
 - **Daylight saving**: a local time that doesn't exist moves forward by the gap; one that happens twice uses the
-  first.
+  first. Minutes before are real minutes: a week before, across a change of hour, is 168 hours.
 - **No queue configured**: no reminders, one line in the startup log, like push without Firebase. Locally, Aspire runs
   the Service Bus emulator; in Azure, the API uses its managed identity (Data Sender and Data Receiver on the queue).
 
