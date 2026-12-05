@@ -19,6 +19,7 @@ import '../../me/presentation/delete_account_action.dart';
 import '../data/group_dtos.dart';
 import '../data/groups_repository.dart';
 import 'group_switcher.dart';
+import 'role_badge.dart';
 import 'share_shifts_dialog.dart';
 
 enum _MemberAction {
@@ -652,13 +653,11 @@ class _GroupHeaderCard extends StatelessWidget {
                     icon: const Icon(Icons.edit_outlined),
                     onPressed: onRename,
                   ),
-                Chip(
-                  label: Text(group.myRole.labelEs),
-                  visualDensity: VisualDensity.compact,
-                ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
+            RoleBadge(role: group.myRole),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Icon(
@@ -667,10 +666,12 @@ class _GroupHeaderCard extends StatelessWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  'Zona horaria: ${group.timeZone}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                Flexible(
+                  child: Text(
+                    'Zona horaria: ${group.timeZone}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -684,10 +685,12 @@ class _GroupHeaderCard extends StatelessWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  'Creado el ${formatUtcDateLocal(group.createdAt)}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                Flexible(
+                  child: Text(
+                    'Creado el ${formatUtcDateLocal(group.createdAt)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -728,11 +731,13 @@ class _MemberTile extends StatelessWidget {
         member.name!.trim().isNotEmpty &&
         trimmedEmail != null &&
         trimmedEmail.isNotEmpty;
-    // Non-breaking spaces keep "desde el 30 oct 2026" on one line.
-    final joinedText =
-        ' · desde el ${formatUtcDateLocal(member.joinedAt)}'.replaceAll(' ', '\u00A0');
+    // Non-breaking spaces keep the date ("30 oct 2026") in one piece.
+    final joinedDate = formatUtcDateLocal(member.joinedAt);
+    final joinedText = 'Desde el ${joinedDate.replaceAll(' ', '\u00A0')}';
     final palette = PearyPalette.of(context);
-    final isAdmin = member.role == GroupRole.admin;
+    final subtitleStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
     return ListTile(
       leading: CircleAvatar(
@@ -740,25 +745,28 @@ class _MemberTile extends StatelessWidget {
         foregroundColor: palette.onMemberColorAt(colorSlot),
         child: Text(initial),
       ),
-      title: Text(title, style: theme.textTheme.titleMedium),
-      subtitle: Text.rich(
-        TextSpan(
-          children: [
-            if (hasSeparateEmail) TextSpan(text: '$trimmedEmail\n'),
-            TextSpan(
-              text: member.role.labelEs,
-              style: isAdmin
-                  ? TextStyle(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    )
-                  : null,
-            ),
-            TextSpan(text: joinedText),
-          ],
-        ),
+      title: Wrap(
+        spacing: 8,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(title, style: theme.textTheme.titleMedium),
+          RoleBadge(role: member.role),
+        ],
       ),
-      isThreeLine: hasSeparateEmail,
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (hasSeparateEmail)
+            Text(
+              trimmedEmail,
+              style: subtitleStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          Text(joinedText, style: subtitleStyle),
+        ],
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
