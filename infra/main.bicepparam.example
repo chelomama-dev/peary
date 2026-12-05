@@ -1,0 +1,35 @@
+// Copy to infra/main.bicepparam (git-ignored) for a deploy from your machine. The deploy workflow doesn't read this
+// file: it passes the same values from the variables of the GitHub environment "production" (infra/README.md).
+using './main.bicep'
+
+param location = 'spaincentral'
+param environmentName = 'prod'
+param baseName = 'peary'
+
+// The deploy workflow sets the commit SHA tag
+param apiImage = 'ghcr.io/chelomama-dev/peary-api:latest'
+
+// From infra/scripts/bootstrap-entra-apps.sh: the External ID tenant and the peary-api app registration
+param entraAuthority = 'https://00000000-0000-0000-0000-000000000000.ciamlogin.com/00000000-0000-0000-0000-000000000000/v2.0'
+param entraAudience = '00000000-0000-0000-0000-000000000000'
+
+// You, as SQL and Key Vault admin: az ad signed-in-user show --query "{upn:userPrincipalName,id:id}"
+param sqlAdminLogin = 'admin@example.com'
+param sqlAdminObjectId = '00000000-0000-0000-0000-000000000000'
+param keyVaultOwnerObjectId = '00000000-0000-0000-0000-000000000000'
+
+// ADR 0008: Basic has a fixed price; S0 is the next step
+param sqlSkuName = 'Basic'
+
+// Turn each one on only after its Key Vault secret exists (infra/README.md)
+param firebaseSecretEnabled = false
+param graphSecretEnabled = false
+param graphTenantId = ''
+param graphClientId = ''
+
+param enableKeyVaultPurgeProtection = true
+param logAnalyticsDailyQuotaGb = '0.15'
+
+// Panel, budget and alerts: an empty email skips the budget and the alerts
+param alertEmail = 'you@example.com'
+param monthlyBudgetAmount = 20

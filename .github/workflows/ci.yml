@@ -148,3 +148,35 @@ jobs:
       # The site promises no trackers: fail if the build loads anything from another origin
       - name: No third-party requests
         run: npm run check:third-parties
+
+  # The Azure templates in infra/ (ADR 0008): built and linted on every PR, so they don't rot while nothing is
+  # deployed. No Azure login: nothing here talks to a subscription. Not a required check in the ruleset
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The runner has the Azure CLI; the same Bicep as on the development machine
+      - name: Install Bicep
+        run: az bicep install --version v0.49.2
+
+      # Linter warnings fail the build too
+      - name: Build and lint
+        run: |
+          for file in infra/main.bicep infra/observability.bicep; do
+            az bicep build --file "$file" --stdout > /dev/null
+            az bicep lint --file "$file" --diagnostics-format sarif > "lint.sarif"
+            if jq -e '[.runs[].results[]] | length > 0' lint.sarif > /dev/null; then
+              jq -r '.runs[].results[] | "\(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine) \(.ruleId) \(.message.text)"' lint.sarif
+              exit 1
+            fi
+          done
+
+      # The template for infra/main.bicepparam must keep matching main.bicep's parameters
+      - name: Parameters template
+        run: |
+          cp infra/main.bicepparam.example infra/main.bicepparam
+          az bicep build-params --file infra/main.bicepparam --stdout > /dev/null
