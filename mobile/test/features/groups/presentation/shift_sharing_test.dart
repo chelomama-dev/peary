@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
+import 'package:peary/features/groups/data/group_dtos.dart';
 import 'package:peary/features/groups/presentation/group_screen.dart';
+import 'package:peary/features/groups/presentation/role_badge.dart';
 
 import '../../calendar/presentation/calendar_test_app.dart';
 
@@ -76,5 +78,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(_iShareInCasa(store), isFalse);
+  });
+
+  testWidgets('a long group name keeps its width: the role badge goes below', (
+    tester,
+  ) async {
+    // A small phone (360 dp) and a 33-character name.
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const longName = 'Casa compartida de la calle Mayor';
+    final store = DemoStore(now: kTestNow)
+      ..updateGroup(
+        DemoStore.casaGroupId,
+        const UpdateGroupRequest(name: longName),
+      );
+    await tester.pumpWidget(
+      buildCalendarTestApp(
+        store: store,
+        initialLocation: '/group',
+        routes: [
+          GoRoute(path: '/group', builder: (_, _) => const GroupScreen()),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final name = find.descendant(
+      of: find.byType(Card).first,
+      matching: find.text(longName),
+    );
+    final badge = find.descendant(
+      of: find.byType(Card).first,
+      matching: find.byType(RoleBadge),
+    );
+    expect(
+      tester.getTopLeft(badge).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
+    );
+    // Every member shows their role as a badge, not as loose text.
+    expect(find.byType(RoleBadge), findsNWidgets(4));
   });
 }
