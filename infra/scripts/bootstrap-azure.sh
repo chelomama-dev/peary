@@ -118,8 +118,11 @@ az role assignment create --assignee-object-id "$SP_ID" --assignee-principal-typ
   --role "$RBAC_ADMIN" --scope "$RG_ID" --condition "$condition" --condition-version "2.0" --output none
 
 echo "==> GitHub environment $ENVIRONMENT (main only)"
-gh api --method PUT "repos/$REPO/environments/$ENVIRONMENT" \
-  --input <(echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}') > /dev/null
+# Created only once: a PUT would also reset reviewers or wait timers added later in GitHub
+if ! gh api "repos/$REPO/environments/$ENVIRONMENT" > /dev/null 2>&1; then
+  gh api --method PUT "repos/$REPO/environments/$ENVIRONMENT" \
+    --input <(echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}') > /dev/null
+fi
 if [[ -z "$(gh api "repos/$REPO/environments/$ENVIRONMENT/deployment-branch-policies" --jq '.branch_policies[] | select(.name=="main") | .name')" ]]; then
   gh api --method POST "repos/$REPO/environments/$ENVIRONMENT/deployment-branch-policies" -f name=main -f type=branch > /dev/null
 fi
@@ -139,12 +142,17 @@ set_var SQL_ADMIN_OBJECT_ID "$ME_ID"
 set_var KEY_VAULT_OWNER_OBJECT_ID "$ME_ID"
 set_var FIREBASE_SECRET_ENABLED false
 set_var GRAPH_SECRET_ENABLED false
+# The budget's start date never moves once set
+if [[ -z "$(gh variable get BUDGET_START_DATE --env "$ENVIRONMENT" --repo "$REPO" 2>/dev/null || true)" ]]; then
+  set_var BUDGET_START_DATE "$(date -u +%Y-%m-01)"
+fi
 gh secret set ALERT_EMAIL --env "$ENVIRONMENT" --repo "$REPO" --body "$ALERT_EMAIL"
 
 cat <<EOF
 
 Done. Next (infra/README.md, "Go live"):
   1. Actions > Deploy > Run workflow with "infra_only" ticked.
-  2. infra/scripts/grant-sql.sh
-  3. Actions > Deploy > Run workflow, then make the GHCR package peary-api public.
+  2. Make the GHCR package peary-api public.
+  3. infra/scripts/grant-sql.sh
+  4. Actions > Deploy > Run workflow.
 EOF

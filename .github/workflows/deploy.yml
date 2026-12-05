@@ -115,6 +115,7 @@ jobs:
           GRAPH_TENANT_ID: ${{ vars.GRAPH_TENANT_ID }}
           GRAPH_CLIENT_ID: ${{ vars.GRAPH_CLIENT_ID }}
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          BUDGET_START_DATE: ${{ vars.BUDGET_START_DATE }}
         run: |
           jq -n \
             --arg entraAuthority "$ENTRA_AUTHORITY" \
@@ -127,6 +128,7 @@ jobs:
             --arg graphTenantId "$GRAPH_TENANT_ID" \
             --arg graphClientId "$GRAPH_CLIENT_ID" \
             --arg alertEmail "$ALERT_EMAIL" \
+            --arg budgetStartDate "$BUDGET_START_DATE" \
             '{
               "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
               contentVersion: "1.0.0.0",
@@ -134,7 +136,7 @@ jobs:
             }' > "$RUNNER_TEMP/parameters.json"
 
       # Infrastructure changes first, with the image that runs now, so the old revision keeps serving while the
-      # migrations run. The first deploy, with no app yet, starts with the new image
+      # migrations run. With no app yet (first deploys) the app waits: it's created after the migrations
       - name: Deploy the infrastructure
         if: steps.setup.outputs.ready == 'true'
         id: infra
@@ -145,9 +147,8 @@ jobs:
             --resource-type Microsoft.App/containerApps \
             --query 'properties.template.containers[0].image' --output tsv 2>/dev/null || true)
           image=${current:-$IMAGE}
-          echo "Image during the migrations: $image"
-
-          deploy_api=$([[ "$INFRA_ONLY" == "true" ]] && echo false || echo true)
+          deploy_api=$([[ "$INFRA_ONLY" != "true" && -n "$current" ]] && echo true || echo false)
+          echo "Image during the migrations: ${current:-none, the app is created afterwards}"
 
           az deployment group what-if --resource-group "$RESOURCE_GROUP" --template-file infra/main.bicep \
             --parameters "@$RUNNER_TEMP/parameters.json" apiImage="$image" deployApi="$deploy_api"
@@ -158,7 +159,6 @@ jobs:
           {
             echo "sql_server=$(jq -r .sqlServerName.value "$RUNNER_TEMP/outputs.json")"
             echo "sql_fqdn=$(jq -r .sqlServerFqdn.value "$RUNNER_TEMP/outputs.json")"
-            echo "api_url=$(jq -r .apiUrl.value "$RUNNER_TEMP/outputs.json")"
           } >> "$GITHUB_OUTPUT"
 
       # SQL stays closed to the internet: a rule for this runner only, removed whatever happens
@@ -187,20 +187,22 @@ jobs:
 
       - name: Roll out the new image
         if: steps.setup.outputs.ready == 'true' && !inputs.infra_only
+        id: app
         run: |
-          az deployment group create --resource-group "$RESOURCE_GROUP" --name "peary-${{ github.sha }}-app" \
+          url=$(az deployment group create --resource-group "$RESOURCE_GROUP" --name "peary-${{ github.sha }}-app" \
             --template-file infra/main.bicep --parameters "@$RUNNER_TEMP/parameters.json" apiImage="$IMAGE" \
-            --output none
+            --query properties.outputs.apiUrl.value --output tsv)
+          echo "api_url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Check the API
         if: steps.setup.outputs.ready == 'true' && !inputs.infra_only
         run: |
           for _ in $(seq 1 30); do
-            if curl --silent --fail --max-time 10 "${{ steps.infra.outputs.api_url }}/health" > /dev/null; then
-              echo "Healthy: ${{ steps.infra.outputs.api_url }}"
+            if curl --silent --fail --max-time 10 "${{ steps.app.outputs.api_url }}/health" > /dev/null; then
+              echo "Healthy: ${{ steps.app.outputs.api_url }}"
               exit 0
             fi
             sleep 10
           done
-          echo "::error::${{ steps.infra.outputs.api_url }}/health didn't answer Healthy in 5 minutes"
+          echo "::error::${{ steps.app.outputs.api_url }}/health didn't answer Healthy in 5 minutes"
           exit 1

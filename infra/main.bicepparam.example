@@ -33,3 +33,5 @@ param logAnalyticsDailyQuotaGb = '0.15'
 // Panel, budget and alerts: an empty email skips the budget and the alerts
 param alertEmail = 'you@example.com'
 param monthlyBudgetAmount = 20
+// The month of the first deploy, then never changed (the budget's start date)
+param budgetStartDate = '2027-01-01'

@@ -65,8 +65,8 @@ param alertEmail string = ''
 @minValue(1)
 param monthlyBudgetAmount int = 20
 
-@description('First day of the month the recurring budget starts (YYYY-MM-01).')
-param budgetStartDate string = utcNow('yyyy-MM-01')
+@description('First day of the month the recurring budget starts (YYYY-MM-01). Set once (BUDGET_START_DATE) and never changed: it must not move on every deploy.')
+param budgetStartDate string
 
 var uniqueSuffix = take(uniqueString(resourceGroup().id), 6)
 var namePrefix = '${baseName}-${environmentName}'

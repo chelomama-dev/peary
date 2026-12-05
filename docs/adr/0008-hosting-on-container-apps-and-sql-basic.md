@@ -53,6 +53,9 @@ and 360,000 GiB-seconds. One 0.25 vCPU / 0.5 GiB replica idle all month is about
   Service Bus, Storage, Key Vault and logs). The budget catches anything else.
 - The API never has a cold start.
 - 2 GB is plenty for a family's tasks and calendar; attachments live in Blob Storage, not in SQL.
+- SQL's firewall allows Azure services (`AllowAllWindowsAzureIps`), which means any tenant's, not only ours, so the
+  Container App reaches it without a virtual network. Entra-only authentication keeps that acceptable for now; a
+  private endpoint is the step up if it ever isn't.
 - A second replica needs the background jobs made safe to run twice first (a lease or a single-run job).
 - A migration that drops or renames a column needs two deploys (add, then drop), because the old revision keeps
   serving while it runs.

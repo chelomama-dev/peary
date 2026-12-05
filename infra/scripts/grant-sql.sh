@@ -13,8 +13,9 @@
 # Needs go-sqlcmd (https://learn.microsoft.com/sql/tools/sqlcmd/go-sqlcmd-utility). It opens the server's firewall
 # to your IP while it runs and closes it again, whatever happens. Idempotent.
 #
-# Checked against Microsoft Learn on 2026-12-05: CREATE USER ... FROM EXTERNAL PROVIDER WITH OBJECT_ID creates the
-# user from the principal's object ID without the server reading Microsoft Graph.
+# Checked against Microsoft Learn on 2026-12-05: CREATE USER ... FROM EXTERNAL PROVIDER, run by a Microsoft Entra
+# user, looks the principal up by display name with that user's own permissions (no Directory Readers role needed
+# for the server).
 
 set -euo pipefail
 
@@ -38,18 +39,22 @@ fi
 
 RULE="grant-sql-$(date +%s)"
 MY_IP=$(curl --silent --fail --max-time 10 https://api.ipify.org)
+RULE_CREATED=false
 close_firewall() {
-  az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$RULE" --output none
+  if [[ "$RULE_CREATED" == "true" ]]; then
+    az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$RULE" --output none
+  fi
 }
 trap close_firewall EXIT
 az sql server firewall-rule create --resource-group "$RESOURCE_GROUP" --server "$SERVER" --name "$RULE" \
   --start-ip-address "$MY_IP" --end-ip-address "$MY_IP" --output none
+RULE_CREATED=true
 
-user_sql() { # name, object id, roles...
-  local name="$1" object_id="$2"
-  shift 2
+user_sql() { # display name, roles...
+  local name="$1"
+  shift
   echo "IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'$name')"
-  echo "  CREATE USER [$name] FROM EXTERNAL PROVIDER WITH OBJECT_ID = '$object_id';"
+  echo "  CREATE USER [$name] FROM EXTERNAL PROVIDER;"
   for role in "$@"; do
     echo "ALTER ROLE [$role] ADD MEMBER [$name];"
   done
@@ -57,8 +62,8 @@ user_sql() { # name, object id, roles...
 
 sqlcmd --server "$FQDN" --database-name "$DATABASE" --authentication-method ActiveDirectoryDefault --exit-on-error \
   --query "$(
-    user_sql "$API_IDENTITY" "$API_OBJECT_ID" db_datareader db_datawriter
-    user_sql "$DEPLOY_APP_NAME" "$DEPLOY_OBJECT_ID" db_datareader db_datawriter db_ddladmin
+    user_sql "$API_IDENTITY" db_datareader db_datawriter
+    user_sql "$DEPLOY_APP_NAME" db_datareader db_datawriter db_ddladmin
   )"
 
 echo "Database users ready on $SERVER/$DATABASE. Now run the Deploy workflow without infra_only."

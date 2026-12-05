@@ -52,12 +52,14 @@ Everything here is the owner's: it creates billable resources.
    It creates the resource group, the deploy app registration `peary-github-deploy` with a federated credential
    (OIDC, no secrets), its roles on the resource group only, and the GitHub environment `production` with its
    variables and the secret `ALERT_EMAIL`.
-2. **Actions → Deploy → Run workflow** with **infra_only** ticked: every resource except the API.
-3. **Database users** (needs [go-sqlcmd](https://learn.microsoft.com/sql/tools/sqlcmd/go-sqlcmd-utility)):
+2. **Actions → Deploy → Run workflow** with **infra_only** ticked: every resource except the API. It already pushes
+   the first image.
+3. **GitHub → Packages → peary-api → Package settings → Change visibility → Public** (once): a new package is
+   private, and Container Apps pulls the image without credentials.
+4. **Database users** (needs [go-sqlcmd](https://learn.microsoft.com/sql/tools/sqlcmd/go-sqlcmd-utility)):
    `infra/scripts/grant-sql.sh`.
-4. **Actions → Deploy → Run workflow** again: image, migrations, API. It ends by checking `/health`.
-5. **GitHub → Packages → peary-api → Package settings → Change visibility → Public** (once, after the first push):
-   Container Apps pulls the image without credentials.
+5. **Actions → Deploy → Run workflow** again: migrations first, then the API is created. It ends by checking
+   `/health`.
 6. **Secrets**, when you want them, in the Key Vault the deploy created (you are its Secrets Officer):
 
    ```bash
@@ -74,7 +76,7 @@ Everything here is the owner's: it creates billable resources.
 `deploy.yml`, by hand from `main` only:
 
 1. Publishes `ghcr.io/chelomama-dev/peary-api:<commit SHA>`.
-2. Deploys `main.bicep` with the image that runs now, so the old revision keeps serving.
+2. Deploys `main.bicep` with the image that runs now, so the old revision keeps serving (with no app yet, without the app).
 3. Opens SQL to the runner's IP, runs the EF Core migrations bundle as `peary-github-deploy`, closes it again.
 4. Deploys `main.bicep` with the new image and waits for `/health`.
 
