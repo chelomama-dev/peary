@@ -18,16 +18,19 @@ The goal: the owner's family uses it every day.
 - [x] Push notifications (FCM): a reminder before it's due
   ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md))
 - [x] Attachments on a task: photo or PDF, in Blob Storage ([ADR 0006](adr/0006-attachments-go-through-the-api.md))
-- [ ] Azure: Bicep, Container Apps, Azure SQL free offer, Blob Storage, deploy from GitHub Actions with OIDC. EU region,
-      and SQL backups and logs kept 30 days at most (the privacy policy promises it)
+- [x] Azure, prepared ([ADR 0008](adr/0008-hosting-on-container-apps-and-sql-basic.md)): Bicep for Container Apps,
+      Azure SQL Basic, Blob Storage and Service Bus in `spaincentral`, a cost panel, a 20 € budget with alerts, and a
+      deploy from GitHub Actions with OIDC. SQL backups and logs kept 30 days at most (the privacy policy promises it).
+      Written on 2026-12-05, nothing deployed
+- [ ] Azure, deployed: the owner follows [infra/README.md](../infra/README.md#go-live) when the family is ready to use it
 
 ### Before Google Play
 
 From the Play policy check of 2026-12-02: a public privacy policy, and deleting the account from the app and from
 the web.
 
-- [ ] Landing at [getpeary.com](https://getpeary.com) with the privacy policy, terms and account deletion pages
-      (built in `landing/` on 2026-12-02; live once the owner sets up Cloudflare)
+- [x] Landing at [getpeary.com](https://getpeary.com) with the privacy policy, terms and account deletion pages
+      (built in `landing/` on 2026-12-02, live on 2026-12-05)
 - [x] Delete the account from the app ([ADR 0007](adr/0007-account-deletion.md)), 2026-12-02
 - [ ] Refuse to re-create a user whose deletion is pending (a sign-in or a token from before the deletion must not
       bring the account back), keeping only the `oid` for the token's lifetime

@@ -1,0 +1,208 @@
+# Deploys the API to Azure (ADR 0008): image to GHCR, infra/main.bicep, EF Core migrations, then the new image.
+# By hand only, from main. Signs in to Azure with OIDC: no Azure secret is stored in GitHub.
+#
+# Needs the GitHub environment "production" set up as in infra/README.md (infra/scripts/bootstrap-azure.sh prints the
+# values). Until its variable AZURE_CLIENT_ID exists, the run only leaves a notice and stays green.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      infra_only:
+        description: 'First deploy: every resource but the API, no migrations (run infra/scripts/grant-sql.sh next)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # workflow_dispatch can run on any branch: deploy only main (the environment allows only main too)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: production
+    permissions:
+      contents: read
+      id-token: write # OIDC token for azure/login
+      packages: write # push the image to GHCR
+
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      API_APP: peary-prod-api
+      IMAGE: ghcr.io/chelomama-dev/peary-api:${{ github.sha }}
+
+    steps:
+      - name: Check the environment
+        id: setup
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+        run: |
+          if [[ -n "$AZURE_CLIENT_ID" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The production environment isn't set up yet (infra/README.md): nothing deployed."
+          fi
+
+      - name: Checkout
+        if: steps.setup.outputs.ready == 'true'
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        if: steps.setup.outputs.ready == 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Restore
+        if: steps.setup.outputs.ready == 'true'
+        run: |
+          dotnet restore --locked-mode
+          dotnet tool restore
+
+      - name: Install Bicep
+        if: steps.setup.outputs.ready == 'true'
+        run: az bicep install --version v0.49.2
+
+      # The SDK builds the image (Peary.Api.csproj), no Dockerfile. The package must be public once (infra/README.md)
+      - name: Publish the image
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+          dotnet publish src/Peary.Api/Peary.Api.csproj --no-restore --configuration Release \
+            -t:PublishContainer -p:ContainerRegistry=ghcr.io -p:ContainerImageTag=${{ github.sha }}
+
+      # The bundle starts the API's host, which wants these settings to exist; it connects with --connection
+      - name: Build the migrations bundle
+        if: steps.setup.outputs.ready == 'true' && !inputs.infra_only
+        env:
+          ConnectionStrings__pearydb: Server=unused
+          ConnectionStrings__attachments: UseDevelopmentStorage=true
+        run: |
+          dotnet ef migrations bundle --project src/Peary.Infrastructure --startup-project src/Peary.Api \
+            --configuration Release --output efbundle --force
+
+      - name: Azure login
+        if: steps.setup.outputs.ready == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Parameters for main.bicep, from the environment's variables (main.bicepparam is for deploys by hand)
+      - name: Bicep parameters
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          ENTRA_AUTHORITY: ${{ vars.ENTRA_AUTHORITY }}
+          ENTRA_AUDIENCE: ${{ vars.ENTRA_AUDIENCE }}
+          SQL_ADMIN_LOGIN: ${{ vars.SQL_ADMIN_LOGIN }}
+          SQL_ADMIN_OBJECT_ID: ${{ vars.SQL_ADMIN_OBJECT_ID }}
+          KEY_VAULT_OWNER_OBJECT_ID: ${{ vars.KEY_VAULT_OWNER_OBJECT_ID }}
+          FIREBASE_SECRET_ENABLED: ${{ vars.FIREBASE_SECRET_ENABLED || 'false' }}
+          GRAPH_SECRET_ENABLED: ${{ vars.GRAPH_SECRET_ENABLED || 'false' }}
+          GRAPH_TENANT_ID: ${{ vars.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ vars.GRAPH_CLIENT_ID }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          BUDGET_START_DATE: ${{ vars.BUDGET_START_DATE }}
+        run: |
+          jq -n \
+            --arg entraAuthority "$ENTRA_AUTHORITY" \
+            --arg entraAudience "$ENTRA_AUDIENCE" \
+            --arg sqlAdminLogin "$SQL_ADMIN_LOGIN" \
+            --arg sqlAdminObjectId "$SQL_ADMIN_OBJECT_ID" \
+            --arg keyVaultOwnerObjectId "$KEY_VAULT_OWNER_OBJECT_ID" \
+            --argjson firebaseSecretEnabled "$FIREBASE_SECRET_ENABLED" \
+            --argjson graphSecretEnabled "$GRAPH_SECRET_ENABLED" \
+            --arg graphTenantId "$GRAPH_TENANT_ID" \
+            --arg graphClientId "$GRAPH_CLIENT_ID" \
+            --arg alertEmail "$ALERT_EMAIL" \
+            --arg budgetStartDate "$BUDGET_START_DATE" \
+            '{
+              "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+              contentVersion: "1.0.0.0",
+              parameters: ($ARGS.named | map_values({ value: . }))
+            }' > "$RUNNER_TEMP/parameters.json"
+
+      # Infrastructure changes first, with the image that runs now, so the old revision keeps serving while the
+      # migrations run. With no app yet (first deploys) the app waits: it's created after the migrations
+      - name: Deploy the infrastructure
+        if: steps.setup.outputs.ready == 'true'
+        id: infra
+        env:
+          INFRA_ONLY: ${{ inputs.infra_only }}
+        run: |
+          current=$(az resource show --resource-group "$RESOURCE_GROUP" --name "$API_APP" \
+            --resource-type Microsoft.App/containerApps \
+            --query 'properties.template.containers[0].image' --output tsv 2>/dev/null || true)
+          image=${current:-$IMAGE}
+          deploy_api=$([[ "$INFRA_ONLY" != "true" && -n "$current" ]] && echo true || echo false)
+          echo "Image during the migrations: ${current:-none, the app is created afterwards}"
+
+          az deployment group what-if --resource-group "$RESOURCE_GROUP" --template-file infra/main.bicep \
+            --parameters "@$RUNNER_TEMP/parameters.json" apiImage="$image" deployApi="$deploy_api"
+          az deployment group create --resource-group "$RESOURCE_GROUP" --name "peary-${{ github.sha }}-infra" \
+            --template-file infra/main.bicep --parameters "@$RUNNER_TEMP/parameters.json" apiImage="$image" \
+            deployApi="$deploy_api" --query properties.outputs > "$RUNNER_TEMP/outputs.json"
+
+          {
+            echo "sql_server=$(jq -r .sqlServerName.value "$RUNNER_TEMP/outputs.json")"
+            echo "sql_fqdn=$(jq -r .sqlServerFqdn.value "$RUNNER_TEMP/outputs.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      # SQL stays closed to the internet: a rule for this runner only, removed whatever happens
+      - name: Open SQL to the runner
+        if: steps.setup.outputs.ready == 'true' && !inputs.infra_only
+        run: |
+          ip=$(curl --silent --fail --max-time 10 https://api.ipify.org)
+          az sql server firewall-rule create --resource-group "$RESOURCE_GROUP" \
+            --server "${{ steps.infra.outputs.sql_server }}" --name "github-${{ github.run_id }}" \
+            --start-ip-address "$ip" --end-ip-address "$ip" --output none
+
+      # As the deploy identity (Azure CLI credential), which grant-sql.sh made a database user with db_ddladmin
+      - name: Run the migrations
+        if: steps.setup.outputs.ready == 'true' && !inputs.infra_only
+        env:
+          ConnectionStrings__pearydb: Server=unused
+          ConnectionStrings__attachments: UseDevelopmentStorage=true
+        run: |
+          ./efbundle --connection "Server=tcp:${{ steps.infra.outputs.sql_fqdn }},1433;Database=pearydb;Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60"
+
+      - name: Close SQL to the runner
+        if: always() && steps.setup.outputs.ready == 'true' && !inputs.infra_only && steps.infra.outputs.sql_server != ''
+        run: |
+          az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" \
+            --server "${{ steps.infra.outputs.sql_server }}" --name "github-${{ github.run_id }}" --output none
+
+      - name: Roll out the new image
+        if: steps.setup.outputs.ready == 'true' && !inputs.infra_only
+        id: app
+        run: |
+          url=$(az deployment group create --resource-group "$RESOURCE_GROUP" --name "peary-${{ github.sha }}-app" \
+            --template-file infra/main.bicep --parameters "@$RUNNER_TEMP/parameters.json" apiImage="$IMAGE" \
+            --query properties.outputs.apiUrl.value --output tsv)
+          echo "api_url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Check the API
+        if: steps.setup.outputs.ready == 'true' && !inputs.infra_only
+        run: |
+          for _ in $(seq 1 30); do
+            if curl --silent --fail --max-time 10 "${{ steps.app.outputs.api_url }}/health" > /dev/null; then
+              echo "Healthy: ${{ steps.app.outputs.api_url }}"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::${{ steps.app.outputs.api_url }}/health didn't answer Healthy in 5 minutes"
+          exit 1
