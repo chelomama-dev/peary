@@ -139,8 +139,9 @@ landing/                     website for getpeary.com (Astro, Cloudflare Workers
 - Configuration comes from `--dart-define`, never hard-coded: `API_BASE_URL` (the Android emulator reaches the local
   API at `http://10.0.2.2:5080`), `DEMO=true` for in-memory fake repositories shaped exactly like the examples in
   `docs/api.md`, and the Entra IDs from `--dart-define-from-file=config/azure.json` (ignored by git).
-- Auth: **msal_auth** against the External ID tenant, through the browser. `core/auth/` hides it behind an
-  `Authenticator` interface, and `api_client.dart` is the single place that adds `Authorization: Bearer <token>`.
+- Auth: **flutter_appauth** against the External ID tenant (email + password, ADR 0009), through the browser, with
+  the tokens only in **flutter_secure_storage**. `core/auth/` hides it behind an `Authenticator` interface, and
+  `api_client.dart` is the single place that adds `Authorization: Bearer <token>`.
 - Plain HTTP is allowed only in debug builds (a debug-only network security config), never in release.
 - Timestamps from the API are UTC; show them in local time.
 - Commands, from `mobile/`: `flutter pub get`, `dart run build_runner build --delete-conflicting-outputs`,

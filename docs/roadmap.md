@@ -36,7 +36,8 @@ the web.
       bring the account back), keeping only the `oid` for the token's lifetime
 - [ ] Graph app registration in the `getpeary` tenant (`User.ReadWrite.All`, `User.DeleteRestore.All`), for ADR 0007
 - [ ] Admin tool to delete an account requested by email
-- [ ] Play Console: Data safety, App access with a reviewer account and a demo group, the account deletion URL
+- [ ] Play Console: Data safety, App access with a reviewer account (an ordinary email + password one, ADR 0009) and
+      a demo group, the account deletion URL
 
 ## v0.2: Calendar
 

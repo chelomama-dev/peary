@@ -53,8 +53,10 @@ so it is done once, by hand, in this order:
 1. **Create the external tenant** `peary` in the [Entra admin center](https://entra.microsoft.com) (Entra ID > Overview >
    Manage tenants > Create > External; not the Azure portal, which only creates workforce tenants) and note its
    tenant ID.
-2. **Create the user flow** `signup-signin` in that tenant (External Identities > User flows), with *Email
-   one-time passcode* or *Email with password*, collecting the display name.
+2. **Create the user flow** `signup-signin` in that tenant (External Identities > User flows), with *Email with
+   password* and self-service password reset, collecting the display name. Not the one-time passcode: its refresh
+   tokens last 24 hours, the password's 90 days ([ADR 0009](docs/adr/0009-email-password-sign-in.md) has the exact
+   steps).
 3. **Run the bootstrap script**, signed in to the new tenant (needs `az` and `jq`; try it first with `--dry-run`):
 
    ```bash
