@@ -1,6 +1,6 @@
 # ADR 0001: Authentication with Microsoft Entra External ID
 
-- Status: accepted
+- Status: accepted (the sign-in method is amended by [ADR 0009](0009-email-password-sign-in.md): email + password)
 - Date: 2026-11-25
 
 ## Context
@@ -18,9 +18,9 @@ with Finances Hub's app.
 
 - **Identity provider: Microsoft Entra External ID**, in an external tenant of its own (`peary`), not Plumy's:
   each product has its own users, branding and user flows.
-- **Sign-up and sign-in method: email + one-time code or password**, in a `signup-signin` user flow. Google sign-in
-  can be added later in the tenant without code changes, as long as it issues verified emails (ADR 0002 depends
-  on that).
+- **Sign-up and sign-in method: email + one-time code or password**, in a `signup-signin` user flow (ADR 0009
+  settles it: email + password). Google sign-in can be added later in the tenant without code changes, as long as
+  it issues verified emails (ADR 0002 depends on that).
 - **Two app registrations**, created by an idempotent script (`infra/scripts/bootstrap-entra-apps.sh`, adapted
   from Plumy's):
   - `peary-api`: exposes the delegated scope `access_as_user` and issues v2 access tokens with the `email` claim.
