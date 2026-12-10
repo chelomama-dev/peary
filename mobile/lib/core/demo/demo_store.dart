@@ -6,12 +6,17 @@ import 'package:image/image.dart' as img;
 
 import '../api/api_exception.dart';
 import '../formatting/date_formatting.dart';
+import '../models/patch_field.dart';
 import '../models/user_ref.dart';
 import '../../features/attachments/data/attachment_dtos.dart';
 import '../../features/calendar/data/event_dtos.dart';
 import '../../features/calendar/data/event_validation.dart';
 import '../../features/calendar/data/shift_dtos.dart';
 import '../../features/calendar/data/shift_validation.dart';
+import '../../features/errands/data/errand_dtos.dart';
+import '../../features/errands/data/errand_grouping.dart';
+import '../../features/errands/data/errand_validation.dart';
+import '../../features/errands/data/errands_repository.dart';
 import '../../features/groups/data/group_dtos.dart';
 import '../../features/invitations/data/invitation_dtos.dart';
 import '../../features/me/data/me_dtos.dart';
@@ -21,11 +26,12 @@ import '../../features/tasks/data/task_validation.dart';
 
 part 'demo_attachments.dart';
 part 'demo_calendar.dart';
+part 'demo_errands.dart';
 
 /// Shared in-memory store backing the demo repositories when `DEMO=true`.
 ///
 /// All fixtures are made up and shaped after the examples in `docs/api.md`.
-class DemoStore with _DemoCalendar, _DemoAttachments {
+class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
   DemoStore({
     DateTime? now,
     DateTime Function()? clock,
@@ -33,6 +39,7 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
   })  : _fixedNow = now,
         _clockProvider = clock {
     _seed(startWithoutGroups: startWithoutGroups);
+    _seedErrands(withGroups: !startWithoutGroups);
     _seedAttachments();
     _seedCalendar(withGroups: !startWithoutGroups);
   }
@@ -572,6 +579,9 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
     _groups.remove(groupId);
     _groupInvitationsByGroup.remove(groupId);
     _eventsByGroup.remove(groupId);
+    for (final errand in _errandsByGroup.remove(groupId) ?? const <Errand>[]) {
+      _forgetErrand(errand.errandId);
+    }
   }
 
   /// [userId] stops being a member of [group], which keeps other members.
@@ -606,6 +616,7 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
     }
 
     _removeEventParticipant(groupId, userId);
+    _unassignErrands(groupId, userId);
 
     final remainingMembers = [
       for (final member in group.members)
@@ -633,6 +644,7 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
       }
     }
     _anonymiseTasks();
+    _anonymiseErrands();
     _anonymiseInvitations();
     _anonymiseUploads();
     _deleteMyCalendarData();
