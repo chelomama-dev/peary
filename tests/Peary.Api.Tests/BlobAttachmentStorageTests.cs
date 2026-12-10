@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Peary.Api.Tests.Infrastructure;
 using Peary.Application.Attachments;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Infrastructure;
 
 namespace Peary.Api.Tests;
@@ -24,8 +24,8 @@ public sealed class BlobAttachmentStorageTests(PearyApiFactory factory)
     public async Task Upload_SendsTheFileInSmallPieces_AsItReadsIt()
     {
         await using var storage = new SpiedStorage(factory.BlobStorageConnectionString);
-        var blobName = TaskAttachment.FormatBlobName(Guid.NewGuid(), Guid.NewGuid());
-        var file = new UploadedFile(TaskAttachment.MaxSizeBytes);
+        var blobName = ErrandAttachment.FormatBlobName(Guid.NewGuid(), Guid.NewGuid());
+        var file = new UploadedFile(ErrandAttachment.MaxSizeBytes);
         storage.Spy.Watch(file);
 
         await storage.Storage.UploadAsync(blobName, file, "application/pdf", default);
@@ -39,8 +39,8 @@ public sealed class BlobAttachmentStorageTests(PearyApiFactory factory)
     public async Task Download_IsOneRequest_ReadAsItArrives()
     {
         await using var storage = new SpiedStorage(factory.BlobStorageConnectionString);
-        var blobName = TaskAttachment.FormatBlobName(Guid.NewGuid(), Guid.NewGuid());
-        await storage.Storage.UploadAsync(blobName, new UploadedFile(TaskAttachment.MaxSizeBytes), "application/pdf", default);
+        var blobName = ErrandAttachment.FormatBlobName(Guid.NewGuid(), Guid.NewGuid());
+        await storage.Storage.UploadAsync(blobName, new UploadedFile(ErrandAttachment.MaxSizeBytes), "application/pdf", default);
         storage.Spy.Watch(null);
 
         var read = new MemoryStream();
@@ -49,7 +49,7 @@ public sealed class BlobAttachmentStorageTests(PearyApiFactory factory)
             await content!.CopyToAsync(read);
         }
 
-        Assert.Equal(TaskAttachment.MaxSizeBytes, read.Length);
+        Assert.Equal(ErrandAttachment.MaxSizeBytes, read.Length);
         Assert.Equal(1, storage.Spy.Gets);
         await storage.Storage.DeleteIfExistsAsync(blobName, default);
     }
@@ -60,7 +60,7 @@ public sealed class BlobAttachmentStorageTests(PearyApiFactory factory)
         await using var storage = new SpiedStorage(factory.BlobStorageConnectionString);
 
         Assert.Null(await storage.Storage.OpenReadAsync(
-            TaskAttachment.FormatBlobName(Guid.NewGuid(), Guid.NewGuid()), default));
+            ErrandAttachment.FormatBlobName(Guid.NewGuid(), Guid.NewGuid()), default));
     }
 
     /// <summary>The API's own storage service, with its requests to Azurite watched.</summary>

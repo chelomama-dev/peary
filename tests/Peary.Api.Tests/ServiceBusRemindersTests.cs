@@ -24,8 +24,7 @@ public class ServiceBusRemindersTests(PearyApiFactory factory, ServiceBusEmulato
     {
         await using var client = new ServiceBusClient(emulator.ConnectionString);
         await using var receiver = client.CreateReceiver(ServiceBusReminderQueue.QueueName);
-        var reminder = new Reminder(
-            ReminderKind.Event, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddSeconds(8));
+        var reminder = new Reminder(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddSeconds(8));
 
         await new ServiceBusReminderQueue(client).ScheduleAsync(reminder, default);
 
@@ -50,28 +49,28 @@ public class ServiceBusRemindersTests(PearyApiFactory factory, ServiceBusEmulato
         registered.EnsureSuccessStatusCode();
 
         // Through the request: the real queue took it
-        var task = await ana.CreateTaskAsync(
-            group, new { title = "Dentista", dueDate = "2090-06-01", dueTime = "17:30", reminderMinutesBefore = 60 });
-        var saved = await TaskAsync(task.TaskId);
+        var task = await ana.CreateErrandAsync(
+            group, new { title = "Dentista", date = "2090-06-01", startTime = "17:30", reminder = "hour1" });
+        var saved = await TaskAsync(task.ErrandId);
         Assert.NotNull(saved.ReminderAt);
         Assert.Equal(saved.ReminderAt, saved.ReminderScheduledFor);
 
         // Nobody waits until 2090, nor for the next whole minute
         var soon = DateTime.UtcNow.AddSeconds(5);
-        await SetInstantAsync(task.TaskId, soon);
+        await SetInstantAsync(task.ErrandId, soon);
         var queue = api.Services.GetRequiredService<IReminderQueue>();
-        var reminder = new Reminder(ReminderKind.Task, group.GroupId, task.TaskId, soon);
+        var reminder = new Reminder(group.GroupId, task.ErrandId, soon);
         await queue.ScheduleAsync(reminder, default);
         await queue.ScheduleAsync(reminder, default);
 
         await factory.EventuallyAsync(
-            db => db.Tasks.AnyAsync(t => t.Id == task.TaskId && t.ReminderSentFor == soon),
+            db => db.Errands.AnyAsync(t => t.Id == task.ErrandId && t.ReminderSentFor == soon),
             "the reminder is sent and marked", Patience);
         await AssertNothingLeftAsync();
 
         var sent = Assert.Single(factory.Push.SentTo(token));
         Assert.Equal(("Casa", "Dentista, el 01/06 a las 17:30"), (sent.Message.Title, sent.Message.Body));
-        Assert.Equal(("taskReminder", task.TaskId.ToString()), (sent.Message.Data["type"], sent.Message.Data["taskId"]));
+        Assert.Equal(("errandReminder", task.ErrandId.ToString()), (sent.Message.Data["type"], sent.Message.Data["errandId"]));
     }
 
     [Fact]
@@ -85,7 +84,7 @@ public class ServiceBusRemindersTests(PearyApiFactory factory, ServiceBusEmulato
         await sender.SendMessageAsync(new ServiceBusMessage("not a reminder"));
         await sender.SendMessageAsync(
             new ServiceBusMessage(ReminderMessage.Serialize(
-                new Reminder(ReminderKind.Task, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow))));
+                new Reminder(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow))));
 
         await using var deadLetters = client.CreateReceiver(
             ServiceBusReminderQueue.QueueName,
@@ -148,10 +147,10 @@ public class ServiceBusRemindersTests(PearyApiFactory factory, ServiceBusEmulato
         }
     }
 
-    private Task<Domain.Tasks.TaskItem> TaskAsync(Guid id) =>
-        factory.WithDbAsync(db => db.Tasks.SingleAsync(t => t.Id == id));
+    private Task<Domain.Errands.Errand> TaskAsync(Guid id) =>
+        factory.WithDbAsync(db => db.Errands.SingleAsync(t => t.Id == id));
 
-    private Task SetInstantAsync(Guid taskId, DateTime at) => factory.WithDbAsync(db => db.Tasks
-        .Where(t => t.Id == taskId)
+    private Task SetInstantAsync(Guid errandId, DateTime at) => factory.WithDbAsync(db => db.Errands
+        .Where(t => t.Id == errandId)
         .ExecuteUpdateAsync(s => s.SetProperty(t => t.ReminderAt, at)));
 }

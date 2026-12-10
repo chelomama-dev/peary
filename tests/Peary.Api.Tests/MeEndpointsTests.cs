@@ -4,9 +4,8 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Peary.Api.Tests.Infrastructure;
 using Peary.Application.Attachments;
-using Peary.Application.Events;
 using Peary.Domain.Shifts;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.Api.Tests;
 
@@ -209,41 +208,36 @@ public class MeEndpointsTests(PearyApiFactory factory)
     }
 
     [Fact]
-    public async Task DeleteMe_SharedGroup_OtherMemberSeesTaskWithNullCreatedBy()
+    public async Task DeleteMe_SharedGroup_OtherMemberSeesErrandWithNullCreatedBy()
     {
         var luis = factory.CreateUser("Luis");
         var ana = factory.CreateUser("Ana");
         var group = await luis.CreateGroupAsync("Casa");
         await ana.JoinAsync(luis, group.GroupId);
-        var task = await ana.CreateTaskAsync(group, new { title = "Recibos", assigneeId = ana.Id });
-        var eventResponse = await ana.Client.PostAsJsonAsync(
-            $"/api/groups/{group.GroupId}/events",
-            new { title = "Tutoría", startDate = "2026-12-03", endDate = "2026-12-03", participantIds = new[] { ana.Id, luis.Id } });
-        Assert.Equal(HttpStatusCode.Created, eventResponse.StatusCode);
-        var calendarEvent = (await eventResponse.Content.ReadFromJsonAsync<EventResponse>())!;
-        var attachment = TaskAttachment.Create(
-            Guid.NewGuid(), group.GroupId, task.TaskId, "a.pdf", "application/pdf", 1, ana.Id, DateTime.UtcNow);
+        var task = await ana.CreateErrandAsync(group, new { title = "Recibos", assigneeId = ana.Id });
+        var luisErrand = await ana.CreateErrandAsync(group, new { title = "Tutoría", assigneeId = luis.Id });
+        var attachment = ErrandAttachment.Create(
+            Guid.NewGuid(), group.GroupId, task.ErrandId, "a.pdf", "application/pdf", 1, ana.Id, DateTime.UtcNow);
         await factory.WithDbAsync(async db =>
         {
-            db.TaskAttachments.Add(attachment);
+            db.ErrandAttachments.Add(attachment);
             await db.SaveChangesAsync();
         });
 
         Assert.Equal(HttpStatusCode.NoContent, (await ana.Client.DeleteAsync("/api/me")).StatusCode);
 
-        var seen = await luis.GetTaskAsync(group, task.TaskId);
+        var seen = await luis.GetErrandAsync(group, task.ErrandId);
         Assert.Null(seen.CreatedBy);
         Assert.Null(seen.Assignee);
-        var seenEvent = (await luis.Client.GetFromJsonAsync<EventResponse>(
-            $"/api/groups/{group.GroupId}/events/{calendarEvent.EventId}"))!;
-        Assert.Null(seenEvent.CreatedBy);
-        Assert.Equal([luis.Id], seenEvent.Participants.Select(p => p.UserId));
+        var seenLuis = await luis.GetErrandAsync(group, luisErrand.ErrandId);
+        Assert.Null(seenLuis.CreatedBy);
+        Assert.Equal(luis.Id, seenLuis.Assignee?.UserId);
         var files = (await luis.Client.GetFromJsonAsync<AttachmentListResponse>(
-            $"/api/groups/{group.GroupId}/tasks/{task.TaskId}/attachments"))!;
+            $"/api/groups/{group.GroupId}/errands/{task.ErrandId}/attachments"))!;
         Assert.Null(Assert.Single(files.Items).UploadedBy);
 
         // And the JSON says null, as the contract does
-        var json = await luis.Client.GetStringAsync($"/api/groups/{group.GroupId}/tasks/{task.TaskId}");
+        var json = await luis.Client.GetStringAsync($"/api/groups/{group.GroupId}/errands/{task.ErrandId}");
         Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(json).RootElement.GetProperty("createdBy").ValueKind);
     }
 
@@ -252,12 +246,12 @@ public class MeEndpointsTests(PearyApiFactory factory)
     {
         var ana = factory.CreateUser("Ana");
         var group = await ana.CreateGroupAsync("Solo yo");
-        await ana.CreateTaskAsync(group, new { title = "Recibos" });
+        await ana.CreateErrandAsync(group, new { title = "Recibos" });
 
         await ana.Client.DeleteAsync("/api/me");
 
         Assert.False(await factory.WithDbAsync(db => db.Groups.AnyAsync(g => g.Id == group.GroupId)));
-        Assert.False(await factory.WithDbAsync(db => db.Tasks.AnyAsync(t => t.GroupId == group.GroupId)));
+        Assert.False(await factory.WithDbAsync(db => db.Errands.AnyAsync(t => t.GroupId == group.GroupId)));
         var luis = factory.CreateUser("Luis");
         Assert.Equal(
             HttpStatusCode.NotFound, (await luis.Client.GetAsync($"/api/groups/{group.GroupId}")).StatusCode);

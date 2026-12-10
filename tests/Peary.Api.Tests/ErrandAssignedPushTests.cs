@@ -3,13 +3,13 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Peary.Api.Tests.Infrastructure;
 using Peary.Application.Groups;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 
 namespace Peary.Api.Tests;
 
-/// <summary>The <c>taskAssigned</c> push (docs/api.md, "Push notifications"), up to the push sender.</summary>
+/// <summary>The <c>errandAssigned</c> push (docs/api.md, "Push notifications"), up to the push sender.</summary>
 [Collection(ApiCollection.Name)]
-public class TaskAssignedPushTests(PearyApiFactory factory)
+public class ErrandAssignedPushTests(PearyApiFactory factory)
 {
     [Fact]
     public async Task Create_AssignedToSomeoneElse_SendsOnePushToTheirDevices()
@@ -19,7 +19,7 @@ public class TaskAssignedPushTests(PearyApiFactory factory)
         var phone = await RegisterPhoneAsync(luis);
         var tablet = await RegisterPhoneAsync(luis);
 
-        var task = await ana.CreateTaskAsync(group, new { title = "Recoger la secadora", assigneeId = luis.Id });
+        var task = await ana.CreateErrandAsync(group, new { title = "Recoger la secadora", assigneeId = luis.Id });
 
         var sent = Assert.Single(factory.Push.SentTo(anasPhone.Token, phone.Token, tablet.Token));
         Assert.Equal(new[] { phone.Token, tablet.Token }.Order(), sent.Tokens.Order());
@@ -28,9 +28,9 @@ public class TaskAssignedPushTests(PearyApiFactory factory)
         Assert.Equal(
             new Dictionary<string, string>
             {
-                ["type"] = "taskAssigned",
+                ["type"] = "errandAssigned",
                 ["groupId"] = group.GroupId.ToString(),
-                ["taskId"] = task.TaskId.ToString(),
+                ["errandId"] = task.ErrandId.ToString(),
             },
             sent.Message.Data);
     }
@@ -41,13 +41,13 @@ public class TaskAssignedPushTests(PearyApiFactory factory)
         var (ana, luis, group) = await NewFamilyAsync();
         var anasPhone = await RegisterPhoneAsync(ana);
         var luisPhone = await RegisterPhoneAsync(luis);
-        var task = await ana.CreateTaskAsync(group, new { title = "Regar" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Regar" });
 
         await ChangeAsync(ana, group, task, new { assigneeId = luis.Id });
 
         var sent = Assert.Single(factory.Push.SentTo(anasPhone.Token, luisPhone.Token));
         Assert.Equal([luisPhone.Token], sent.Tokens);
-        Assert.Equal(task.TaskId.ToString(), sent.Message.Data["taskId"]);
+        Assert.Equal(task.ErrandId.ToString(), sent.Message.Data["errandId"]);
     }
 
     [Fact]
@@ -57,9 +57,9 @@ public class TaskAssignedPushTests(PearyApiFactory factory)
         var anasPhone = await RegisterPhoneAsync(ana);
         var luisPhone = await RegisterPhoneAsync(luis);
         // Luis assigns it to himself: nobody to tell
-        var task = await luis.CreateTaskAsync(group, new { title = "Regar", assigneeId = luis.Id });
-        await ana.CreateTaskAsync(group, new { title = "Sin asignar" });
-        await ana.CreateTaskAsync(group, new { title = "Mía", assigneeId = ana.Id });
+        var task = await luis.CreateErrandAsync(group, new { title = "Regar", date = TestUserExtensions.AnyDate, assigneeId = luis.Id });
+        await ana.CreateErrandAsync(group, new { title = "Sin asignar" });
+        await ana.CreateErrandAsync(group, new { title = "Mía", assigneeId = ana.Id });
 
         await ChangeAsync(ana, group, task, new { title = "Regar las plantas" });
         await ChangeAsync(ana, group, task, new { assigneeId = luis.Id });
@@ -70,22 +70,22 @@ public class TaskAssignedPushTests(PearyApiFactory factory)
     }
 
     [Fact]
-    public async Task ASendingFailure_StillAnswers201And200_AndSavesTheTaskOnce()
+    public async Task ASendingFailure_StillAnswers201And200_AndSavesTheErrandOnce()
     {
         var (ana, luis, group) = await NewFamilyAsync();
         var phone = await RegisterPhoneAsync(luis);
         factory.Push.Behaviours[phone.Token] = () => throw new HttpRequestException("FCM is down");
 
         var created = await ana.Client.PostAsJsonAsync(
-            $"/api/groups/{group.GroupId}/tasks", new { title = "Regar", assigneeId = luis.Id });
-        var other = await ana.CreateTaskAsync(group, new { title = "Barrer" });
+            $"/api/groups/{group.GroupId}/errands", new { title = "Regar", date = TestUserExtensions.AnyDate, assigneeId = luis.Id });
+        var other = await ana.CreateErrandAsync(group, new { title = "Barrer" });
         var changed = await ana.Client.PatchAsJsonAsync(
-            $"/api/groups/{group.GroupId}/tasks/{other.TaskId}", new { assigneeId = luis.Id });
+            $"/api/groups/{group.GroupId}/errands/{other.ErrandId}", new { assigneeId = luis.Id });
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
         Assert.Equal(2, factory.Push.SentTo(phone.Token).Count);
-        var tasks = await ana.ListTasksAsync(group);
+        var tasks = await ana.ListErrandsAsync(group);
         Assert.Equal(["Barrer", "Regar"], tasks.Items.Select(t => t.Title).Order());
         Assert.All(tasks.Items, t => Assert.Equal(luis.Id, t.Assignee?.UserId));
         // A failure says nothing about the token
@@ -100,7 +100,7 @@ public class TaskAssignedPushTests(PearyApiFactory factory)
         var alive = await RegisterPhoneAsync(luis);
         factory.Push.Behaviours[dead.Token] = () => Task.FromResult(true);
 
-        await ana.CreateTaskAsync(group, new { title = "Regar", assigneeId = luis.Id });
+        await ana.CreateErrandAsync(group, new { title = "Regar", date = TestUserExtensions.AnyDate, assigneeId = luis.Id });
 
         Assert.Null(await TokenOfAsync(dead.InstallationId));
         Assert.Equal(alive.Token, await TokenOfAsync(alive.InstallationId));
@@ -118,7 +118,7 @@ public class TaskAssignedPushTests(PearyApiFactory factory)
             return true;
         };
 
-        await ana.CreateTaskAsync(group, new { title = "Regar", assigneeId = luis.Id });
+        await ana.CreateErrandAsync(group, new { title = "Regar", date = TestUserExtensions.AnyDate, assigneeId = luis.Id });
 
         Assert.Equal(rotated, await TokenOfAsync(phone.InstallationId));
     }
@@ -146,10 +146,10 @@ public class TaskAssignedPushTests(PearyApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
-    private static async Task ChangeAsync(TestUser user, GroupResponse group, TaskResponse task, object changes)
+    private static async Task ChangeAsync(TestUser user, GroupResponse group, ErrandResponse task, object changes)
     {
         var response = await user.Client.PatchAsJsonAsync(
-            $"/api/groups/{group.GroupId}/tasks/{task.TaskId}", changes);
+            $"/api/groups/{group.GroupId}/errands/{task.ErrandId}", changes);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 

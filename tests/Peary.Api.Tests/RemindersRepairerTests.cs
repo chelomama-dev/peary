@@ -115,13 +115,10 @@ public sealed class RemindersRepairerTests : IAsyncLifetime, IReminderRepository
     }
 
     Task<IReadOnlyList<UncomputedReminder>> IReminderRepository.ListUncomputedAsync(
-        ReminderKind kind, DateOnly from, Guid? afterId, int take, CancellationToken cancellationToken)
+        DateOnly from, Guid? afterId, int take, CancellationToken cancellationToken)
     {
         // The first thing of a run
-        if (kind == ReminderKind.Task)
-        {
-            Interlocked.Increment(ref _runs);
-        }
+        Interlocked.Increment(ref _runs);
 
         return _databaseIsDown
             ? throw new TimeoutException()
@@ -129,9 +126,9 @@ public sealed class RemindersRepairerTests : IAsyncLifetime, IReminderRepository
     }
 
     Task<IReadOnlyList<Reminder>> IReminderRepository.ListUnscheduledAsync(
-        ReminderKind kind, DateTime now, Reminder? after, int take, CancellationToken cancellationToken) =>
+        DateTime now, Reminder? after, int take, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Reminder>>(
-            _queueIsDown ? [new Reminder(kind, Guid.NewGuid(), Guid.NewGuid(), now.AddHours(1))] : []);
+            _queueIsDown ? [new Reminder(Guid.NewGuid(), Guid.NewGuid(), now.AddHours(1))] : []);
 
     Task IReminderQueue.ScheduleAsync(Reminder reminder, CancellationToken cancellationToken) =>
         throw new TimeoutException();

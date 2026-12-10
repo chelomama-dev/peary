@@ -4,8 +4,8 @@ namespace Peary.Domain.Calendar;
 public static class CalendarDates
 {
     /// <summary>
-    /// The earliest date a member can write (a shift, an event's start). Anything outside
-    /// <see cref="MinDate"/>..<see cref="MaxDate"/> is a typo, as with a task's due date.
+    /// The earliest date a member can write (a shift, an errand). Anything outside
+    /// <see cref="MinDate"/>..<see cref="MaxDate"/> is a typo.
     /// </summary>
     public static readonly DateOnly MinDate = new(2000, 1, 1);
 
@@ -13,8 +13,8 @@ public static class CalendarDates
     public static readonly DateOnly MaxDate = new(2100, 12, 31);
 
     /// <summary>
-    /// How many days apart the two ends of a range can be at most: a range read at once (<c>from</c>, <c>to</c>) and
-    /// an event's start and end. A leap year from the 1st of a month to the 1st of the same month a year later fits.
+    /// How many days apart the two ends of a range can be at most: a range read at once (<c>from</c>, <c>to</c>).
+    /// A leap year from the 1st of a month to the 1st of the same month a year later fits.
     /// </summary>
     public const int MaxDaysApart = 366;
 

@@ -82,7 +82,7 @@ public class ErrandPushNotifierTests
     }
 
     [Fact]
-    public async Task NothingIsSent_ForATaskNobodyElseGotAssigned()
+    public async Task NothingIsSent_ForAnErrandNobodyElseGotAssigned()
     {
         AddDevice(_lucia, "lucia-phone");
 

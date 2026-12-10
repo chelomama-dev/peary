@@ -35,7 +35,7 @@ public class UploadAttachmentTests
     }
 
     [Fact]
-    public async Task LosingUntilTheTaskIsFull_SaysSo_AndRemovesTheFile()
+    public async Task LosingUntilTheErrandIsFull_SaysSo_AndRemovesTheFile()
     {
         var task = await TaskOfANewGroupAsync();
         _attachments.RivalsToSaveFirst = ErrandAttachment.MaxPerErrand;

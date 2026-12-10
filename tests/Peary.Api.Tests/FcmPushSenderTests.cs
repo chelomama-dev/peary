@@ -21,7 +21,7 @@ public sealed class FcmPushSenderTests : IDisposable
     private static readonly PushMessage Message = new(
         "Casa",
         "Lucía te ha asignado: Recoger la secadora",
-        new Dictionary<string, string> { ["type"] = "taskAssigned", ["groupId"] = "g", ["taskId"] = "t" });
+        new Dictionary<string, string> { ["type"] = "errandAssigned", ["groupId"] = "g", ["errandId"] = "t" });
 
     private readonly FakeFcm _fcm = new();
     private readonly FirebaseApp _app;

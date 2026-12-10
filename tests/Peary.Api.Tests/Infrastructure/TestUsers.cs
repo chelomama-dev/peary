@@ -1,7 +1,9 @@
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Application.Users;
 
 namespace Peary.Api.Tests.Infrastructure;
@@ -50,25 +52,37 @@ public static class TestUserExtensions
         response.EnsureSuccessStatusCode();
     }
 
-    public static async Task<TaskResponse> CreateTaskAsync(this TestUser user, GroupResponse group, object task)
+    /// <summary>A day to give the errands of tests that don't care which day they are for (it's required).</summary>
+    public const string AnyDate = "2026-12-01";
+
+    /// <summary>Creates the errand, on <see cref="AnyDate"/> unless <paramref name="errand"/> has a <c>date</c>.</summary>
+    public static async Task<ErrandResponse> CreateErrandAsync(this TestUser user, GroupResponse group, object errand)
     {
-        var response = await user.Client.PostAsJsonAsync($"/api/groups/{group.GroupId}/tasks", task);
+        var response = await user.Client.PostAsJsonAsync($"/api/groups/{group.GroupId}/errands", WithDate(errand));
         Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<TaskResponse>())!;
+        return (await response.Content.ReadFromJsonAsync<ErrandResponse>())!;
     }
 
-    public static async Task<TaskResponse> GetTaskAsync(this TestUser user, GroupResponse group, Guid taskId) =>
-        (await user.Client.GetFromJsonAsync<TaskResponse>($"/api/groups/{group.GroupId}/tasks/{taskId}"))!;
+    public static async Task<ErrandResponse> GetErrandAsync(this TestUser user, GroupResponse group, Guid errandId) =>
+        (await user.Client.GetFromJsonAsync<ErrandResponse>($"/api/groups/{group.GroupId}/errands/{errandId}"))!;
 
-    public static async Task<CompleteTaskResponse> CompleteTaskAsync(this TestUser user, GroupResponse group, Guid taskId)
+    public static async Task<CompleteErrandResponse> CompleteErrandAsync(this TestUser user, GroupResponse group, Guid errandId)
     {
-        var response = await user.Client.PostAsync($"/api/groups/{group.GroupId}/tasks/{taskId}/complete", null);
+        var response = await user.Client.PostAsync($"/api/groups/{group.GroupId}/errands/{errandId}/complete", null);
         response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<CompleteTaskResponse>())!;
+        return (await response.Content.ReadFromJsonAsync<CompleteErrandResponse>())!;
     }
 
-    public static async Task<TaskListResponse> ListTasksAsync(this TestUser user, GroupResponse group, string query = "") =>
-        (await user.Client.GetFromJsonAsync<TaskListResponse>($"/api/groups/{group.GroupId}/tasks?{query}"))!;
+    public static async Task<ErrandListResponse> ListErrandsAsync(this TestUser user, GroupResponse group, string query = "") =>
+        (await user.Client.GetFromJsonAsync<ErrandListResponse>($"/api/groups/{group.GroupId}/errands?{query}"))!;
+
+    /// <summary>The body as JSON, with <see cref="AnyDate"/> as its <c>date</c> if it has none.</summary>
+    public static JsonObject WithDate(object errand)
+    {
+        var body = JsonSerializer.SerializeToNode(errand, JsonSerializerOptions.Web)!.AsObject();
+        body.TryAdd("date", AnyDate);
+        return body;
+    }
 
     public static Task<HttpResponseMessage> PatchAsJsonAsync<T>(this HttpClient client, string path, T body) =>
         client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, path) { Content = JsonContent.Create(body) });

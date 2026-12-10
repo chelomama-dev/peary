@@ -5,44 +5,51 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Peary.Api.Tests.Infrastructure;
 using Peary.Application.Groups;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Domain.Groups;
 
 namespace Peary.Api.Tests;
 
 [Collection(ApiCollection.Name)]
-public class TaskEndpointsTests(PearyApiFactory factory)
+public class ErrandEndpointsTests(PearyApiFactory factory)
 {
     // Create, get --------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Create_ReturnsTheTaskWithALocation()
+    public async Task Create_ReturnsTheErrandWithALocation()
     {
         var (ana, luis, group) = await NewFamilyAsync();
 
-        var response = await ana.Client.PostAsJsonAsync(TasksOf(group), new
+        var response = await ana.Client.PostAsJsonAsync(ErrandsOf(group), new
         {
             title = "Dentista de Pablo",
+            category = "health",
             notes = "Llevar la tarjeta sanitaria",
             assigneeId = luis.Id,
-            dueDate = "2099-11-28",
-            dueTime = "17:30",
+            date = "2099-11-28",
+            startTime = "17:30",
+            endTime = "18:00",
+            location = "Clínica Dental Sonrisas",
             recurrence = "none",
-            reminderMinutesBefore = 60,
+            reminder = "hour1",
         });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var task = await response.Content.ReadFromJsonAsync<JsonElement>();
-        var taskId = task.GetProperty("taskId").GetGuid();
-        Assert.Equal($"{TasksOf(group)}/{taskId}", response.Headers.Location?.OriginalString);
+        var errandId = task.GetProperty("errandId").GetGuid();
+        Assert.Equal($"{ErrandsOf(group)}/{errandId}", response.Headers.Location?.OriginalString);
         Assert.Equal("Dentista de Pablo", task.GetProperty("title").GetString());
+        Assert.Equal("health", task.GetProperty("category").GetString());
         Assert.Equal("Llevar la tarjeta sanitaria", task.GetProperty("notes").GetString());
         Assert.Equal(luis.Id, task.GetProperty("assignee").GetProperty("userId").GetGuid());
         Assert.Equal("Luis", task.GetProperty("assignee").GetProperty("name").GetString());
-        Assert.Equal("2099-11-28", task.GetProperty("dueDate").GetString());
-        Assert.Equal("17:30", task.GetProperty("dueTime").GetString());
+        Assert.Equal("2099-11-28", task.GetProperty("date").GetString());
+        Assert.Equal("17:30", task.GetProperty("startTime").GetString());
+        Assert.Equal("18:00", task.GetProperty("endTime").GetString());
+        Assert.Equal("Clínica Dental Sonrisas", task.GetProperty("location").GetString());
         Assert.Equal("none", task.GetProperty("recurrence").GetString());
-        Assert.Equal(60, task.GetProperty("reminderMinutesBefore").GetInt32());
+        Assert.Equal("hour1", task.GetProperty("reminder").GetString());
+        Assert.Equal(0, task.GetProperty("attachmentCount").GetInt32());
         Assert.Equal("open", task.GetProperty("status").GetString());
         Assert.Equal(JsonValueKind.Null, task.GetProperty("completedAt").ValueKind);
         Assert.Equal(JsonValueKind.Null, task.GetProperty("completedBy").ValueKind);
@@ -51,48 +58,54 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         Assert.EndsWith("Z", task.GetProperty("createdAt").GetString());
         Assert.EndsWith("Z", task.GetProperty("updatedAt").GetString());
 
-        var fetched = await luis.Client.GetFromJsonAsync<JsonElement>($"{TasksOf(group)}/{taskId}");
+        var fetched = await luis.Client.GetFromJsonAsync<JsonElement>($"{ErrandsOf(group)}/{errandId}");
         Assert.Equal(task.ToString(), fetched.ToString());
     }
 
     [Fact]
-    public async Task Create_WithOnlyATitle_DefaultsToNullAndNone()
+    public async Task Create_WithOnlyATitleAndADate_DefaultsToOtherNullAndNone()
     {
         var (ana, _, group) = await NewFamilyAsync();
 
-        var task = await ana.CreateTaskAsync(group, new { title = "Comprar pan" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Comprar pan", date = "2099-11-28" });
 
-        Assert.Equal(("none", "open"), (task.Recurrence, task.Status));
+        Assert.Equal(("other", "none", "none", "open"), (task.Category, task.Recurrence, task.Reminder, task.Status));
+        Assert.Equal("2099-11-28", task.Date);
         Assert.Null(task.Notes);
         Assert.Null(task.Assignee);
-        Assert.Null(task.DueDate);
-        Assert.Null(task.DueTime);
-        Assert.Null(task.ReminderMinutesBefore);
+        Assert.Null(task.StartTime);
+        Assert.Null(task.EndTime);
+        Assert.Null(task.Location);
     }
 
     public static TheoryData<object, string> InvalidTasks => new()
     {
-        { new { title = "" }, "title" },
-        { new { title = "   " }, "title" },
-        { new { notes = "Sin título" }, "title" },
-        { new { title = new string('a', 201) }, "title" },
-        { new { title = "Tarea", notes = new string('a', 2001) }, "notes" },
-        { new { title = "Tarea", dueDate = "28/11/2099" }, "dueDate" },
-        { new { title = "Tarea", dueDate = "2099-02-30" }, "dueDate" },
-        { new { title = "Tarea", dueDate = "1999-12-31" }, "dueDate" },
-        { new { title = "Tarea", dueDate = "2101-01-01" }, "dueDate" },
-        { new { title = "Tarea", dueDate = "0001-01-01", recurrence = "daily" }, "dueDate" },
-        { new { title = "Tarea", dueDate = "9999-12-31", recurrence = "monthly" }, "dueDate" },
-        { new { title = "Tarea", dueDate = "2099-11-28", dueTime = "5pm" }, "dueTime" },
-        { new { title = "Tarea", dueDate = "2099-11-28", dueTime = "24:00" }, "dueTime" },
-        { new { title = "Tarea", dueTime = "17:30" }, "dueTime" },
-        { new { title = "Tarea", recurrence = "weekly" }, "recurrence" },
-        { new { title = "Tarea", dueDate = "2099-11-28", recurrence = "yearly" }, "recurrence" },
-        { new { title = "Tarea", dueDate = "2099-11-28", reminderMinutesBefore = 10 }, "reminderMinutesBefore" },
-        { new { title = "Tarea", dueDate = "2099-11-28", dueTime = "17:30", reminderMinutesBefore = -1 }, "reminderMinutesBefore" },
-        { new { title = "Tarea", dueDate = "2099-11-28", dueTime = "17:30", reminderMinutesBefore = 10081 }, "reminderMinutesBefore" },
-        { new { title = "Tarea", assigneeId = "not-a-user" }, "assigneeId" },
-        { new { title = "Tarea", assigneeId = Guid.NewGuid() }, "assigneeId" },
+        { new { title = "", date = "2099-11-28" }, "title" },
+        { new { title = "   ", date = "2099-11-28" }, "title" },
+        { new { notes = "Sin título", date = "2099-11-28" }, "title" },
+        { new { title = new string('a', 201), date = "2099-11-28" }, "title" },
+        { new { title = "Recado" }, "date" },
+        { new { title = "Recado", date = (string?)null }, "date" },
+        { new { title = "Recado", date = "2099-11-28", category = "work" }, "category" },
+        { new { title = "Recado", date = "2099-11-28", notes = new string('a', 2001) }, "notes" },
+        { new { title = "Recado", date = "2099-11-28", location = new string('a', 201) }, "location" },
+        { new { title = "Recado", date = "28/11/2099" }, "date" },
+        { new { title = "Recado", date = "2099-02-30" }, "date" },
+        { new { title = "Recado", date = "1999-12-31" }, "date" },
+        { new { title = "Recado", date = "2101-01-01" }, "date" },
+        { new { title = "Recado", date = "0001-01-01", recurrence = "daily" }, "date" },
+        { new { title = "Recado", date = "9999-12-31", recurrence = "monthly" }, "date" },
+        { new { title = "Recado", date = "2099-11-28", startTime = "5pm" }, "startTime" },
+        { new { title = "Recado", date = "2099-11-28", startTime = "24:00" }, "startTime" },
+        { new { title = "Recado", date = "2099-11-28", endTime = "18:00" }, "endTime" },
+        { new { title = "Recado", date = "2099-11-28", startTime = "17:30", endTime = "17:30" }, "endTime" },
+        { new { title = "Recado", date = "2099-11-28", startTime = "17:30", endTime = "09:00" }, "endTime" },
+        { new { title = "Recado", date = "2099-11-28", recurrence = "hourly" }, "recurrence" },
+        { new { title = "Recado", date = "2099-11-28", reminder = "minutes10" }, "reminder" },
+        { new { title = "Recado", date = "2099-11-28", reminder = "hour1" }, "reminder" },
+        { new { title = "Recado", date = "2099-11-28", reminder = "atStart" }, "reminder" },
+        { new { title = "Recado", date = "2099-11-28", assigneeId = "not-a-user" }, "assigneeId" },
+        { new { title = "Recado", date = "2099-11-28", assigneeId = Guid.NewGuid() }, "assigneeId" },
     };
 
     [Theory]
@@ -101,7 +114,7 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     {
         var (ana, _, group) = await NewFamilyAsync();
 
-        var response = await ana.Client.PostAsJsonAsync(TasksOf(group), body);
+        var response = await ana.Client.PostAsJsonAsync(ErrandsOf(group), body);
 
         await response.AssertValidationErrorAsync(field);
     }
@@ -113,17 +126,17 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         var stranger = factory.CreateUser("Extraño");
         await stranger.CreateGroupAsync();
 
-        var response = await ana.Client.PostAsJsonAsync(TasksOf(group), new { title = "Tarea", assigneeId = stranger.Id });
+        var response = await ana.Client.PostAsJsonAsync(ErrandsOf(group), new { title = "Recado", date = "2099-11-28", assigneeId = stranger.Id });
 
         await response.AssertValidationErrorAsync("assigneeId");
     }
 
     [Fact]
-    public async Task Get_AnUnknownTask_Returns404()
+    public async Task Get_AnUnknownErrand_Returns404()
     {
         var (ana, _, group) = await NewFamilyAsync();
 
-        var response = await ana.Client.GetAsync($"{TasksOf(group)}/{Guid.NewGuid()}");
+        var response = await ana.Client.GetAsync($"{ErrandsOf(group)}/{Guid.NewGuid()}");
 
         await response.AssertProblemAsync(HttpStatusCode.NotFound);
     }
@@ -131,12 +144,12 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     // Isolation (ADR 0002) -----------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task ATaskOfAnotherGroup_IsNotFound_EvenForAMemberOfBoth()
+    public async Task AnErrandOfAnotherGroup_IsNotFound_EvenForAMemberOfBoth()
     {
         var (ana, _, casa) = await NewFamilyAsync();
         var piso = await ana.CreateGroupAsync("Piso");
-        var task = await ana.CreateTaskAsync(casa, new { title = "De casa" });
-        var viaPiso = $"{TasksOf(piso)}/{task.TaskId}";
+        var task = await ana.CreateErrandAsync(casa, new { title = "De casa" });
+        var viaPiso = $"{ErrandsOf(piso)}/{task.ErrandId}";
 
         await (await ana.Client.GetAsync(viaPiso)).AssertProblemAsync(HttpStatusCode.NotFound);
         await (await ana.Client.PatchAsJsonAsync(viaPiso, new { title = "Robada" }))
@@ -144,33 +157,33 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         await (await ana.Client.PostAsync($"{viaPiso}/complete", null)).AssertProblemAsync(HttpStatusCode.NotFound);
         await (await ana.Client.PostAsync($"{viaPiso}/reopen", null)).AssertProblemAsync(HttpStatusCode.NotFound);
         await (await ana.Client.DeleteAsync(viaPiso)).AssertProblemAsync(HttpStatusCode.NotFound);
-        var pisoList = await ana.ListTasksAsync(piso);
+        var pisoList = await ana.ListErrandsAsync(piso);
         Assert.Empty(pisoList.Items);
 
-        var unchanged = await ana.GetTaskAsync(casa, task.TaskId);
+        var unchanged = await ana.GetErrandAsync(casa, task.ErrandId);
         Assert.Equal(("De casa", "open"), (unchanged.Title, unchanged.Status));
     }
 
     [Fact]
-    public async Task TaskEndpoints_ForNonMembers_Return404()
+    public async Task ErrandEndpoints_ForNonMembers_Return404()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Privada" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Privada" });
         var stranger = factory.CreateUser("Extraño");
 
-        await (await stranger.Client.GetAsync(TasksOf(group))).AssertProblemAsync(HttpStatusCode.NotFound);
-        await (await stranger.Client.GetAsync($"{TasksOf(group)}/{task.TaskId}"))
+        await (await stranger.Client.GetAsync(ErrandsOf(group))).AssertProblemAsync(HttpStatusCode.NotFound);
+        await (await stranger.Client.GetAsync($"{ErrandsOf(group)}/{task.ErrandId}"))
             .AssertProblemAsync(HttpStatusCode.NotFound);
-        await (await stranger.Client.PostAsJsonAsync(TasksOf(group), new { title = "Intrusa" }))
+        await (await stranger.Client.PostAsJsonAsync(ErrandsOf(group), new { title = "Intrusa", date = "2099-11-28" }))
             .AssertProblemAsync(HttpStatusCode.NotFound);
-        var path = $"{TasksOf(group)}/{task.TaskId}";
+        var path = $"{ErrandsOf(group)}/{task.ErrandId}";
         await (await stranger.Client.PatchAsJsonAsync(path, new { title = "Robada" }))
             .AssertProblemAsync(HttpStatusCode.NotFound);
         await (await stranger.Client.PostAsync($"{path}/complete", null)).AssertProblemAsync(HttpStatusCode.NotFound);
         await (await stranger.Client.PostAsync($"{path}/reopen", null)).AssertProblemAsync(HttpStatusCode.NotFound);
         await (await stranger.Client.DeleteAsync(path)).AssertProblemAsync(HttpStatusCode.NotFound);
 
-        var unchanged = await ana.GetTaskAsync(group, task.TaskId);
+        var unchanged = await ana.GetErrandAsync(group, task.ErrandId);
         Assert.Equal(("Privada", "open"), (unchanged.Title, unchanged.Status));
     }
 
@@ -180,127 +193,144 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     public async Task Change_OnlyTheFieldsSent_AndNullClears()
     {
         var (ana, luis, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new
+        var task = await ana.CreateErrandAsync(group, new
         {
             title = "Dentista",
             notes = "Tarjeta",
             assigneeId = luis.Id,
-            dueDate = "2099-11-28",
-            dueTime = "17:30",
-            reminderMinutesBefore = 60,
+            date = "2099-11-28",
+            startTime = "17:30",
+            reminder = "hour1",
         });
 
         var response = await luis.Client.PatchAsync(
-            $"{TasksOf(group)}/{task.TaskId}", Json("""{ "notes": null, "reminderMinutesBefore": null, "dueTime": "18:00" }"""));
+            $"{ErrandsOf(group)}/{task.ErrandId}", Json("""{ "notes": null, "reminder": null, "startTime": "18:00", "location": "Clínica" }"""));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var changed = (await response.Content.ReadFromJsonAsync<TaskResponse>())!;
+        var changed = (await response.Content.ReadFromJsonAsync<ErrandResponse>())!;
         Assert.Null(changed.Notes);
-        Assert.Null(changed.ReminderMinutesBefore);
-        Assert.Equal(("Dentista", "2099-11-28", "18:00"), (changed.Title, changed.DueDate, changed.DueTime));
+        // Not nullable: null is "not sent"
+        Assert.Equal("hour1", changed.Reminder);
+        Assert.Equal(("Dentista", "2099-11-28", "18:00", "Clínica"), (changed.Title, changed.Date, changed.StartTime, changed.Location));
         Assert.Equal(luis.Id, changed.Assignee?.UserId);
         Assert.True(changed.UpdatedAt >= task.UpdatedAt);
         Assert.Equal(task.CreatedAt, changed.CreatedAt);
     }
 
     [Fact]
-    public async Task Change_TheAssignee_AndUnassign()
+    public async Task Change_TheAssignee_AndBackToEveryone()
     {
         var (ana, luis, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Regar" });
-        var path = $"{TasksOf(group)}/{task.TaskId}";
+        var task = await ana.CreateErrandAsync(group, new { title = "Regar" });
+        var path = $"{ErrandsOf(group)}/{task.ErrandId}";
 
         var assigned = await (await ana.Client.PatchAsJsonAsync(path, new { assigneeId = luis.Id }))
-            .Content.ReadFromJsonAsync<TaskResponse>();
+            .Content.ReadFromJsonAsync<ErrandResponse>();
         var unassigned = await (await ana.Client.PatchAsync(path, Json("""{ "assigneeId": null }""")))
-            .Content.ReadFromJsonAsync<TaskResponse>();
+            .Content.ReadFromJsonAsync<ErrandResponse>();
 
-        Assert.Equal(new TaskPersonResponse(luis.Id, "Luis"), assigned!.Assignee);
+        Assert.Equal(new ErrandPersonResponse(luis.Id, "Luis"), assigned!.Assignee);
         Assert.Null(unassigned!.Assignee);
     }
 
     [Theory]
-    [InlineData("""{ "dueDate": null }""", "dueTime")]
     [InlineData("""{ "title": "" }""", "title")]
     [InlineData("""{ "recurrence": "hourly" }""", "recurrence")]
-    [InlineData("""{ "dueTime": "7:3" }""", "dueTime")]
-    public async Task Change_IntoAnInvalidTask_Returns400(string body, string field)
+    [InlineData("""{ "category": "work" }""", "category")]
+    [InlineData("""{ "startTime": "7:3" }""", "startTime")]
+    [InlineData("""{ "endTime": "09:00" }""", "endTime")]
+    public async Task Change_IntoAnInvalidErrand_Returns400(string body, string field)
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Cita", dueDate = "2099-11-28", dueTime = "10:00" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Cita", date = "2099-11-28", startTime = "10:00" });
 
-        var response = await ana.Client.PatchAsync($"{TasksOf(group)}/{task.TaskId}", Json(body));
+        var response = await ana.Client.PatchAsync($"{ErrandsOf(group)}/{task.ErrandId}", Json(body));
 
         await response.AssertValidationErrorAsync(field);
     }
 
     [Fact]
-    public async Task Change_ClearingTheDateOfARepeatingTask_Returns400OnTheRecurrence()
+    public async Task Change_NullForTheDate_KeepsIt()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Pastilla", dueDate = "2099-11-28", recurrence = "daily" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Pastilla", date = "2099-11-28", recurrence = "daily" });
 
-        var response = await ana.Client.PatchAsync($"{TasksOf(group)}/{task.TaskId}", Json("""{ "dueDate": null }"""));
+        var response = await ana.Client.PatchAsync($"{ErrandsOf(group)}/{task.ErrandId}", Json("""{ "date": null }"""));
 
-        await AssertOnlyErrorOnAsync(response, "recurrence");
-        Assert.Equal(task, await ana.GetTaskAsync(group, task.TaskId));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var changed = (await response.Content.ReadFromJsonAsync<ErrandResponse>())!;
+        Assert.Equal(("2099-11-28", "daily"), (changed.Date, changed.Recurrence));
     }
 
     [Fact]
-    public async Task Change_ClearingTheTimeOfATaskWithAReminder_Returns400OnTheReminder()
+    public async Task Change_ClearingTheStartOfAnErrandWithAnEnd_Returns400OnTheEnd()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(
-            group, new { title = "Dentista", dueDate = "2099-11-28", dueTime = "09:00", reminderMinutesBefore = 10 });
+        var task = await ana.CreateErrandAsync(
+            group, new { title = "Dentista", date = "2099-11-28", startTime = "09:00", endTime = "10:00" });
 
-        var response = await ana.Client.PatchAsync($"{TasksOf(group)}/{task.TaskId}", Json("""{ "dueTime": null }"""));
+        var response = await ana.Client.PatchAsync($"{ErrandsOf(group)}/{task.ErrandId}", Json("""{ "startTime": null }"""));
 
-        await AssertOnlyErrorOnAsync(response, "reminderMinutesBefore");
-        Assert.Equal(task, await ana.GetTaskAsync(group, task.TaskId));
+        await AssertOnlyErrorOnAsync(response, "endTime");
+        Assert.Equal(task, await ana.GetErrandAsync(group, task.ErrandId));
+    }
+
+    [Fact]
+    public async Task Change_ClearingTheTimeOfAnErrandWithATimedReminder_Returns400OnTheReminder()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var task = await ana.CreateErrandAsync(
+            group, new { title = "Dentista", date = "2099-11-28", startTime = "09:00", reminder = "minutes30" });
+
+        var response = await ana.Client.PatchAsync($"{ErrandsOf(group)}/{task.ErrandId}", Json("""{ "startTime": null }"""));
+
+        await AssertOnlyErrorOnAsync(response, "reminder");
+        Assert.Equal(task, await ana.GetErrandAsync(group, task.ErrandId));
     }
 
     [Fact]
     public async Task Change_ClearingTheDependentFieldsTogether_Works()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new
+        var task = await ana.CreateErrandAsync(group, new
         {
             title = "Pastilla",
-            dueDate = "2099-11-28",
-            dueTime = "09:00",
+            date = "2099-11-28",
+            startTime = "09:00",
+            endTime = "09:15",
             recurrence = "daily",
-            reminderMinutesBefore = 10,
+            reminder = "atStart",
         });
 
         var response = await ana.Client.PatchAsync(
-            $"{TasksOf(group)}/{task.TaskId}",
-            Json("""{ "dueDate": null, "dueTime": null, "recurrence": "none", "reminderMinutesBefore": null }"""));
+            $"{ErrandsOf(group)}/{task.ErrandId}",
+            Json("""{ "startTime": null, "endTime": null, "recurrence": "none", "reminder": "dayBefore" }"""));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var changed = (await response.Content.ReadFromJsonAsync<TaskResponse>())!;
+        var changed = (await response.Content.ReadFromJsonAsync<ErrandResponse>())!;
         Assert.Equal(
-            ((string?)null, (string?)null, "none", (int?)null),
-            (changed.DueDate, changed.DueTime, changed.Recurrence, changed.ReminderMinutesBefore));
+            ("2099-11-28", (string?)null, (string?)null, "none", "dayBefore"),
+            (changed.Date, changed.StartTime, changed.EndTime, changed.Recurrence, changed.Reminder));
     }
 
     [Fact]
-    public async Task Change_ADoneTask_Returns409()
+    public async Task Change_ADoneErrand_Returns409()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Hecha" });
-        await ana.CompleteTaskAsync(group, task.TaskId);
+        var task = await ana.CreateErrandAsync(group, new { title = "Hecha" });
+        await ana.CompleteErrandAsync(group, task.ErrandId);
 
-        var response = await ana.Client.PatchAsJsonAsync($"{TasksOf(group)}/{task.TaskId}", new { title = "Otra" });
+        var response = await ana.Client.PatchAsJsonAsync($"{ErrandsOf(group)}/{task.ErrandId}", new { title = "Otra" });
 
         await response.AssertConflictAsync();
     }
 
     [Fact]
-    public async Task Delete_RemovesTheTask()
+    public async Task Delete_RemovesTheErrand()
     {
         var (ana, luis, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Borrar" });
-        var path = $"{TasksOf(group)}/{task.TaskId}";
+        var task = await ana.CreateErrandAsync(group, new { title = "Borrar" });
+        var path = $"{ErrandsOf(group)}/{task.ErrandId}";
 
         var response = await luis.Client.DeleteAsync(path);
 
@@ -312,12 +342,12 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     // Complete, reopen ---------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Complete_ATaskThatDoesNotRepeat_MarksItDoneByTheCaller()
+    public async Task Complete_AnErrandThatDoesNotRepeat_MarksItDoneByTheCaller()
     {
         var (ana, luis, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Comprar pan" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Comprar pan" });
 
-        var response = await luis.Client.PostAsync($"{TasksOf(group)}/{task.TaskId}/complete", null);
+        var response = await luis.Client.PostAsync($"{ErrandsOf(group)}/{task.ErrandId}/complete", null);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -328,228 +358,230 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         Assert.Equal(luis.Id, completed.GetProperty("completedBy").GetProperty("userId").GetGuid());
         Assert.Equal("Luis", completed.GetProperty("completedBy").GetProperty("name").GetString());
 
-        await (await luis.Client.PostAsync($"{TasksOf(group)}/{task.TaskId}/complete", null)).AssertConflictAsync();
+        await (await luis.Client.PostAsync($"{ErrandsOf(group)}/{task.ErrandId}/complete", null)).AssertConflictAsync();
     }
 
     [Theory]
     [InlineData("daily", "2099-11-28", "2099-11-29")]
     [InlineData("weekly", "2099-11-28", "2099-12-05")]
     [InlineData("monthly", "2099-01-31", "2099-02-28")]
-    public async Task Complete_ARepeatingTask_CreatesTheNextOne(string recurrence, string dueDate, string nextDueDate)
+    [InlineData("yearly", "2096-02-29", "2097-02-28")]
+    public async Task Complete_ARepeatingErrand_CreatesTheNextOne(string recurrence, string date, string nextDueDate)
     {
         var (ana, luis, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new
+        var task = await ana.CreateErrandAsync(group, new
         {
             title = "Sacar la basura",
+            category = "home",
             notes = "Reciclaje",
             assigneeId = luis.Id,
-            dueDate,
-            dueTime = "21:00",
+            date,
+            startTime = "21:00",
+            endTime = "21:15",
+            location = "Portal",
             recurrence,
-            reminderMinutesBefore = 15,
+            reminder = "minutes30",
         });
 
-        var result = await luis.CompleteTaskAsync(group, task.TaskId);
+        var result = await luis.CompleteErrandAsync(group, task.ErrandId);
 
         var next = result.Next!;
-        Assert.NotEqual(task.TaskId, next.TaskId);
-        Assert.Equal(nextDueDate, next.DueDate);
+        Assert.NotEqual(task.ErrandId, next.ErrandId);
+        Assert.Equal(nextDueDate, next.Date);
         Assert.Equal(
-            (task.Title, task.Notes, task.Assignee, task.DueTime, task.Recurrence, task.ReminderMinutesBefore, "open"),
-            (next.Title, next.Notes, next.Assignee, next.DueTime, next.Recurrence, next.ReminderMinutesBefore, next.Status));
+            (task.Title, task.Category, task.Notes, task.Assignee, task.StartTime, task.EndTime, task.Location, task.Recurrence, task.Reminder, "open"),
+            (next.Title, next.Category, next.Notes, next.Assignee, next.StartTime, next.EndTime, next.Location, next.Recurrence, next.Reminder, next.Status));
         Assert.Null(next.CompletedAt);
-        Assert.Equal(await luis.GetTaskAsync(group, next.TaskId), next);
+        Assert.Equal(await luis.GetErrandAsync(group, next.ErrandId), next);
     }
 
     [Fact]
-    public async Task Complete_AMonthlyTaskOnThe31st_ComesBackToThe31st()
+    public async Task Complete_AMonthlyErrandOnThe31st_ComesBackToThe31st()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(
-            group, new { title = "Pagar el alquiler", dueDate = "2099-01-31", recurrence = "monthly" });
+        var task = await ana.CreateErrandAsync(
+            group, new { title = "Pagar el alquiler", date = "2099-01-31", recurrence = "monthly" });
 
-        var february = (await ana.CompleteTaskAsync(group, task.TaskId)).Next!;
-        var march = (await ana.CompleteTaskAsync(group, february.TaskId)).Next!;
+        var february = (await ana.CompleteErrandAsync(group, task.ErrandId)).Next!;
+        var march = (await ana.CompleteErrandAsync(group, february.ErrandId)).Next!;
 
-        Assert.Equal(("2099-02-28", "2099-03-31"), (february.DueDate, march.DueDate));
+        Assert.Equal(("2099-02-28", "2099-03-31"), (february.Date, march.Date));
     }
 
     [Fact]
-    public async Task Complete_AnOverdueRepeatingTask_SchedulesTheNextFromTodayInTheGroupsTimeZone()
+    public async Task Complete_AnOverdueRepeatingErrand_SchedulesTheNextFromTodayInTheGroupsTimeZone()
     {
         var (ana, _, group) = await NewFamilyAsync("Pacific/Kiritimati");
-        var task = await ana.CreateTaskAsync(group, new { title = "Medicina", dueDate = "2020-01-01", recurrence = "daily" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Medicina", date = "2020-01-01", recurrence = "daily" });
 
         var before = GroupTimeZone.Today("Pacific/Kiritimati", DateTime.UtcNow);
-        var next = (await ana.CompleteTaskAsync(group, task.TaskId)).Next!;
+        var next = (await ana.CompleteErrandAsync(group, task.ErrandId)).Next!;
         var after = GroupTimeZone.Today("Pacific/Kiritimati", DateTime.UtcNow);
 
-        Assert.Contains(next.DueDate, new[] { before.ToString("yyyy-MM-dd"), after.ToString("yyyy-MM-dd") });
+        Assert.Contains(next.Date, new[] { before.ToString("yyyy-MM-dd"), after.ToString("yyyy-MM-dd") });
     }
 
     [Fact]
-    public async Task Reopen_UndoesTheCompletion_AndKeepsTheNextTask()
+    public async Task Reopen_UndoesTheCompletion_AndKeepsTheNextErrand()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Regar", dueDate = "2099-11-28", recurrence = "weekly" });
-        var first = await ana.CompleteTaskAsync(group, task.TaskId);
-        var path = $"{TasksOf(group)}/{task.TaskId}";
+        var task = await ana.CreateErrandAsync(group, new { title = "Regar", date = "2099-11-28", recurrence = "weekly" });
+        var first = await ana.CompleteErrandAsync(group, task.ErrandId);
+        var path = $"{ErrandsOf(group)}/{task.ErrandId}";
 
         var response = await ana.Client.PostAsync($"{path}/reopen", null);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var reopened = (await response.Content.ReadFromJsonAsync<TaskResponse>())!;
+        var reopened = (await response.Content.ReadFromJsonAsync<ErrandResponse>())!;
         Assert.Equal("open", reopened.Status);
         Assert.Null(reopened.CompletedAt);
         Assert.Null(reopened.CompletedBy);
-        await ana.GetTaskAsync(group, first.Next!.TaskId);
+        await ana.GetErrandAsync(group, first.Next!.ErrandId);
 
         await (await ana.Client.PostAsync($"{path}/reopen", null)).AssertConflictAsync();
 
-        // Completing it again doesn't create a second next task
-        var second = await ana.CompleteTaskAsync(group, task.TaskId);
-        Assert.Equal(first.Next.TaskId, second.Next?.TaskId);
-        var open = await ana.ListTasksAsync(group);
-        Assert.Equal([first.Next.TaskId], open.Items.Select(t => t.TaskId));
+        // Completing it again doesn't create a second next errand
+        var second = await ana.CompleteErrandAsync(group, task.ErrandId);
+        Assert.Equal(first.Next.ErrandId, second.Next?.ErrandId);
+        var open = await ana.ListErrandsAsync(group);
+        Assert.Equal([first.Next.ErrandId], open.Items.Select(t => t.ErrandId));
     }
 
     [Fact]
     public async Task Complete_AgainAfterReopeningAndStoppingTheRepeat_HasNoNext()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Regar", dueDate = "2099-11-28", recurrence = "weekly" });
-        var first = await ana.CompleteTaskAsync(group, task.TaskId);
-        var path = $"{TasksOf(group)}/{task.TaskId}";
+        var task = await ana.CreateErrandAsync(group, new { title = "Regar", date = "2099-11-28", recurrence = "weekly" });
+        var first = await ana.CompleteErrandAsync(group, task.ErrandId);
+        var path = $"{ErrandsOf(group)}/{task.ErrandId}";
         (await ana.Client.PostAsync($"{path}/reopen", null)).EnsureSuccessStatusCode();
         (await ana.Client.PatchAsJsonAsync(path, new { recurrence = "none" })).EnsureSuccessStatusCode();
 
-        var again = await ana.CompleteTaskAsync(group, task.TaskId);
+        var again = await ana.CompleteErrandAsync(group, task.ErrandId);
 
         Assert.Null(again.Next);
-        // The next task of the first completion stays, as it was
-        Assert.Equal([first.Next!.TaskId], (await ana.ListTasksAsync(group)).Items.Select(t => t.TaskId));
+        // The next errand of the first completion stays, as it was
+        Assert.Equal([first.Next!.ErrandId], (await ana.ListErrandsAsync(group)).Items.Select(t => t.ErrandId));
     }
 
     [Fact]
     public async Task Complete_AgainAfterTheNextWasDeleted_HasNoNext_AndCreatesNone()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Regar", dueDate = "2099-11-28", recurrence = "weekly" });
-        var first = await ana.CompleteTaskAsync(group, task.TaskId);
-        (await ana.Client.PostAsync($"{TasksOf(group)}/{task.TaskId}/reopen", null)).EnsureSuccessStatusCode();
-        (await ana.Client.DeleteAsync($"{TasksOf(group)}/{first.Next!.TaskId}")).EnsureSuccessStatusCode();
+        var task = await ana.CreateErrandAsync(group, new { title = "Regar", date = "2099-11-28", recurrence = "weekly" });
+        var first = await ana.CompleteErrandAsync(group, task.ErrandId);
+        (await ana.Client.PostAsync($"{ErrandsOf(group)}/{task.ErrandId}/reopen", null)).EnsureSuccessStatusCode();
+        (await ana.Client.DeleteAsync($"{ErrandsOf(group)}/{first.Next!.ErrandId}")).EnsureSuccessStatusCode();
 
-        var again = await ana.CompleteTaskAsync(group, task.TaskId);
+        var again = await ana.CompleteErrandAsync(group, task.ErrandId);
 
         Assert.Null(again.Next);
-        Assert.Empty((await ana.ListTasksAsync(group)).Items);
-        Assert.Equal(1, await factory.WithDbAsync(db => db.Tasks.CountAsync(t => t.GroupId == group.GroupId)));
+        Assert.Empty((await ana.ListErrandsAsync(group)).Items);
+        Assert.Equal(1, await factory.WithDbAsync(db => db.Errands.CountAsync(t => t.GroupId == group.GroupId)));
     }
 
     [Theory]
-    [InlineData("""{ "dueDate": "2099-12-05" }""", "2099-12-12")]
+    [InlineData("""{ "date": "2099-12-05" }""", "2099-12-12")]
     [InlineData("""{ "recurrence": "daily" }""", "2099-11-29")]
     public async Task Complete_AgainAfterReopeningAndChangingTheSeries_CreatesAFreshNext(string change, string nextDueDate)
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Regar", dueDate = "2099-11-28", recurrence = "weekly" });
-        var first = await ana.CompleteTaskAsync(group, task.TaskId);
-        var path = $"{TasksOf(group)}/{task.TaskId}";
+        var task = await ana.CreateErrandAsync(group, new { title = "Regar", date = "2099-11-28", recurrence = "weekly" });
+        var first = await ana.CompleteErrandAsync(group, task.ErrandId);
+        var path = $"{ErrandsOf(group)}/{task.ErrandId}";
         (await ana.Client.PostAsync($"{path}/reopen", null)).EnsureSuccessStatusCode();
         (await ana.Client.PatchAsync(path, Json(change))).EnsureSuccessStatusCode();
 
-        var again = await ana.CompleteTaskAsync(group, task.TaskId);
+        var again = await ana.CompleteErrandAsync(group, task.ErrandId);
 
         Assert.NotNull(again.Next);
-        Assert.NotEqual(first.Next!.TaskId, again.Next.TaskId);
-        Assert.Equal(nextDueDate, again.Next.DueDate);
+        Assert.NotEqual(first.Next!.ErrandId, again.Next.ErrandId);
+        Assert.Equal(nextDueDate, again.Next.Date);
     }
 
     [Fact]
-    public async Task Complete_ATaskDueAtTheStartOfTheRange_SchedulesTheNextFromToday()
+    public async Task Complete_AnErrandDueAtTheStartOfTheRange_SchedulesTheNextFromToday()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Antigua", dueDate = "2000-01-01", recurrence = "monthly" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Antigua", date = "2000-01-01", recurrence = "monthly" });
 
         var before = GroupTimeZone.Today("Europe/Madrid", DateTime.UtcNow);
-        var next = (await ana.CompleteTaskAsync(group, task.TaskId)).Next!;
+        var next = (await ana.CompleteErrandAsync(group, task.ErrandId)).Next!;
         var after = GroupTimeZone.Today("Europe/Madrid", DateTime.UtcNow);
 
         // The 1st of the month after today (or today, on a 1st)
         var expected = new[] { before, after }
             .Select(d => d.Day == 1 ? d : new DateOnly(d.Year, d.Month, 1).AddMonths(1))
             .Select(d => d.ToString("yyyy-MM-dd"));
-        Assert.Contains(next.DueDate, expected);
+        Assert.Contains(next.Date, expected);
     }
 
     [Fact]
-    public async Task Complete_TheSameTaskTwiceAtOnce_CreatesOneNextTask()
+    public async Task Complete_TheSameErrandTwiceAtOnce_CreatesOneNextErrand()
     {
         var (ana, luis, group) = await NewFamilyAsync();
-        var task = await ana.CreateTaskAsync(group, new { title = "Perro", dueDate = "2099-11-28", recurrence = "daily" });
-        var path = $"{TasksOf(group)}/{task.TaskId}/complete";
+        var task = await ana.CreateErrandAsync(group, new { title = "Perro", date = "2099-11-28", recurrence = "daily" });
+        var path = $"{ErrandsOf(group)}/{task.ErrandId}/complete";
 
         var responses = await Task.WhenAll(ana.Client.PostAsync(path, null), luis.Client.PostAsync(path, null));
 
         // Whichever order they run in: the second finds it done, or loses the race on the save and then finds it done
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
-        var open = await ana.ListTasksAsync(group);
+        var open = await ana.ListErrandsAsync(group);
         Assert.Single(open.Items);
     }
 
     // List ---------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task List_OpenTasks_ByDateAndTime_WholeDayFirst_UndatedLast()
+    public async Task List_OpenErrands_ByDateAndTime_WholeDayFirst()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        var undated1 = await ana.CreateTaskAsync(group, new { title = "Sin fecha 1" });
-        var laterDate = await ana.CreateTaskAsync(group, new { title = "Día 2, 09:00", dueDate = "2099-01-02", dueTime = "09:00" });
-        var evening = await ana.CreateTaskAsync(group, new { title = "Día 1, 18:00", dueDate = "2099-01-01", dueTime = "18:00" });
-        var wholeDay1 = await ana.CreateTaskAsync(group, new { title = "Día 1, todo el día", dueDate = "2099-01-01" });
-        var morning = await ana.CreateTaskAsync(group, new { title = "Día 1, 08:00", dueDate = "2099-01-01", dueTime = "08:00" });
-        var overdue = await ana.CreateTaskAsync(group, new { title = "Atrasada", dueDate = "2020-05-05", dueTime = "23:00" });
-        var wholeDay2 = await ana.CreateTaskAsync(group, new { title = "Día 1, todo el día 2", dueDate = "2099-01-01" });
-        var undated2 = await ana.CreateTaskAsync(group, new { title = "Sin fecha 2" });
-        var done = await ana.CreateTaskAsync(group, new { title = "Hecha", dueDate = "2000-01-01" });
-        await ana.CompleteTaskAsync(group, done.TaskId);
+        var laterDate = await ana.CreateErrandAsync(group, new { title = "Día 2, 09:00", date = "2099-01-02", startTime = "09:00" });
+        var evening = await ana.CreateErrandAsync(group, new { title = "Día 1, 18:00", date = "2099-01-01", startTime = "18:00" });
+        var wholeDay1 = await ana.CreateErrandAsync(group, new { title = "Día 1, todo el día", date = "2099-01-01" });
+        var morning = await ana.CreateErrandAsync(group, new { title = "Día 1, 08:00", date = "2099-01-01", startTime = "08:00" });
+        var overdue = await ana.CreateErrandAsync(group, new { title = "Atrasado", date = "2020-05-05", startTime = "23:00" });
+        var wholeDay2 = await ana.CreateErrandAsync(group, new { title = "Día 1, todo el día 2", date = "2099-01-01" });
+        var done = await ana.CreateErrandAsync(group, new { title = "Hecho", date = "2000-01-01" });
+        await ana.CompleteErrandAsync(group, done.ErrandId);
 
-        var list = await ana.ListTasksAsync(group);
+        var list = await ana.ListErrandsAsync(group);
 
         Assert.Equal(
-            new[] { overdue, wholeDay1, wholeDay2, morning, evening, laterDate, undated1, undated2 }.Select(t => t.TaskId),
-            list.Items.Select(t => t.TaskId));
+            new[] { overdue, wholeDay1, wholeDay2, morning, evening, laterDate }.Select(t => t.ErrandId),
+            list.Items.Select(t => t.ErrandId));
         Assert.Null(list.NextCursor);
     }
 
     [Fact]
-    public async Task List_Pages_WithTheCursor_CoverEveryTaskOnce()
+    public async Task List_Pages_WithTheCursor_CoverEveryErrandOnce()
     {
         var (ana, _, group) = await NewFamilyAsync();
-        string?[] dates = ["2099-01-01", null, "2099-01-01", "2098-12-31", null, "2099-01-01", "2099-01-03"];
+        string[] dates = ["2099-01-01", "2099-01-05", "2099-01-01", "2098-12-31", "2099-01-05", "2099-01-01", "2099-01-03"];
         string?[] times = [null, null, "10:00", "10:00", null, "10:00", null];
         for (var i = 0; i < dates.Length; i++)
         {
-            await ana.CreateTaskAsync(group, new { title = $"Tarea {i}", dueDate = dates[i], dueTime = times[i] });
+            await ana.CreateErrandAsync(group, new { title = $"Recado {i}", date = dates[i], startTime = times[i] });
         }
-        var all = await ana.ListTasksAsync(group);
+        var all = await ana.ListErrandsAsync(group);
 
         var paged = new List<Guid>();
         string? cursor = null;
         var pages = 0;
         do
         {
-            var page = await ana.ListTasksAsync(group, $"limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
+            var page = await ana.ListErrandsAsync(group, $"limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
             Assert.True(page.Items.Count <= 2);
-            paged.AddRange(page.Items.Select(t => t.TaskId));
+            paged.AddRange(page.Items.Select(t => t.ErrandId));
             cursor = page.NextCursor;
             pages++;
         }
         while (cursor is not null);
 
         Assert.Equal(7, all.Items.Count);
-        Assert.Equal(all.Items.Select(t => t.TaskId), paged);
+        Assert.Equal(all.Items.Select(t => t.ErrandId), paged);
         Assert.Equal(4, pages);
     }
 
@@ -559,36 +591,36 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         var (ana, _, group) = await NewFamilyAsync();
         for (var i = 0; i < 4; i++)
         {
-            await ana.CreateTaskAsync(group, new { title = $"Tarea {i}" });
+            await ana.CreateErrandAsync(group, new { title = $"Recado {i}" });
         }
 
-        var first = await ana.ListTasksAsync(group, "limit=2");
-        var second = await ana.ListTasksAsync(group, $"limit=2&cursor={first.NextCursor}");
+        var first = await ana.ListErrandsAsync(group, "limit=2");
+        var second = await ana.ListErrandsAsync(group, $"limit=2&cursor={first.NextCursor}");
 
         Assert.NotNull(first.NextCursor);
         Assert.Equal(2, second.Items.Count);
         Assert.Null(second.NextCursor);
-        Assert.Equal(4, first.Items.Concat(second.Items).Select(t => t.TaskId).Distinct().Count());
+        Assert.Equal(4, first.Items.Concat(second.Items).Select(t => t.ErrandId).Distinct().Count());
     }
 
     [Theory]
     [InlineData("open")]
     [InlineData("done")]
-    public async Task List_TasksSortedTheSame_ArePagedByIdWithoutGapsOrRepeats(string status)
+    public async Task List_ErrandsSortedTheSame_ArePagedByIdWithoutGapsOrRepeats(string status)
     {
         var (ana, _, group) = await NewFamilyAsync();
         for (var i = 0; i < 5; i++)
         {
-            var task = await ana.CreateTaskAsync(group, new { title = $"Tarea {i}", dueDate = "2099-01-01", dueTime = "10:00" });
+            var task = await ana.CreateErrandAsync(group, new { title = $"Recado {i}", date = "2099-01-01", startTime = "10:00" });
             if (status == "done")
             {
-                await ana.CompleteTaskAsync(group, task.TaskId);
+                await ana.CompleteErrandAsync(group, task.ErrandId);
             }
         }
 
         // Same date and time, and the same creation and completion instant: only the ID tells them apart
         var at = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc);
-        await factory.WithDbAsync(db => db.Tasks.Where(t => t.GroupId == group.GroupId)
+        await factory.WithDbAsync(db => db.Errands.Where(t => t.GroupId == group.GroupId)
             .ExecuteUpdateAsync(u =>
             {
                 u.SetProperty(t => t.CreatedAt, at);
@@ -597,113 +629,128 @@ public class TaskEndpointsTests(PearyApiFactory factory)
                     u.SetProperty(t => t.CompletedAt, at);
                 }
             }));
-        var all = await ana.ListTasksAsync(group, $"status={status}");
+        var all = await ana.ListErrandsAsync(group, $"status={status}");
 
         var paged = new List<Guid>();
         string? cursor = null;
         do
         {
-            var page = await ana.ListTasksAsync(group, $"status={status}&limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
-            paged.AddRange(page.Items.Select(t => t.TaskId));
+            var page = await ana.ListErrandsAsync(group, $"status={status}&limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
+            paged.AddRange(page.Items.Select(t => t.ErrandId));
             cursor = page.NextCursor;
         }
         while (cursor is not null);
 
         Assert.Equal(5, all.Items.Count);
-        Assert.Equal(all.Items.Select(t => t.TaskId), paged);
+        Assert.Equal(all.Items.Select(t => t.ErrandId), paged);
     }
 
     [Fact]
-    public async Task List_DoneTasks_NewestCompletionFirst_AndPaged()
+    public async Task List_DoneErrands_NewestCompletionFirst_AndPaged()
     {
         var (ana, _, group) = await NewFamilyAsync();
         var ids = new List<Guid>();
         for (var i = 0; i < 3; i++)
         {
-            var task = await ana.CreateTaskAsync(group, new { title = $"Hecha {i}" });
-            await ana.CompleteTaskAsync(group, task.TaskId);
-            ids.Add(task.TaskId);
+            var task = await ana.CreateErrandAsync(group, new { title = $"Hecha {i}" });
+            await ana.CompleteErrandAsync(group, task.ErrandId);
+            ids.Add(task.ErrandId);
         }
-        await ana.CreateTaskAsync(group, new { title = "Pendiente" });
+        await ana.CreateErrandAsync(group, new { title = "Pendiente" });
 
-        var first = await ana.ListTasksAsync(group, "status=done&limit=2");
-        var second = await ana.ListTasksAsync(group, $"status=done&limit=2&cursor={first.NextCursor}");
+        var first = await ana.ListErrandsAsync(group, "status=done&limit=2");
+        var second = await ana.ListErrandsAsync(group, $"status=done&limit=2&cursor={first.NextCursor}");
 
         ids.Reverse();
-        Assert.Equal(ids, first.Items.Concat(second.Items).Select(t => t.TaskId));
+        Assert.Equal(ids, first.Items.Concat(second.Items).Select(t => t.ErrandId));
         Assert.All(first.Items, t => Assert.Equal("done", t.Status));
         Assert.Null(second.NextCursor);
     }
 
     [Fact]
-    public async Task List_FiltersByAssignee()
+    public async Task List_FiltersByAssignee_WithMeIncludingTheOnesForEveryone()
     {
         var (ana, luis, group) = await NewFamilyAsync();
-        var mine = await ana.CreateTaskAsync(group, new { title = "Mía", assigneeId = ana.Id });
-        var his = await ana.CreateTaskAsync(group, new { title = "De Luis", assigneeId = luis.Id });
-        var anyone = await ana.CreateTaskAsync(group, new { title = "De cualquiera" });
+        var mine = await ana.CreateErrandAsync(group, new { title = "Mío", date = "2099-01-01", assigneeId = ana.Id });
+        var his = await ana.CreateErrandAsync(group, new { title = "De Luis", date = "2099-01-02", assigneeId = luis.Id });
+        var everyone = await ana.CreateErrandAsync(group, new { title = "De todos", date = "2099-01-03" });
 
-        Assert.Equal([mine.TaskId], (await ana.ListTasksAsync(group, "assignee=me")).Items.Select(t => t.TaskId));
-        Assert.Equal([his.TaskId], (await luis.ListTasksAsync(group, "assignee=me")).Items.Select(t => t.TaskId));
-        Assert.Equal([his.TaskId], (await ana.ListTasksAsync(group, $"assignee={luis.Id}")).Items.Select(t => t.TaskId));
-        Assert.Equal([anyone.TaskId], (await ana.ListTasksAsync(group, "assignee=unassigned")).Items.Select(t => t.TaskId));
-        Assert.Equal(3, (await ana.ListTasksAsync(group)).Items.Count);
-    }
-
-    [Fact]
-    public async Task List_FromTo_OnlyTasksDueInTheRange_UndatedLeftOut()
-    {
-        var (ana, _, group) = await NewFamilyAsync();
-        var november = await ana.CreateTaskAsync(group, new { title = "Noviembre", dueDate = "2099-11-30" });
-        var first = await ana.CreateTaskAsync(group, new { title = "Día 1", dueDate = "2099-12-01", dueTime = "10:00" });
-        var last = await ana.CreateTaskAsync(group, new { title = "Día 31", dueDate = "2099-12-31" });
-        await ana.CreateTaskAsync(group, new { title = "Enero", dueDate = "2100-01-01" });
-        await ana.CreateTaskAsync(group, new { title = "Sin fecha" });
-
-        var december = await ana.ListTasksAsync(group, "from=2099-12-01&to=2099-12-31");
-        var fromDecember = await ana.ListTasksAsync(group, "from=2099-12-01");
-        var untilDecember = await ana.ListTasksAsync(group, "to=2099-12-31");
-
-        Assert.Equal([first.TaskId, last.TaskId], december.Items.Select(t => t.TaskId));
-        Assert.Equal(3, fromDecember.Items.Count);
-        Assert.Equal([november.TaskId, first.TaskId, last.TaskId], untilDecember.Items.Select(t => t.TaskId));
-    }
-
-    [Fact]
-    public async Task List_StatusAll_OpenAndDoneInTheOrderOfOpenTasks_AndPaged()
-    {
-        var (ana, _, group) = await NewFamilyAsync();
-        var third = await ana.CreateTaskAsync(group, new { title = "Día 3", dueDate = "2099-12-03" });
-        var firstDone = await ana.CreateTaskAsync(group, new { title = "Día 1, hecha", dueDate = "2099-12-01" });
-        var second = await ana.CreateTaskAsync(group, new { title = "Día 2", dueDate = "2099-12-02", dueTime = "08:00" });
-        var secondDone = await ana.CreateTaskAsync(group, new { title = "Día 2, todo el día, hecha", dueDate = "2099-12-02" });
-        await ana.CompleteTaskAsync(group, firstDone.TaskId);
-        await ana.CompleteTaskAsync(group, secondDone.TaskId);
-        var undated = await ana.CreateTaskAsync(group, new { title = "Sin fecha" });
-
-        var all = await ana.ListTasksAsync(group, "status=all");
         Assert.Equal(
-            new[] { firstDone, secondDone, second, third, undated }.Select(t => t.TaskId),
-            all.Items.Select(t => t.TaskId));
+            [mine.ErrandId, everyone.ErrandId], (await ana.ListErrandsAsync(group, "assignee=me")).Items.Select(t => t.ErrandId));
+        Assert.Equal(
+            [his.ErrandId, everyone.ErrandId], (await luis.ListErrandsAsync(group, "assignee=me")).Items.Select(t => t.ErrandId));
+        Assert.Equal([his.ErrandId], (await ana.ListErrandsAsync(group, $"assignee={luis.Id}")).Items.Select(t => t.ErrandId));
+        Assert.Equal([everyone.ErrandId], (await ana.ListErrandsAsync(group, "assignee=everyone")).Items.Select(t => t.ErrandId));
+        Assert.Equal(3, (await ana.ListErrandsAsync(group)).Items.Count);
+    }
+
+    [Fact]
+    public async Task List_FiltersByCategory()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var dentist = await ana.CreateErrandAsync(group, new { title = "Dentista", category = "health" });
+        await ana.CreateErrandAsync(group, new { title = "ITV", category = "vehicle" });
+        await ana.CreateErrandAsync(group, new { title = "Otra cosa" });
+
+        var health = await ana.ListErrandsAsync(group, "category=health");
+
+        Assert.Equal([dentist.ErrandId], health.Items.Select(t => t.ErrandId));
+        Assert.Single((await ana.ListErrandsAsync(group, "category=other")).Items);
+    }
+
+    [Fact]
+    public async Task List_FromTo_OnlyErrandsInTheRange()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var november = await ana.CreateErrandAsync(group, new { title = "Noviembre", date = "2099-11-30" });
+        var first = await ana.CreateErrandAsync(group, new { title = "Día 1", date = "2099-12-01", startTime = "10:00" });
+        var last = await ana.CreateErrandAsync(group, new { title = "Día 31", date = "2099-12-31" });
+        await ana.CreateErrandAsync(group, new { title = "Enero", date = "2100-01-01" });
+
+        var december = await ana.ListErrandsAsync(group, "from=2099-12-01&to=2099-12-31");
+        var fromDecember = await ana.ListErrandsAsync(group, "from=2099-12-01");
+        var untilDecember = await ana.ListErrandsAsync(group, "from=2099-01-01&to=2099-12-31");
+
+        Assert.Equal([first.ErrandId, last.ErrandId], december.Items.Select(t => t.ErrandId));
+        Assert.Equal(3, fromDecember.Items.Count);
+        Assert.Equal([november.ErrandId, first.ErrandId, last.ErrandId], untilDecember.Items.Select(t => t.ErrandId));
+    }
+
+    [Fact]
+    public async Task List_StatusAll_OpenAndDoneInTheOrderOfOpenErrands_AndPaged()
+    {
+        var (ana, _, group) = await NewFamilyAsync();
+        var third = await ana.CreateErrandAsync(group, new { title = "Día 3", date = "2099-12-03" });
+        var firstDone = await ana.CreateErrandAsync(group, new { title = "Día 1, hecha", date = "2099-12-01" });
+        var second = await ana.CreateErrandAsync(group, new { title = "Día 2", date = "2099-12-02", startTime = "08:00" });
+        var secondDone = await ana.CreateErrandAsync(group, new { title = "Día 2, todo el día, hecha", date = "2099-12-02" });
+        await ana.CompleteErrandAsync(group, firstDone.ErrandId);
+        await ana.CompleteErrandAsync(group, secondDone.ErrandId);
+        var undated = await ana.CreateErrandAsync(group, new { title = "Día 4", date = "2099-12-04" });
+
+        var all = await ana.ListErrandsAsync(group, "status=all");
+        Assert.Equal(
+            new[] { firstDone, secondDone, second, third, undated }.Select(t => t.ErrandId),
+            all.Items.Select(t => t.ErrandId));
         Assert.Equal(["done", "done", "open", "open", "open"], all.Items.Select(t => t.Status));
 
-        var inRange = await ana.ListTasksAsync(group, "status=all&from=2099-12-01&to=2099-12-02");
-        Assert.Equal(new[] { firstDone, secondDone, second }.Select(t => t.TaskId), inRange.Items.Select(t => t.TaskId));
+        var inRange = await ana.ListErrandsAsync(group, "status=all&from=2099-12-01&to=2099-12-02");
+        Assert.Equal(new[] { firstDone, secondDone, second }.Select(t => t.ErrandId), inRange.Items.Select(t => t.ErrandId));
 
         var paged = new List<Guid>();
         string? cursor = null;
         do
         {
-            var page = await ana.ListTasksAsync(group, $"status=all&limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
-            paged.AddRange(page.Items.Select(t => t.TaskId));
+            var page = await ana.ListErrandsAsync(group, $"status=all&limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
+            paged.AddRange(page.Items.Select(t => t.ErrandId));
             cursor = page.NextCursor;
         }
         while (cursor is not null);
-        Assert.Equal(all.Items.Select(t => t.TaskId), paged);
+        Assert.Equal(all.Items.Select(t => t.ErrandId), paged);
 
-        // A cursor of the list of all tasks doesn't continue the list of open ones
-        var firstPage = await ana.ListTasksAsync(group, "status=all&limit=1");
-        await (await ana.Client.GetAsync($"{TasksOf(group)}?status=open&cursor={firstPage.NextCursor}"))
+        // A cursor of the list of all errands doesn't continue the list of open ones
+        var firstPage = await ana.ListErrandsAsync(group, "status=all&limit=1");
+        await (await ana.Client.GetAsync($"{ErrandsOf(group)}?status=open&cursor={firstPage.NextCursor}"))
             .AssertValidationErrorAsync("cursor");
     }
 
@@ -713,6 +760,8 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     [InlineData("from=2099-01-01&to=2100-01-03", "to")]
     [InlineData("from=mañana", "from")]
     [InlineData("assignee=someone", "assignee")]
+    [InlineData("assignee=unassigned", "assignee")]
+    [InlineData("category=work", "category")]
     [InlineData("limit=0", "limit")]
     [InlineData("limit=101", "limit")]
     [InlineData("limit=many", "limit")]
@@ -721,7 +770,7 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     {
         var (ana, _, group) = await NewFamilyAsync();
 
-        var response = await ana.Client.GetAsync($"{TasksOf(group)}?{query}");
+        var response = await ana.Client.GetAsync($"{ErrandsOf(group)}?{query}");
 
         await response.AssertValidationErrorAsync(field);
     }
@@ -729,69 +778,69 @@ public class TaskEndpointsTests(PearyApiFactory factory)
     // Members who leave ---------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task LeavingTheGroup_UnassignsTheirTasks_AndKeepsTheirName()
+    public async Task LeavingTheGroup_MakesTheirErrandsForEveryone_AndKeepsTheirName()
     {
         var (ana, luis, group) = await NewFamilyAsync();
-        var created = await luis.CreateTaskAsync(group, new { title = "Creada por Luis", assigneeId = luis.Id });
-        var done = await ana.CreateTaskAsync(group, new { title = "Hecha por Luis", assigneeId = luis.Id });
-        await luis.CompleteTaskAsync(group, done.TaskId);
-        var anas = await ana.CreateTaskAsync(group, new { title = "De Ana", assigneeId = ana.Id });
+        var created = await luis.CreateErrandAsync(group, new { title = "Creada por Luis", assigneeId = luis.Id });
+        var done = await ana.CreateErrandAsync(group, new { title = "Hecha por Luis", assigneeId = luis.Id });
+        await luis.CompleteErrandAsync(group, done.ErrandId);
+        var anas = await ana.CreateErrandAsync(group, new { title = "De Ana", assigneeId = ana.Id });
 
         var response = await luis.Client.DeleteAsync($"/api/groups/{group.GroupId}/members/{luis.Id}");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        var afterCreated = await ana.GetTaskAsync(group, created.TaskId);
+        var afterCreated = await ana.GetErrandAsync(group, created.ErrandId);
         Assert.Null(afterCreated.Assignee);
-        Assert.Equal(new TaskPersonResponse(luis.Id, "Luis"), afterCreated.CreatedBy);
-        var afterDone = await ana.GetTaskAsync(group, done.TaskId);
+        Assert.Equal(new ErrandPersonResponse(luis.Id, "Luis"), afterCreated.CreatedBy);
+        var afterDone = await ana.GetErrandAsync(group, done.ErrandId);
         Assert.Null(afterDone.Assignee);
-        Assert.Equal(new TaskPersonResponse(luis.Id, "Luis"), afterDone.CompletedBy);
-        Assert.Equal(ana.Id, (await ana.GetTaskAsync(group, anas.TaskId)).Assignee?.UserId);
+        Assert.Equal(new ErrandPersonResponse(luis.Id, "Luis"), afterDone.CompletedBy);
+        Assert.Equal(ana.Id, (await ana.GetErrandAsync(group, anas.ErrandId)).Assignee?.UserId);
 
         // And they can't be assigned anymore
-        await (await ana.Client.PatchAsJsonAsync($"{TasksOf(group)}/{anas.TaskId}", new { assigneeId = luis.Id }))
+        await (await ana.Client.PatchAsJsonAsync($"{ErrandsOf(group)}/{anas.ErrandId}", new { assigneeId = luis.Id }))
             .AssertValidationErrorAsync("assigneeId");
     }
 
     [Fact]
-    public async Task RemovingAMember_UnassignsTheirTasksInThatGroupOnly()
+    public async Task RemovingAMember_MakesTheirErrandsForEveryoneInThatGroupOnly()
     {
         var (ana, luis, casa) = await NewFamilyAsync();
         var piso = await luis.CreateGroupAsync("Piso de Luis");
-        var inCasa = await ana.CreateTaskAsync(casa, new { title = "Casa", assigneeId = luis.Id });
-        var inPiso = await luis.CreateTaskAsync(piso, new { title = "Piso", assigneeId = luis.Id });
+        var inCasa = await ana.CreateErrandAsync(casa, new { title = "Casa", assigneeId = luis.Id });
+        var inPiso = await luis.CreateErrandAsync(piso, new { title = "Piso", assigneeId = luis.Id });
 
         var response = await ana.Client.DeleteAsync($"/api/groups/{casa.GroupId}/members/{luis.Id}");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Null((await ana.GetTaskAsync(casa, inCasa.TaskId)).Assignee);
-        Assert.Equal(luis.Id, (await luis.GetTaskAsync(piso, inPiso.TaskId)).Assignee?.UserId);
+        Assert.Null((await ana.GetErrandAsync(casa, inCasa.ErrandId)).Assignee);
+        Assert.Equal(luis.Id, (await luis.GetErrandAsync(piso, inPiso.ErrandId)).Assignee?.UserId);
     }
 
     [Fact]
-    public async Task TheLastMemberLeaving_DeletesTheGroupsTasks()
+    public async Task TheLastMemberLeaving_DeletesTheGroupsErrands()
     {
         var ana = factory.CreateUser("Ana");
         var group = await ana.CreateGroupAsync();
-        await ana.CreateTaskAsync(group, new { title = "Una" });
-        await ana.CreateTaskAsync(group, new { title = "Otra", assigneeId = ana.Id });
+        await ana.CreateErrandAsync(group, new { title = "Una" });
+        await ana.CreateErrandAsync(group, new { title = "Otra", assigneeId = ana.Id });
 
         var response = await ana.Client.DeleteAsync($"/api/groups/{group.GroupId}/members/{ana.Id}");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        var left = await factory.WithDbAsync(db => db.Tasks.CountAsync(t => t.GroupId == group.GroupId));
+        var left = await factory.WithDbAsync(db => db.Errands.CountAsync(t => t.GroupId == group.GroupId));
         Assert.Equal(0, left);
     }
 
     [Fact]
-    public async Task OpenApiDocument_DescribesTheTaskEndpoints()
+    public async Task OpenApiDocument_DescribesTheErrandEndpoints()
     {
         var document = await factory.CreateClient().GetFromJsonAsync<JsonElement>("/openapi/v1.json");
 
-        Assert.True(document.GetProperty("paths").TryGetProperty("/api/groups/{groupId}/tasks/{taskId}/complete", out _));
+        Assert.True(document.GetProperty("paths").TryGetProperty("/api/groups/{groupId}/errands/{errandId}/complete", out _));
         // PATCH fields are described as their values, and none is required
         var schemas = document.GetProperty("components").GetProperty("schemas");
-        var change = schemas.GetProperty(nameof(ChangeTaskRequest));
+        var change = schemas.GetProperty(nameof(ChangeErrandRequest));
         Assert.False(change.TryGetProperty("required", out _));
         var title = change.GetProperty("properties").GetProperty("title");
         var titleSchema = title.TryGetProperty("$ref", out var reference)
@@ -809,7 +858,7 @@ public class TaskEndpointsTests(PearyApiFactory factory)
         Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(e => e.Name));
     }
 
-    private static string TasksOf(GroupResponse group) => $"/api/groups/{group.GroupId}/tasks";
+    private static string ErrandsOf(GroupResponse group) => $"/api/groups/{group.GroupId}/errands";
 
     private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 

@@ -38,8 +38,8 @@ public sealed record CompleteErrandResponse(ErrandResponse Completed, ErrandResp
 /// <summary>Builds errand objects, looking up the names of everyone on them in one query.</summary>
 public sealed class ErrandResponseBuilder(IUserRepository users, IAttachmentRepository attachments)
 {
-    public async Task<ErrandResponse> BuildAsync(Errand task, CancellationToken cancellationToken) =>
-        (await BuildAsync([task], cancellationToken))[0];
+    public async Task<ErrandResponse> BuildAsync(Errand errand, CancellationToken cancellationToken) =>
+        (await BuildAsync([errand], cancellationToken))[0];
 
     public async Task<IReadOnlyList<ErrandResponse>> BuildAsync(
         IReadOnlyList<Errand> errands, CancellationToken cancellationToken)
