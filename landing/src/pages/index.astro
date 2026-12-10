@@ -6,14 +6,14 @@ import WeekStrip from '../components/WeekStrip.astro';
 ---
 
 <Base
-  title="Peary · Tareas, turnos y citas de toda la casa"
-  description="Peary es una app gratuita para familias y pisos compartidos: tareas con recordatorios, un calendario con los turnos de trabajo y las citas de todos, avisos en el móvil y fotos y PDF en cada tarea."
+  title="Peary · Recados y turnos de toda la casa"
+  description="Peary es una app gratuita para familias y pisos compartidos: recados con recordatorios, un calendario con los turnos de trabajo y los recados de todos, avisos en el móvil y fotos y PDF en cada recado."
 >
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
       <h1 id="hero-title">Toda la casa, en un mismo calendario</h1>
       <p class="hero-lede">
-        Las tareas, las citas y los turnos de trabajo de cada uno, juntos en una app para tu familia o tu piso.
+        Los recados y los turnos de trabajo de cada uno, juntos en una app para tu familia o tu piso.
         Sin perseguir a nadie por WhatsApp.
       </p>
       <div class="hero-actions">
@@ -26,16 +26,16 @@ import WeekStrip from '../components/WeekStrip.astro';
     </div>
   </section>
 
-  <section class="feature wrap" aria-labelledby="tareas">
+  <section class="feature wrap" aria-labelledby="recados">
     <div class="feature-copy">
-      <h2 id="tareas">Cada tarea, con su quién y su cuándo</h2>
+      <h2 id="recados">Cada recado, con su quién y su cuándo</h2>
       <p>
-        Apunta lo que hay que hacer, asígnaselo a alguien y ponle fecha. Si se repite cada día, cada semana o cada
-        mes, Peary crea la siguiente cuando marcas la anterior como hecha.
+        La compra, el dentista, la ITV, un cumpleaños: apunta el recado, elige su categoría, asígnaselo a alguien o a
+        todos y ponle fecha, hora y lugar. Si se repite, Peary crea el siguiente cuando marcas el anterior como hecho.
       </p>
       <p>Y con un recordatorio, a quien le toca le llega un aviso a la hora que elijas.</p>
     </div>
-    <div class="feature-sample" aria-label="Ejemplo de lista de tareas" role="img">
+    <div class="feature-sample" aria-label="Ejemplo de lista de recados" role="img">
       <WeekStrip marks={{ 10: { note: '21:00' }, 11: { highlight: true } }} />
       <div class="sample-card">
         <p class="sample-section sample-section--today">Hoy</p>
@@ -90,7 +90,7 @@ import WeekStrip from '../components/WeekStrip.astro';
       <h2 id="turnos">Los turnos de todos, a la vista</h2>
       <p>
         Quien trabaja a turnos los apunta en un momento, con sus propios tipos: mañana, noche, libre o los que
-        tenga. En el calendario de la casa se ven junto a las citas, y así se sabe quién puede llevar a Pablo al
+        tenga. En el calendario de la casa se ven junto a los recados, y así se sabe quién puede llevar a Pablo al
         dentista sin preguntar.
       </p>
       <p>Tus turnos son tuyos: decides en qué grupos se ven.</p>
@@ -115,8 +115,7 @@ import WeekStrip from '../components/WeekStrip.astro';
     <div class="feature-copy">
       <h2 id="avisos">Avisos en el móvil, cuando hacen falta</h2>
       <p>
-        Peary te avisa cuando alguien te asigna una tarea y cuando llega la hora de un recordatorio, de una tarea
-        o de una cita. Nada más: no hay avisos para que abras la app.
+        Peary te avisa cuando alguien te asigna un recado y cuando llega la hora de su recordatorio. Nada más: no hay avisos para que abras la app.
       </p>
     </div>
     <div class="feature-sample" aria-label="Ejemplo de avisos en el móvil" role="img">
@@ -144,13 +143,13 @@ import WeekStrip from '../components/WeekStrip.astro';
 
   <section class="feature feature--flip wrap" aria-labelledby="adjuntos">
     <div class="feature-copy">
-      <h2 id="adjuntos">La factura, con la tarea de pagarla</h2>
+      <h2 id="adjuntos">La factura, con el recado de pagarla</h2>
       <p>
-        Añade fotos y PDF a cualquier tarea: el recibo del comedor, la foto del contador, la receta del médico.
+        Añade fotos y PDF a cualquier recado: el recibo del comedor, la foto del contador, la receta del médico.
         Están donde se necesitan y los ve todo el grupo.
       </p>
     </div>
-    <div class="feature-sample" aria-label="Ejemplo de tarea con archivos adjuntos" role="img">
+    <div class="feature-sample" aria-label="Ejemplo de recado con archivos adjuntos" role="img">
       <WeekStrip marks={{ 11: { highlight: true } }} />
       <div class="sample-card">
         <p class="sample-title">Pagar el comedor</p>

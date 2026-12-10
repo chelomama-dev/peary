@@ -15,12 +15,13 @@ Website, privacy policy and account deletion: [getpeary.com](https://getpeary.co
 
 - **Groups**: anyone can sign up, create a group (a family, a shared flat) and invite others. A person can belong
   to several groups.
-- **Tasks**: who does what and when (do the shopping, empty the dryer, the dentist), with reminders and push
-  notifications.
-- **Calendar**: everyone's work shifts (each person decides which groups see them), the group's appointments and
-  the tasks with a date, in one month view.
-- **Shopping list**: a task that carries its own list, ticked off in real time by whoever is at the shop.
-- **Receipts and documents**: photos and PDFs attached to a task or kept in the group's documents. Receipts are read
+- **Errands** ("recados"): who does what and when (the shopping, the dentist, the car's MOT, a birthday), with a
+  category, an optional time and place, repetition, reminders and push notifications
+  ([ADR 0010](docs/adr/0010-tasks-and-appointments-become-errands.md)).
+- **Calendar**: everyone's work shifts (each person decides which groups see them) and the group's errands, in one
+  month view.
+- **Shopping list**: a shopping errand that carries its own list, ticked off in real time by whoever is at the shop.
+- **Receipts and documents**: photos and PDFs attached to an errand or kept in the group's documents. Receipts are read
   with AI, so the group can see what it spends and where without linking any bank.
 - **Places and location**: places on a map (home, school, Roberto's work) and, at a glance, who is at which one.
 

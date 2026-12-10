@@ -65,19 +65,15 @@ const sections = [
       a los 7 días.
     </li>
     <li>
-      <strong>Tareas</strong>: título, notas, a quién se asigna, fecha y hora, si se repite, el recordatorio, quién
-      la creó y quién la completó.
-    </li>
-    <li>
-      <strong>Citas</strong>: título, notas, lugar (el texto que escribas), fechas y horas, participantes,
-      recordatorio y quién la creó.
+      <strong>Recados</strong>: título, categoría, notas, a quién se asigna (una persona o todos), fecha, horas de
+      inicio y fin, lugar (el texto que escribas), si se repite, el recordatorio, quién lo creó y quién lo completó.
     </li>
     <li>
       <strong>Turnos de trabajo</strong>: tus tipos de turno (nombre, código, color y horario), los días en que
       trabajas y en qué grupos decides compartirlos.
     </li>
     <li>
-      <strong>Archivos adjuntos</strong>: fotos y PDF que añades a una tarea, con su nombre, tipo y tamaño, y quién
+      <strong>Archivos adjuntos</strong>: fotos y PDF que añades a un recado, con su nombre, tipo y tamaño, y quién
       los subió. Antes de subir una foto, la app la vuelve a generar desde cero, así que no lleva los metadatos
       del original (ni la ubicación GPS, ni el modelo de móvil).
     </li>
@@ -121,8 +117,8 @@ const sections = [
 
   <h2 id="quien-ve">Quién más los ve</h2>
   <p>
-    <strong>Los miembros de tus grupos</strong> ven lo que compartes en cada grupo: tu nombre y correo, las tareas,
-    las citas, los adjuntos y, si decides compartirlos en ese grupo, tus turnos. Nadie de fuera del grupo los ve.
+    <strong>Los miembros de tus grupos</strong> ven lo que compartes en cada grupo: tu nombre y correo, los recados,
+    los adjuntos y, si decides compartirlos en ese grupo, tus turnos. Nadie de fuera del grupo los ve.
   </p>
   <p>
     Para que Peary funcione usamos estos proveedores, que tratan los datos solo por cuenta nuestra (son
@@ -138,7 +134,7 @@ const sections = [
     <dt>Google</dt>
     <dd>
       Firebase Cloud Messaging, para hacer llegar las notificaciones a tu móvil Android. El texto del aviso (por
-      ejemplo, el título de la tarea o de la cita y quién te la asignó) pasa por sus servidores.
+      ejemplo, el título del recado y quién te lo asignó) pasa por sus servidores.
     </dd>
     <dt>Cloudflare</dt>
     <dd>Para servir esta web.</dd>
@@ -164,12 +160,12 @@ const sections = [
     Los registros técnicos y las copias de seguridad se guardan un máximo de 30 días, tengas o no la cuenta.
   </p>
   <p>
-    Lo que creaste en grupos con más personas (tareas, citas y archivos adjuntos) se queda en el grupo, porque
+    Lo que creaste en grupos con más personas (recados y archivos adjuntos) se queda en el grupo, porque
     también es suyo, pero <strong>sin tu nombre</strong>: aparece como «Cuenta eliminada». Los detalles están en
     <a href="/eliminar-cuenta">Eliminar tu cuenta</a>.
   </p>
   <p>
-    También puedes borrar en cualquier momento cada tarea, cita, turno o archivo que hayas creado, o salir de un
+    También puedes borrar en cualquier momento cada recado, turno o archivo que hayas creado, o salir de un
     grupo.
   </p>
 
@@ -193,7 +189,7 @@ const sections = [
     Para crear una cuenta en Peary tienes que tener al menos <strong>14 años</strong>, la edad a partir de la cual
     puedes dar tu consentimiento en España (artículo 7 de la Ley Orgánica 3/2018 de Protección de Datos). Los niños
     más pequeños pueden aparecer en Peary solo a través de la cuenta de un adulto de su familia (por ejemplo, en el
-    título de una cita) y con el consentimiento de sus padres.
+    título de un recado) y con el consentimiento de sus padres.
   </p>
 
   <h2 id="web">Esta web</h2>

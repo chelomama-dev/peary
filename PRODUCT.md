@@ -17,13 +17,13 @@ Both are comfortable with a phone; the app is used in short bursts, one-handed, 
 
 ## Product Purpose
 
-A shared space for a family (or any small group) to get organised: tasks with reminders, a calendar with
-everyone's work shifts and the group's appointments, and later shopping lists, receipts and places. Success: the
+A shared space for a family (or any small group) to get organised: errands with reminders, a calendar with
+everyone's work shifts and the group's errands, and later shopping lists, receipts and places. Success: the
 owner's family uses it every day instead of WhatsApp messages and paper calendars.
 
 ## Positioning
 
-One place where the family's chores, appointments and **everyone's work shifts** meet. Shift-calendar apps are
+One place where the family's errands and **everyone's work shifts** meet. Shift-calendar apps are
 personal; family organisers ignore shifts. Peary puts both in the same month view, and each person decides which
 groups see their shifts.
 
@@ -31,15 +31,16 @@ groups see their shifts.
 
 - Multi-group: a person can belong to several groups (their family, a shared flat), and switches between them.
 - Spanish UI, `es_ES` dates and numbers; times in the group's time zone (shifts in the worker's local time).
-- Push notifications for assigned tasks and reminders.
+- Push notifications for assigned errands and reminders.
 - Light and dark themes that follow the system.
 
 ## Capabilities and Constraints
 
 - Flutter, Material 3, Android first (ADR 0003); keep it free of Android-only assumptions so iOS can follow.
 - Every screen has loading, empty and error ("Reintentar") states, and pull to refresh where it lists data.
-- Features in place: sign in (Entra External ID), groups and invitations, tasks. In progress: calendar (shift
-  types painted on days, appointments, dated tasks). Later: shopping list, receipts, places.
+- Features in place: sign in (Entra External ID), groups and invitations, calendar (shift types painted on days),
+  attachments, push. Tasks and appointments became errands on 2026-12-10 (ADR 0010). Later: shopping list,
+  receipts, places.
 - GDPR: location and documents are personal data; shift sharing is off by default.
 
 ## Brand Commitments
@@ -59,6 +60,6 @@ data.
 ## Product Principles
 
 1. Glanceable first: who works today, what's due, what's next, readable in a couple of seconds.
-2. Fast capture: writing down a shift or a task takes a tap or two, one-handed.
+2. Fast capture: writing down a shift or an errand takes a tap or two, one-handed.
 3. Everyone's, not just mine: each member's colour and name make the family visible in every view.
 4. Private by default: sharing is a choice the person makes, per group.

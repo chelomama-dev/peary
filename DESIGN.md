@@ -257,7 +257,7 @@ reminder, red means late or needs attention, and the eight member colours mean a
 system; both schemes are tuned by hand, not generated from a seed.
 
 The voice is warm and close, like someone in the family: informal "tú", short sentences, the odd wink
-("Aún no hay tareas. ¡Qué tranquilidad!"), never corporate.
+("Aún no hay recados. ¡Qué tranquilidad!"), never corporate.
 
 **Key Characteristics:**
 - Stock Material 3 components and navigation; the theme does the styling, screens rarely override it.
@@ -309,7 +309,7 @@ deep tinted text on pastel fills in dark).
 - Get a group's slots once with `PearyPalette.assignMemberSlots(userIds)`, passing user IDs **in `joinedAt`
   order** (the order of the group object's `members`). Then `palette.memberColorAt(slot)` /
   `palette.onMemberColorAt(slot)`.
-- The same map must be used on every screen of the group: the avatar on Grupo, the assignee in Tareas, a
+- The same map must be used on every screen of the group: the avatar on Grupo, the assignee in Recados, a
   person's shift chips and agenda rows in Calendario.
 - Use member colours for things that **belong to a person**: avatar, the person's lane or dot, a shift chip's
   owner marker. Never for status.
@@ -348,12 +348,12 @@ in a column.
 - **Display** (400, 36-57px): unused so far; reserved for a single big number if a screen ever needs one.
 - **Headline Small** (600, 24px/32px): the group name in the group header card, dialog titles.
 - **Title Large** (600, 22px/28px): the app bar title (group switcher), empty and error state titles.
-- **Title Medium** (600, 16px/24px): list item and card titles (a task's title, a member's name), section
+- **Title Medium** (600, 16px/24px): list item and card titles (an errand's title, a member's name), section
   titles on Grupo ("Miembros (3)").
 - **Title Small** (600, 14px/20px): coloured section headers in lists ("Atrasadas", "Hoy").
 - **Body Large** (400, 16px/24px): ListTile titles, text field input.
 - **Body Medium** (400, 14px/20px): ListTile subtitles, dialog content, snackbars, empty/error messages.
-- **Body Small** (400, 12px/16px): notes under a task title, secondary facts ("Zona horaria: Europe/Madrid").
+- **Body Small** (400, 12px/16px): notes under an errand title, secondary facts ("Zona horaria: Europe/Madrid").
 - **Label Large** (600, 14px/20px): every button, chip and segmented-button label, extended FAB.
 - **Label Medium** (600, 12px/16px): NavigationBar labels, counts beside section headers.
 - **Label Small** (500, 11px/16px): metadata badges on a card (date, repeat, reminder, assignee).
@@ -417,8 +417,8 @@ Stadium, 48dp tall, label large.
   first in an `AlertDialog` that says what will happen.
 
 ### FAB
-Extended FAB in `primaryContainer` with icon + label ("Nueva tarea"). One per screen, and it is how that screen
-adds its thing (in Calendario: "Nuevo turno" or "Nueva cita"; paint mode is entered from the calendar, not by a
+Extended FAB in `primaryContainer` with icon + label ("Nuevo recado"). One per screen, and it is how that screen
+adds its thing (in Calendario: "Nuevo turno" or "Nuevo recado"; paint mode is entered from the calendar, not by a
 second FAB).
 
 ### Chips
@@ -436,20 +436,19 @@ Full-width status switch ("Pendientes" / "Hechas") with icons; selected segment 
 
 ### Cards / Containers
 - **Corner Style:** 16dp. **Background:** `surfaceContainer`. **Shadow:** none. **Border:** none.
-- **Task card:** checkbox column (44 wide) on the left, title (title medium), optional notes (body small, 2
-  lines), then a wrap of metadata badges.
+- **Errand card:** checkbox column (44 wide) on the left, the category emoji before the title (title medium),
+  optional notes (body small, 2 lines), then a wrap of metadata badges.
 - **Metadata badge:** 14px outlined icon + label small, in one colour: `error` if overdue, `tertiary` if due
-  today or a reminder, `onSurfaceVariant` otherwise. Order: date, repeat, reminder, assignee ("Cualquiera" if
-  unassigned).
+  today or a reminder, `onSurfaceVariant` otherwise. Order: date and time, place, repeat, reminder, assignee
+  ("Todos" if it's for everyone).
 - **Section header:** title small w600 in `primary` (or `error` for "Atrasadas"), followed by the count in
   label medium `onSurfaceVariant`.
 
 ### Month day cell (signature)
 Day number on top (russet circle for today), then the shift chips: one or two, or the first and "+N" when there are
-more. At the bottom, centred 6dp marks: a **filled dot** in `primary` if the day has appointments and a **ring**
-(1.5px, `onSurfaceVariant`) if it has tasks, one of each at most. The chosen day is filled pear skin
+more. At the bottom, the category emojis of the day's errands: up to two, then "+N". The chosen day is filled pear skin
 (`secondaryContainer`, 12dp); days of other months are dimmed. The marks are decorative: the cell's semantic label
-says the date, "hoy" and how many shifts, appointments and tasks there are.
+says the date, "hoy" and how many shifts and errands there are.
 
 ### Lists
 `ListTile` with 16 horizontal padding, 10 min vertical padding, `onSurfaceVariant` icons. Rows that belong
@@ -473,7 +472,7 @@ mid-date (do the same for any "día mes año" fact in a subtitle). The admin rol
 - **Top app bar:** `surface`, left-aligned title large; on main tabs the title is the group switcher ("Casa ▾").
   Actions are outlined icons with Spanish tooltips; an invitations icon carries an error `Badge.count`.
 - **NavigationBar:** 72dp, `surfaceContainer`, pear-skin indicator, outlined icon at rest and filled icon when
-  selected, label medium. Tabs: Tareas, Calendario, Grupo.
+  selected, label medium. Tabs: Recados, Calendario, Grupo.
 - **Motion:** `PredictiveBackPageTransitionsBuilder` on Android (Cupertino on iOS). Use go_router routes and
   the default M3 transitions; no custom page animations.
 
@@ -484,7 +483,7 @@ mid-date (do the same for any "día mes año" fact in a subtitle). The admin rol
 - **Bottom sheet:** `surfaceContainerLow`, 28dp top corners, drag handle.
 
 ### States (every screen)
-- **Loading:** centred `CircularProgressIndicator` (primary) with a short "Cargando …" line ("Cargando tareas…").
+- **Loading:** centred `CircularProgressIndicator` (primary) with a short "Cargando …" line ("Cargando recados…").
   Inline busy states use a 18-24px indicator with 2px stroke in place of the control.
 - **Empty (`EmptyView`):** an 80dp pear-skin circle with a 40px outlined icon, a warm title in title large, an
   optional help line in body medium `onSurfaceVariant`, and an optional action. Write it like family: "Aún no hay
@@ -506,7 +505,7 @@ icon. 24px in bars and tiles, 16px for inline facts, 14px in metadata badges.
 - **Do** use russet (`tertiary` / `PearyPalette.today`) for today and reminders only, and `error` for overdue,
   attention badges and destructive actions.
 - **Do** compute member colours once per group with `assignMemberSlots` in `joinedAt` order and pass the slot
-  down; the same person is the same colour on Tareas, Calendario and Grupo.
+  down; the same person is the same colour on Recados, Calendario and Grupo.
 - **Do** take shift-type colours from what the user picked, as fill + on-fill pairs with 4.5:1 contrast.
 - **Do** build on stock M3 widgets and let the theme style them: cards 16dp, fields 12dp, buttons stadium, chips
   8dp.
