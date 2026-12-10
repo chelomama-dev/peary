@@ -61,9 +61,9 @@ From the owner's first use (2026-12-01), for later:
 
 From the owner's use (2026-12-10), next:
 
-- [ ] Tasks and appointments become **errands** ("recados"): one tab, one form, a category (compra, salud,
+- [x] Tasks and appointments become **errands** ("recados"): one tab, one form, a category (compra, salud,
       vehículo, hogar, gestión, evento, recogida, otros) and a fixed list of reminders
-      ([ADR 0010](adr/0010-tasks-and-appointments-become-errands.md))
+      ([ADR 0010](adr/0010-tasks-and-appointments-become-errands.md)), 2026-12-10
 
 Later, if real use asks for it: rotation patterns (M-M-T-T-N-N-L-L), worked hours per month, pay per hour,
 holidays, repeating appointments, several shifts in one day.
