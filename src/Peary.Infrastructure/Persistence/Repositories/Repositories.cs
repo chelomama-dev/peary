@@ -74,12 +74,16 @@ internal sealed class AccountRepository(PearyDbContext db) : IAccountRepository
     public async Task<IReadOnlyList<PendingIdentityDeletion>> ListPendingIdentityDeletionsAsync(
         int max, CancellationToken cancellationToken) =>
         await db.PendingIdentityDeletions
+            .Where(p => p.IdentityDeletedAt == null)
             .OrderBy(p => p.RequestedAt).ThenBy(p => p.UserId)
             .Take(max)
             .ToListAsync(cancellationToken);
 
-    public void RemovePendingIdentityDeletion(PendingIdentityDeletion deletion) =>
-        db.PendingIdentityDeletions.Remove(deletion);
+    public Task<bool> IsDeletedAccountAsync(Guid userId, CancellationToken cancellationToken) =>
+        db.PendingIdentityDeletions.AnyAsync(p => p.UserId == userId, cancellationToken);
+
+    public Task RemoveIdentityDeletionsConfirmedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken) =>
+        db.PendingIdentityDeletions.Where(p => p.IdentityDeletedAt <= cutoff).ExecuteDeleteAsync(cancellationToken);
 }
 
 internal sealed class GroupRepository(PearyDbContext db) : IGroupRepository

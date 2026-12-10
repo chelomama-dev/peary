@@ -32,9 +32,12 @@ the web.
 - [x] Landing at [getpeary.com](https://getpeary.com) with the privacy policy, terms and account deletion pages
       (built in `landing/` on 2026-12-02, live on 2026-12-05)
 - [x] Delete the account from the app ([ADR 0007](adr/0007-account-deletion.md)), 2026-12-02
-- [ ] Refuse to re-create a user whose deletion is pending (a sign-in or a token from before the deletion must not
-      bring the account back), keeping only the `oid` for the token's lifetime
-- [ ] Graph app registration in the `getpeary` tenant (`User.ReadWrite.All`, `User.DeleteRestore.All`), for ADR 0007
+- [x] Refuse to re-create a user whose deletion is pending (a sign-in or a token from before the deletion must not
+      bring the account back), keeping only the `oid` for the token's lifetime (2026-12-10: `401`, two days)
+- [ ] Graph app registration in the `getpeary` tenant (`User.ReadWrite.All`, `User.DeleteRestore.All`), for ADR 0007.
+      Required before going live: without it a deleted account's email is refused for good
+- [ ] The app tells a deleted account's `401` apart from an expired session ("Esta cuenta se ha eliminado") and
+      ends the browser session too, so signing in again doesn't look like a loop (from PR #52's review)
 - [ ] Admin tool to delete an account requested by email
 - [ ] Play Console: Data safety, App access with a reviewer account (an ordinary email + password one, ADR 0009) and
       a demo group, the account deletion URL

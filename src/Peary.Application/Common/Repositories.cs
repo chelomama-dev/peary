@@ -212,11 +212,19 @@ public interface IAccountRepository
 
     void AddPendingIdentityDeletion(PendingIdentityDeletion deletion);
 
-    /// <summary>Up to <paramref name="max"/> pending deletions, oldest first, to change or remove them.</summary>
+    /// <summary>
+    /// Up to <paramref name="max"/> deletions still to be done in Entra, oldest first, to change them.
+    /// </summary>
     Task<IReadOnlyList<PendingIdentityDeletion>> ListPendingIdentityDeletionsAsync(
         int max, CancellationToken cancellationToken);
 
-    void RemovePendingIdentityDeletion(PendingIdentityDeletion deletion);
+    /// <summary>Whether the user's account was deleted and its <c>oid</c> is still kept.</summary>
+    Task<bool> IsDeletedAccountAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes, right away, the deletions Entra confirmed at or before <paramref name="cutoff"/>.
+    /// </summary>
+    Task RemoveIdentityDeletionsConfirmedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken);
 }
 
 /// <summary>Saves every change the repositories track, in one transaction.</summary>

@@ -235,10 +235,16 @@ internal sealed class FakeStore
     public Task<IReadOnlyList<PendingIdentityDeletion>> ListPendingIdentityDeletionsAsync(
         int max, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<PendingIdentityDeletion>>(
-            [.. PendingIdentityDeletions.OrderBy(p => p.RequestedAt).Take(max)]);
+            [.. PendingIdentityDeletions.Where(p => p.IdentityDeletedAt is null).OrderBy(p => p.RequestedAt).Take(max)]);
 
-    public void RemovePendingIdentityDeletion(PendingIdentityDeletion deletion) =>
-        PendingIdentityDeletions.Remove(deletion);
+    public Task<bool> IsDeletedAccountAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult(PendingIdentityDeletions.Exists(p => p.UserId == userId));
+
+    public Task RemoveIdentityDeletionsConfirmedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken)
+    {
+        PendingIdentityDeletions.RemoveAll(p => p.IdentityDeletedAt <= cutoff);
+        return Task.CompletedTask;
+    }
 
     /// <summary>How many of the next saves lose a race with another request.</summary>
     public int ConflictsToThrow { get; set; }

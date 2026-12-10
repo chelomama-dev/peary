@@ -124,32 +124,45 @@ public sealed class AccountDeletionPersistenceTests(PearyApiFactory factory)
     }
 
     [Fact]
-    public async Task PendingIdentityDeletions_AreListedOldestFirst_AndRemoved()
+    public async Task PendingIdentityDeletions_ListsOnlyUnconfirmedOldestFirst_AndRemovesExpiredConfirmed()
     {
-        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var (first, second, confirmed, expired) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var start = DateTime.UtcNow.AddYears(-10);
         await WithAccountsAsync(async (accounts, unitOfWork) =>
         {
             accounts.AddPendingIdentityDeletion(PendingIdentityDeletion.Create(second, start.AddMinutes(1)));
             accounts.AddPendingIdentityDeletion(PendingIdentityDeletion.Create(first, start));
+            var kept = PendingIdentityDeletion.Create(confirmed, start.AddMinutes(-2));
+            kept.MarkIdentityDeleted(start.AddDays(1));
+            accounts.AddPendingIdentityDeletion(kept);
+            var old = PendingIdentityDeletion.Create(expired, start.AddMinutes(-3));
+            old.MarkIdentityDeleted(start);
+            accounts.AddPendingIdentityDeletion(old);
             await unitOfWork.SaveChangesAsync(default);
         });
 
         await WithAccountsAsync(async (accounts, unitOfWork) =>
         {
-            var pending = await accounts.ListPendingIdentityDeletionsAsync(2, default);
-            Assert.Equal([first, second], pending.Select(p => p.UserId));
+            var pending = await accounts.ListPendingIdentityDeletionsAsync(10, default);
+            Assert.Equal([first, second], pending.Where(p => p.RequestedAt < start.AddDays(1)).Select(p => p.UserId));
+            Assert.DoesNotContain(pending, p => p.UserId == confirmed || p.UserId == expired);
+            Assert.True(await accounts.IsDeletedAccountAsync(confirmed, default));
+            Assert.False(await accounts.IsDeletedAccountAsync(Guid.NewGuid(), default));
 
-            pending[0].RecordFailedAttempt(DateTime.UtcNow);
-            accounts.RemovePendingIdentityDeletion(pending[1]);
+            pending.Single(p => p.UserId == first).RecordFailedAttempt(DateTime.UtcNow);
+            pending.Single(p => p.UserId == second).MarkIdentityDeleted(start.AddDays(1));
             await unitOfWork.SaveChangesAsync(default);
+            await accounts.RemoveIdentityDeletionsConfirmedBeforeAsync(start.AddHours(1), default);
         });
 
         await factory.WithDbAsync(async db =>
         {
             Assert.Equal(1, (await db.PendingIdentityDeletions.SingleAsync(p => p.UserId == first)).Attempts);
-            Assert.False(await db.PendingIdentityDeletions.AnyAsync(p => p.UserId == second));
-            await db.PendingIdentityDeletions.Where(p => p.UserId == first).ExecuteDeleteAsync();
+            Assert.NotNull((await db.PendingIdentityDeletions.SingleAsync(p => p.UserId == second)).IdentityDeletedAt);
+            Assert.True(await db.PendingIdentityDeletions.AnyAsync(p => p.UserId == confirmed));
+            Assert.False(await db.PendingIdentityDeletions.AnyAsync(p => p.UserId == expired));
+            Guid[] mine = [first, second, confirmed];
+            await db.PendingIdentityDeletions.Where(p => mine.Contains(p.UserId)).ExecuteDeleteAsync();
         });
     }
 

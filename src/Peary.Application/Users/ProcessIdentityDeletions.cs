@@ -1,12 +1,14 @@
 using Microsoft.Extensions.Logging;
 using Peary.Application.Abstractions;
 using Peary.Application.Common;
+using Peary.Domain.Users;
 
 namespace Peary.Application.Users;
 
 /// <summary>
-/// Deletes the Entra users of deleted accounts (ADR 0007): the oldest pending ones first, a batch per run. A row goes
-/// only once the directory confirms; a failure stays for the next run. Run by a background job, not by a request.
+/// Deletes the Entra users of deleted accounts (ADR 0007): the oldest pending ones first, a batch per run. A row is
+/// marked once the directory confirms, and removed <see cref="PendingIdentityDeletion.KeptAfterIdentityDeletion"/>
+/// later; a failure stays for the next run. Run by a background job, not by a request.
 /// </summary>
 public sealed class ProcessIdentityDeletionsHandler(
     IAccountRepository accounts,
@@ -20,6 +22,9 @@ public sealed class ProcessIdentityDeletionsHandler(
     /// <summary>Returns how many users were deleted from the directory.</summary>
     public async Task<int> HandleAsync(CancellationToken cancellationToken)
     {
+        await accounts.RemoveIdentityDeletionsConfirmedBeforeAsync(
+            time.UtcNow() - PendingIdentityDeletion.KeptAfterIdentityDeletion, cancellationToken);
+
         var deleted = 0;
         foreach (var pending in await accounts.ListPendingIdentityDeletionsAsync(BatchSize, cancellationToken))
         {
@@ -32,7 +37,7 @@ public sealed class ProcessIdentityDeletionsHandler(
 
             if (result == IdentityDeletionResult.Deleted)
             {
-                accounts.RemovePendingIdentityDeletion(pending);
+                pending.MarkIdentityDeleted(time.UtcNow());
                 deleted++;
             }
             else

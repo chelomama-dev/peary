@@ -319,6 +319,21 @@ public class MeEndpointsTests(PearyApiFactory factory)
         Assert.Equal(1, await factory.WithDbAsync(db => db.PendingIdentityDeletions.CountAsync(p => p.UserId == ana.Id)));
     }
 
+    [Fact]
+    public async Task DeleteMe_ThenTheSameToken_Gets401AndNoUserIsCreated()
+    {
+        var ana = factory.CreateUser("Ana");
+        await ana.CreateGroupAsync("Casa");
+        await ana.Client.DeleteAsync("/api/me");
+
+        var me = await ana.Client.GetAsync("/api/me");
+        var group = await ana.Client.PostAsJsonAsync("/api/groups", new { name = "Otra", timeZone = "Europe/Madrid" });
+
+        Assert.Equal((HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized), (me.StatusCode, group.StatusCode));
+        Assert.Equal("application/problem+json", me.Content.Headers.ContentType?.MediaType);
+        Assert.False(await factory.WithDbAsync(db => db.Users.AnyAsync(u => u.Id == ana.Id)));
+    }
+
     private HttpClient ClientFor(Guid id, string name, string email) =>
         factory.CreateClient(TestTokens.Create(PearyApiFactory.ValidToken() with
         {
