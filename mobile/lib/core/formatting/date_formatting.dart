@@ -123,19 +123,17 @@ String formatApiTime(TimeOfDay time) {
   return '$h:$m';
 }
 
-/// Formats a task's `dueDate` (and optional `dueTime`) for Spanish UI display.
-///
-/// Dates and times are kept in the group's time zone (`timeZone`) as supplied
-/// by the API.
-String formatDueDateLabel(
-  String dueDate, {
-  String? dueTime,
+/// A day of the group's time zone as the lists show it: "Hoy", "Mañana",
+/// "Ayer" or "sáb, 28 nov", followed by " · [time]" when there is one.
+String formatDayLabel(
+  String date, {
+  String? time,
   DateTime? today,
   DateTime? now,
   String? timeZone,
 }) {
-  final parsed = parseApiDate(dueDate);
-  if (parsed == null) return dueDate;
+  final parsed = parseApiDate(date);
+  if (parsed == null) return date;
 
   final todayDate = today != null
       ? DateTime(today.year, today.month, today.day)
@@ -159,10 +157,7 @@ String formatDueDateLabel(
     datePart = DateFormat('d MMM yyyy', kSpanishLocale).format(parsed);
   }
 
-  if (dueTime != null && dueTime.isNotEmpty) {
-    return '$datePart · $dueTime';
-  }
-  return datePart;
+  return time == null ? datePart : '$datePart · $time';
 }
 
 /// Formats a date picker value in Spanish (e.g. `"sáb, 28 nov 2026"`).
@@ -180,19 +175,4 @@ String formatUtcTimestampLocal(DateTime utcTimestamp) {
 String formatUtcDateLocal(DateTime utcTimestamp) {
   final local = utcTimestamp.toLocal();
   return DateFormat('d MMM yyyy', kSpanishLocale).format(local);
-}
-
-/// Formats `reminderMinutesBefore` into a short Spanish label.
-String formatReminderMinutes(int minutes) {
-  return switch (minutes) {
-    0 => 'A la hora',
-    15 => '15 min antes',
-    30 => '30 min antes',
-    60 => '1 hora antes',
-    1440 => '1 día antes',
-    10080 => '1 semana antes',
-    final m when m % 1440 == 0 => '${m ~/ 1440} días antes',
-    final m when m % 60 == 0 => '${m ~/ 60} h antes',
-    final m => '$m min antes',
-  };
 }

@@ -115,10 +115,10 @@ void main() {
         'dayBefore 1 día antes',
       ],
     );
-    expect(
-      ErrandReminder.choices(wholeDay: true),
-      [ErrandReminder.none, ErrandReminder.dayBefore],
-    );
+    expect(ErrandReminder.choices(wholeDay: true), [
+      ErrandReminder.none,
+      ErrandReminder.dayBefore,
+    ]);
     expect(ErrandReminder.choices(wholeDay: false), ErrandReminder.values);
     expect(
       ErrandReminder.dayBefore.label(wholeDay: true),

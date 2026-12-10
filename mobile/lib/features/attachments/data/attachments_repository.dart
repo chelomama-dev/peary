@@ -22,15 +22,15 @@ class AttachmentFile {
   final Uint8List bytes;
 }
 
-/// The attachments of a task (`docs/api.md`, "Attachments"). Progress goes
+/// The attachments of an errand (`docs/api.md`, "Attachments"). Progress goes
 /// from 0 to 1. Cancelling [CancelToken] ends the request.
 abstract interface class AttachmentsRepository {
   /// Oldest first.
-  Future<List<Attachment>> list(String groupId, String taskId);
+  Future<List<Attachment>> list(String groupId, String errandId);
 
   Future<Attachment> upload(
     String groupId,
-    String taskId,
+    String errandId,
     AttachmentFile file, {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
@@ -38,13 +38,13 @@ abstract interface class AttachmentsRepository {
 
   Future<Uint8List> download(
     String groupId,
-    String taskId,
+    String errandId,
     String attachmentId, {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   });
 
-  Future<void> delete(String groupId, String taskId, String attachmentId);
+  Future<void> delete(String groupId, String errandId, String attachmentId);
 }
 
 class HttpAttachmentsRepository implements AttachmentsRepository {
@@ -52,12 +52,12 @@ class HttpAttachmentsRepository implements AttachmentsRepository {
 
   final ApiClient _client;
 
-  String _path(String groupId, String taskId) =>
-      '/api/groups/$groupId/tasks/$taskId/attachments';
+  String _path(String groupId, String errandId) =>
+      '/api/groups/$groupId/errands/$errandId/attachments';
 
   @override
-  Future<List<Attachment>> list(String groupId, String taskId) async {
-    final json = await _client.getJson(_path(groupId, taskId));
+  Future<List<Attachment>> list(String groupId, String errandId) async {
+    final json = await _client.getJson(_path(groupId, errandId));
     return [
       for (final item in json['items'] as List<dynamic>)
         Attachment.fromJson(item as Map<String, dynamic>),
@@ -67,13 +67,13 @@ class HttpAttachmentsRepository implements AttachmentsRepository {
   @override
   Future<Attachment> upload(
     String groupId,
-    String taskId,
+    String errandId,
     AttachmentFile file, {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   }) async {
     final json = await _client.postMultipart(
-      _path(groupId, taskId),
+      _path(groupId, errandId),
       FormData.fromMap({
         'file': MultipartFile.fromBytes(
           file.bytes,
@@ -90,20 +90,20 @@ class HttpAttachmentsRepository implements AttachmentsRepository {
   @override
   Future<Uint8List> download(
     String groupId,
-    String taskId,
+    String errandId,
     String attachmentId, {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   }) =>
       _client.getBytes(
-        '${_path(groupId, taskId)}/$attachmentId/content',
+        '${_path(groupId, errandId)}/$attachmentId/content',
         onReceiveProgress: _report(onProgress),
         cancelToken: cancelToken,
       );
 
   @override
-  Future<void> delete(String groupId, String taskId, String attachmentId) =>
-      _client.deleteNoContent('${_path(groupId, taskId)}/$attachmentId');
+  Future<void> delete(String groupId, String errandId, String attachmentId) =>
+      _client.deleteNoContent('${_path(groupId, errandId)}/$attachmentId');
 
   /// Nothing is reported while the total is unknown.
   ProgressCallback? _report(void Function(double progress)? onProgress) {
@@ -121,19 +121,19 @@ class DemoAttachmentsRepository implements AttachmentsRepository {
   final DemoStore _store;
 
   @override
-  Future<List<Attachment>> list(String groupId, String taskId) async =>
-      _store.listAttachments(groupId, taskId);
+  Future<List<Attachment>> list(String groupId, String errandId) async =>
+      _store.listAttachments(groupId, errandId);
 
   @override
   Future<Attachment> upload(
     String groupId,
-    String taskId,
+    String errandId,
     AttachmentFile file, {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   }) async {
     final created =
-        _store.addAttachment(groupId, taskId, file.fileName, file.bytes);
+        _store.addAttachment(groupId, errandId, file.fileName, file.bytes);
     onProgress?.call(1);
     return created;
   }
@@ -141,12 +141,12 @@ class DemoAttachmentsRepository implements AttachmentsRepository {
   @override
   Future<Uint8List> download(
     String groupId,
-    String taskId,
+    String errandId,
     String attachmentId, {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   }) async {
-    final bytes = _store.attachmentContent(groupId, taskId, attachmentId);
+    final bytes = _store.attachmentContent(groupId, errandId, attachmentId);
     onProgress?.call(1);
     return bytes;
   }
@@ -154,10 +154,10 @@ class DemoAttachmentsRepository implements AttachmentsRepository {
   @override
   Future<void> delete(
     String groupId,
-    String taskId,
+    String errandId,
     String attachmentId,
   ) async =>
-      _store.deleteAttachment(groupId, taskId, attachmentId);
+      _store.deleteAttachment(groupId, errandId, attachmentId);
 }
 
 final attachmentsRepositoryProvider = Provider<AttachmentsRepository>((ref) {

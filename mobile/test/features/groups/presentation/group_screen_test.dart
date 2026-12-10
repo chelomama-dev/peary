@@ -19,7 +19,7 @@ import 'package:peary/features/invitations/data/invitation_dtos.dart';
 import 'package:peary/features/invitations/data/invitations_repository.dart';
 import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
-import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/features/errands/data/errands_repository.dart';
 
 class _StubMeRepository implements MeRepository {
   @override
@@ -848,7 +848,9 @@ void main() {
           authenticatorProvider.overrideWithValue(FakeAuthenticator()),
           meRepositoryProvider.overrideWithValue(meRepo),
           groupsRepositoryProvider.overrideWithValue(groupsRepo),
-          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+          errandsRepositoryProvider.overrideWithValue(
+            DemoErrandsRepository(store),
+          ),
           invitationsRepositoryProvider
               .overrideWithValue(DemoInvitationsRepository(store)),
         ],
@@ -857,8 +859,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // TasksScreen watches currentGroupProvider on startup (for timeZone and
-    // member filter chips), so the 404 on getGroup refreshes /api/me and
+    // ErrandsScreen watches currentGroupProvider on startup (for the time
+    // zone), so the 404 on getGroup refreshes /api/me and
     // redirects directly to onboarding.
     expect(find.text('Bienvenido a Peary'), findsOneWidget);
     expect(find.text('Crea tu primer grupo'), findsOneWidget);
@@ -962,7 +964,9 @@ void main() {
           authenticatorProvider.overrideWithValue(FakeAuthenticator()),
           meRepositoryProvider.overrideWithValue(meRepo),
           groupsRepositoryProvider.overrideWithValue(DemoGroupsRepository(store)),
-          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+          errandsRepositoryProvider.overrideWithValue(
+            DemoErrandsRepository(store),
+          ),
           invitationsRepositoryProvider
               .overrideWithValue(DemoInvitationsRepository(store)),
         ],

@@ -71,8 +71,7 @@ Map<String, String> validateErrand({
   }
 
   if (!ErrandReminder.choices(wholeDay: startTime == null).contains(reminder)) {
-    errors['reminder'] =
-        'Para ese recordatorio hace falta una hora de inicio.';
+    errors['reminder'] = 'Para ese recordatorio hace falta una hora de inicio.';
   }
 
   if (assigneeId != null &&

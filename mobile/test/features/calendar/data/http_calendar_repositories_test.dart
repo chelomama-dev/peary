@@ -6,13 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/core/api/api_client.dart';
 import 'package:peary/core/api/api_exception.dart';
 import 'package:peary/core/auth/authenticator.dart';
-import 'package:peary/features/calendar/data/event_dtos.dart';
-import 'package:peary/features/calendar/data/events_repository.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
 import 'package:peary/features/calendar/data/shifts_repository.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
-import 'package:peary/features/tasks/data/tasks_repository.dart';
 
 class _Request {
   _Request(this.method, this.path, this.query, this.data);
@@ -74,22 +71,6 @@ const _shiftType = {
   'color': '#F4A261',
   'startTime': '07:00',
   'endTime': '15:00',
-};
-
-const _event = {
-  'eventId': '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b',
-  'title': 'Tutoría de Pablo',
-  'notes': null,
-  'location': 'Colegio',
-  'startDate': '2026-12-03',
-  'startTime': '17:00',
-  'endDate': '2026-12-03',
-  'endTime': '17:45',
-  'participants': <dynamic>[],
-  'reminderMinutesBefore': null,
-  'createdBy': {'userId': '6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c', 'name': null},
-  'createdAt': '2026-11-29T18:10:00Z',
-  'updatedAt': '2026-11-29T18:10:00Z',
 };
 
 void main() {
@@ -191,73 +172,6 @@ void main() {
               .having((e) => e.detail, 'detail', detail),
         ),
       );
-    });
-  });
-
-  group('HttpEventsRepository', () {
-    test('lists, reads, creates, changes and deletes events', () async {
-      final adapter = _Adapter((options) {
-        if (options.method == 'DELETE') return _noContent();
-        if (options.method == 'GET' && options.path.endsWith('/events')) {
-          return _json({
-            'items': [_event],
-          });
-        }
-        return _json(_event);
-      });
-      final repo = HttpEventsRepository(_client(adapter));
-
-      final events =
-          await repo.listEvents('g1', from: '2026-11-30', to: '2027-01-10');
-      expect(events.single.title, 'Tutoría de Pablo');
-      await repo.getEvent('g1', 'e1');
-      await repo.createEvent(
-        'g1',
-        const CreateEventRequest(
-          title: 'Cena',
-          startDate: '2026-12-24',
-          endDate: '2026-12-24',
-        ),
-      );
-      await repo.updateEvent(
-        'g1',
-        'e1',
-        const UpdateEventRequest(title: 'Cena de Nochebuena'),
-      );
-      await repo.deleteEvent('g1', 'e1');
-
-      expect(adapter.requests.map((r) => '${r.method} ${r.path}'), [
-        'GET /api/groups/g1/events',
-        'GET /api/groups/g1/events/e1',
-        'POST /api/groups/g1/events',
-        'PATCH /api/groups/g1/events/e1',
-        'DELETE /api/groups/g1/events/e1',
-      ]);
-      expect(adapter.requests.first.query,
-          {'from': '2026-11-30', 'to': '2027-01-10'});
-      expect(adapter.requests[3].data, {'title': 'Cena de Nochebuena'});
-    });
-  });
-
-  group('tasks in a range', () {
-    test('asks for status=all with from, to and the cursor', () async {
-      final adapter =
-          _Adapter((_) => _json({'items': <dynamic>[], 'nextCursor': null}));
-      final repo = HttpTasksRepository(_client(adapter));
-      await repo.listTasksInRange(
-        'g1',
-        from: '2026-11-30',
-        to: '2027-01-10',
-        cursor: 'abc',
-      );
-      expect(adapter.requests.single.path, '/api/groups/g1/tasks');
-      expect(adapter.requests.single.query, {
-        'status': 'all',
-        'from': '2026-11-30',
-        'to': '2027-01-10',
-        'limit': 100,
-        'cursor': 'abc',
-      });
     });
   });
 

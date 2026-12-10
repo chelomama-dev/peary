@@ -4,9 +4,9 @@ import '../../../core/models/user_ref.dart';
 
 part 'attachment_dtos.g.dart';
 
-/// Limits of `docs/api.md`: 10 MB each and 10 per task.
+/// Limits of `docs/api.md`: 10 MB each and 10 per errand.
 const int kAttachmentMaxBytes = 10485760;
-const int kAttachmentMaxPerTask = 10;
+const int kAttachmentMaxPerErrand = 10;
 
 /// The attachment object of `docs/api.md`.
 @JsonSerializable()

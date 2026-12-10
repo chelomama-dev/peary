@@ -230,11 +230,7 @@ void main() {
       throwsA(
         isA<ApiException>()
             .having((e) => e.isConflict, 'isConflict', isTrue)
-            .having(
-              userErrorMessage,
-              'message',
-              'Este recado ya está hecho.',
-            ),
+            .having(userErrorMessage, 'message', 'Este recado ya está hecho.'),
       ),
     );
   });

@@ -43,7 +43,14 @@ void main() {
 
       expect(
         [for (final e in errands) e.errandId],
-        ['atrasado', 'todo-el-día', 'mañana-a', 'mañana-b', 'tarde', 'otro-día'],
+        [
+          'atrasado',
+          'todo-el-día',
+          'mañana-a',
+          'mañana-b',
+          'tarde',
+          'otro-día',
+        ],
       );
     });
 
@@ -90,12 +97,8 @@ void main() {
       ErrandRecurrence recurrence, {
       int? dayOfMonth,
       DateTime? today,
-    }) => computeNextDate(
-      date,
-      recurrence,
-      dayOfMonth: dayOfMonth,
-      today: today,
-    );
+    }) =>
+        computeNextDate(date, recurrence, dayOfMonth: dayOfMonth, today: today);
 
     test('a day, a week, a month or a year later', () {
       expect(next('2026-11-28', ErrandRecurrence.none), isNull);

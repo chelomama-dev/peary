@@ -8,7 +8,7 @@ import '../../features/calendar/data/calendar_providers.dart';
 import '../../features/groups/data/groups_repository.dart';
 import '../../features/invitations/data/invitations_repository.dart';
 import '../../features/me/data/me_repository.dart';
-import '../../features/tasks/data/tasks_repository.dart';
+import '../../features/errands/data/errands_providers.dart';
 import '../api/api_client.dart';
 import '../api/api_exception.dart';
 import '../push/push_registration.dart';
@@ -279,13 +279,13 @@ class AuthController extends AsyncNotifier<AuthState> {
     ref.invalidate(currentGroupIdProvider);
     ref.invalidate(currentGroupProvider, asReload: true);
     ref.invalidate(groupInvitationsProvider, asReload: true);
-    ref.invalidate(tasksStatusFilterProvider);
-    ref.invalidate(tasksAssigneeFilterProvider);
-    ref.invalidate(tasksListProvider, asReload: true);
-    ref.invalidate(taskDetailProvider, asReload: true);
+    ref.invalidate(errandsStatusFilterProvider);
+    ref.invalidate(errandsMineFilterProvider);
+    ref.invalidate(errandsCategoryFilterProvider);
+    ref.invalidate(errandsListProvider, asReload: true);
+    ref.invalidate(errandDetailProvider, asReload: true);
     ref.invalidate(myShiftTypesProvider, asReload: true);
     ref.invalidate(calendarMonthProvider);
-    ref.invalidate(eventDetailProvider);
   }
 }
 

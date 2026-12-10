@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/features/attachments/data/attachment_dtos.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
+import 'package:peary/features/errands/data/errand_dtos.dart';
 import 'package:peary/core/models/user_ref.dart';
 
 /// The attachment object of docs/api.md.
@@ -16,15 +16,18 @@ const _attachmentJson = <String, dynamic>{
   'uploadedAt': '2026-12-01T18:10:00Z',
 };
 
-Map<String, dynamic> _taskJson() => {
-      'taskId': '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d',
+Map<String, dynamic> _errandJson() => {
+      'errandId': '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d',
       'title': 'Dentista de Pablo',
+      'category': 'health',
       'notes': null,
       'assignee': null,
-      'dueDate': null,
-      'dueTime': null,
+      'date': '2026-12-02',
+      'startTime': null,
+      'endTime': null,
+      'location': null,
       'recurrence': 'none',
-      'reminderMinutesBefore': null,
+      'reminder': 'none',
       'attachmentCount': 2,
       'status': 'open',
       'completedAt': null,
@@ -63,13 +66,13 @@ void main() {
     }
   });
 
-  test('TaskItem reads attachmentCount', () {
-    expect(TaskItem.fromJson(_taskJson()).attachmentCount, 2);
+  test('Errand reads attachmentCount', () {
+    expect(Errand.fromJson(_errandJson()).attachmentCount, 2);
   });
 
-  test('TaskItem without attachmentCount (an older API) has none', () {
-    final json = _taskJson()..remove('attachmentCount');
+  test('Errand without attachmentCount (an older API) has none', () {
+    final json = _errandJson()..remove('attachmentCount');
 
-    expect(TaskItem.fromJson(json).attachmentCount, 0);
+    expect(Errand.fromJson(json).attachmentCount, 0);
   });
 }

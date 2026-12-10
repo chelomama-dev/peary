@@ -1,7 +1,7 @@
 part of 'demo_store.dart';
 
 /// The calendar half of the demo store: the user's shift types and shifts,
-/// the shifts of other members who share them, and each group's events.
+/// and the shifts of other members who share them.
 ///
 /// Made-up data shaped after the examples in `docs/api.md` (v0.2).
 mixin _DemoCalendar {
@@ -17,7 +17,6 @@ mixin _DemoCalendar {
   static const String luciaNocheTypeId = '3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f';
   static const String luciaMananaTypeId =
       '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9ca3';
-  static const String tutoriaEventId = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
 
   final List<ShiftType> _myShiftTypes = [];
 
@@ -28,11 +27,8 @@ mixin _DemoCalendar {
   final Map<String, List<ShiftType>> _otherShiftTypes = {};
   final Map<String, Map<String, String>> _otherShifts = {};
 
-  final Map<String, List<EventItem>> _eventsByGroup = {};
-
-  void _seedCalendar({required bool withGroups}) {
+  void _seedCalendar() {
     final today = DateTime(_now.year, _now.month, _now.day);
-    final nowUtc = _now.toUtc();
 
     _myShiftTypes.addAll(const [
       ShiftType(
@@ -112,99 +108,6 @@ mixin _DemoCalendar {
           (i ~/ 7).isEven ? luciaMananaTypeId : luciaNocheTypeId;
     }
     _otherShifts[DemoStore.luciaUserId] = luciaDays;
-
-    if (!withGroups) return;
-
-    const roberto = UserRef(
-      userId: DemoStore.currentUserId,
-      name: DemoStore.currentUserName,
-    );
-    const lucia = UserRef(userId: DemoStore.luciaUserId, name: 'Lucía');
-    const pablo = UserRef(userId: DemoStore.pabloUserId, name: 'Pablo');
-
-    String day(int offset) => formatApiDate(
-          DateTime(today.year, today.month, today.day + offset),
-        );
-
-    _eventsByGroup[DemoStore.casaGroupId] = [
-      EventItem(
-        eventId: tutoriaEventId,
-        title: 'Tutoría de Pablo',
-        notes: 'Preguntar por la excursión',
-        location: 'Colegio',
-        startDate: day(4),
-        startTime: '17:00',
-        endDate: day(4),
-        endTime: '17:45',
-        participants: const [lucia],
-        reminderMinutesBefore: 60,
-        createdBy: roberto,
-        createdAt: nowUtc.subtract(const Duration(days: 1)),
-        updatedAt: nowUtc.subtract(const Duration(days: 1)),
-      ),
-      EventItem(
-        eventId: '8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0db4',
-        title: 'Revisión del coche',
-        notes: null,
-        location: 'Taller Hermanos Gil',
-        startDate: day(0),
-        startTime: '10:00',
-        endDate: day(0),
-        endTime: '11:00',
-        participants: const [roberto],
-        reminderMinutesBefore: null,
-        createdBy: roberto,
-        createdAt: nowUtc.subtract(const Duration(days: 3)),
-        updatedAt: nowUtc.subtract(const Duration(days: 3)),
-      ),
-      EventItem(
-        eventId: '9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1ec5',
-        title: 'Cena en casa de los abuelos',
-        notes: null,
-        location: null,
-        startDate: day(10),
-        startTime: '21:00',
-        endDate: day(10),
-        endTime: '23:59',
-        participants: const [],
-        reminderMinutesBefore: null,
-        createdBy: lucia,
-        createdAt: nowUtc.subtract(const Duration(days: 2)),
-        updatedAt: nowUtc.subtract(const Duration(days: 2)),
-      ),
-      EventItem(
-        eventId: '0d1e2f3a-4b5c-4d6e-9f7a-8b9c0d1e2fd6',
-        title: 'Campamento de Pablo',
-        notes: 'Saco de dormir y linterna',
-        location: 'Sierra de Gredos',
-        startDate: day(15),
-        startTime: null,
-        endDate: day(17),
-        endTime: null,
-        participants: const [pablo],
-        reminderMinutesBefore: null,
-        createdBy: lucia,
-        createdAt: nowUtc.subtract(const Duration(days: 5)),
-        updatedAt: nowUtc.subtract(const Duration(days: 5)),
-      ),
-    ];
-    _eventsByGroup[DemoStore.playaGroupId] = [
-      EventItem(
-        eventId: '1e2f3a4b-5c6d-4e7f-8a8b-9c0d1e2f3ae7',
-        title: 'Abrir la casa para el verano',
-        notes: null,
-        location: 'Casa de la playa',
-        startDate: day(20),
-        startTime: null,
-        endDate: day(20),
-        endTime: null,
-        participants: const [],
-        reminderMinutesBefore: null,
-        createdBy: lucia,
-        createdAt: nowUtc.subtract(const Duration(days: 4)),
-        updatedAt: nowUtc.subtract(const Duration(days: 4)),
-      ),
-    ];
   }
 
   // Shift types ------------------------------------------------------------
@@ -430,220 +333,9 @@ mixin _DemoCalendar {
     }
   }
 
-  // Events -----------------------------------------------------------------
-
-  List<EventItem> listEvents(String groupId, String from, String to) {
-    _requireRange(from, to);
-    final events = _requireGroupEvents(groupId)
-        .where((e) => e.startDate.compareTo(to) <= 0 && e.endDate.compareTo(from) >= 0)
-        .toList()
-      ..sort(_compareEvents);
-    return List.unmodifiable(events);
-  }
-
-  EventItem getEvent(String groupId, String eventId) {
-    for (final event in _requireGroupEvents(groupId)) {
-      if (event.eventId == eventId) return event;
-    }
-    throw const ApiException(
-      statusCode: 404,
-      message: 'No se ha encontrado la cita.',
-    );
-  }
-
-  EventItem createEvent(String groupId, CreateEventRequest request) {
-    final group = getGroup(groupId);
-    final events = _requireGroupEvents(groupId);
-    final draft = EventDraft(
-      title: request.title,
-      notes: request.notes,
-      location: request.location,
-      startDate: request.startDate,
-      startTime: request.startTime,
-      endDate: request.endDate,
-      endTime: request.endTime,
-      participantIds: request.participantIds,
-      reminderMinutesBefore: request.reminderMinutesBefore,
-    );
-    _throwIfInvalidEvent(draft, group);
-    final nowUtc = _now.toUtc();
-    final created = EventItem(
-      eventId: _nextId('00006000'),
-      title: draft.title.trim(),
-      notes: _blankToNull(draft.notes),
-      location: _blankToNull(draft.location),
-      startDate: draft.startDate,
-      startTime: draft.startTime,
-      endDate: draft.endDate,
-      endTime: draft.endTime,
-      participants: _participantRefs(group, draft.participantIds),
-      reminderMinutesBefore: draft.reminderMinutesBefore,
-      createdBy: const UserRef(
-        userId: DemoStore.currentUserId,
-        name: DemoStore.currentUserName,
-      ),
-      createdAt: nowUtc,
-      updatedAt: nowUtc,
-    );
-    events.add(created);
-    return created;
-  }
-
-  EventItem updateEvent(
-    String groupId,
-    String eventId,
-    UpdateEventRequest request,
-  ) {
-    final group = getGroup(groupId);
-    final events = _requireGroupEvents(groupId);
-    final index = events.indexWhere((e) => e.eventId == eventId);
-    if (index == -1) {
-      throw const ApiException(
-        statusCode: 404,
-        message: 'No se ha encontrado la cita.',
-      );
-    }
-    final current = events[index];
-    final draft = EventDraft(
-      title: request.title ?? current.title,
-      notes: request.notes.isSet ? request.notes.value : current.notes,
-      location:
-          request.location.isSet ? request.location.value : current.location,
-      startDate: request.startDate ?? current.startDate,
-      startTime:
-          request.startTime.isSet ? request.startTime.value : current.startTime,
-      endDate: request.endDate ?? current.endDate,
-      endTime: request.endTime.isSet ? request.endTime.value : current.endTime,
-      participantIds: request.participantIds ??
-          [for (final p in current.participants) p.userId],
-      reminderMinutesBefore: request.reminderMinutesBefore.isSet
-          ? request.reminderMinutesBefore.value
-          : current.reminderMinutesBefore,
-    );
-    _throwIfInvalidEvent(draft, group);
-    final updated = EventItem(
-      eventId: current.eventId,
-      title: draft.title.trim(),
-      notes: _blankToNull(draft.notes),
-      location: _blankToNull(draft.location),
-      startDate: draft.startDate,
-      startTime: draft.startTime,
-      endDate: draft.endDate,
-      endTime: draft.endTime,
-      participants: _participantRefs(group, draft.participantIds),
-      reminderMinutesBefore: draft.reminderMinutesBefore,
-      createdBy: current.createdBy,
-      createdAt: current.createdAt,
-      updatedAt: _now.toUtc(),
-    );
-    events[index] = updated;
-    return updated;
-  }
-
-  void deleteEvent(String groupId, String eventId) {
-    final events = _requireGroupEvents(groupId);
-    final before = events.length;
-    events.removeWhere((e) => e.eventId == eventId);
-    if (events.length == before) {
-      throw const ApiException(
-        statusCode: 404,
-        message: 'No se ha encontrado la cita.',
-      );
-    }
-  }
-
-  @visibleForTesting
-  List<EventItem>? debugPeekEvents(String groupId) => _eventsByGroup[groupId];
-
-  /// The current user deleted their account: their shifts and shift types go,
-  /// and the events they created stay without them.
+  /// The current user deleted their account: their shifts and types go.
   void _deleteMyCalendarData() {
     _myShifts.clear();
     _myShiftTypes.clear();
-    for (final events in _eventsByGroup.values) {
-      for (var i = 0; i < events.length; i++) {
-        final event = events[i];
-        if (event.createdBy?.userId != DemoStore.currentUserId) continue;
-        events[i] = EventItem.fromJson(
-          jsonDecode(jsonEncode({...event.toJson(), 'createdBy': null}))
-              as Map<String, dynamic>,
-        );
-      }
-    }
-  }
-
-  /// A member left [groupId]: they leave its events' participants.
-  void _removeEventParticipant(String groupId, String userId) {
-    final events = _eventsByGroup[groupId];
-    if (events == null) return;
-    for (var i = 0; i < events.length; i++) {
-      final event = events[i];
-      if (!event.participants.any((p) => p.userId == userId)) continue;
-      events[i] = EventItem(
-        eventId: event.eventId,
-        title: event.title,
-        notes: event.notes,
-        location: event.location,
-        startDate: event.startDate,
-        startTime: event.startTime,
-        endDate: event.endDate,
-        endTime: event.endTime,
-        participants: [
-          for (final p in event.participants)
-            if (p.userId != userId) p,
-        ],
-        reminderMinutesBefore: event.reminderMinutesBefore,
-        createdBy: event.createdBy,
-        createdAt: event.createdAt,
-        updatedAt: _now.toUtc(),
-      );
-    }
-  }
-
-  List<EventItem> _requireGroupEvents(String groupId) {
-    getGroup(groupId);
-    return _eventsByGroup.putIfAbsent(groupId, () => []);
-  }
-
-  void _throwIfInvalidEvent(EventDraft draft, GroupDetail group) {
-    final errors = validateEventDraft(
-      draft,
-      memberIds: {for (final m in group.members) m.userId},
-    );
-    if (errors.isNotEmpty) {
-      throw ApiException(
-        statusCode: 400,
-        message: ApiException.defaultMessageForStatus(400),
-        validationErrors: {
-          for (final entry in errors.entries) entry.key: [entry.value],
-        },
-      );
-    }
-  }
-
-  List<UserRef> _participantRefs(GroupDetail group, List<String> ids) {
-    final refs = [
-      for (final member in group.members)
-        if (ids.contains(member.userId))
-          UserRef(userId: member.userId, name: member.name),
-    ]..sort((a, b) {
-        final byName = (a.name ?? '').compareTo(b.name ?? '');
-        return byName != 0 ? byName : a.userId.compareTo(b.userId);
-      });
-    return refs;
-  }
-
-  static String? _blankToNull(String? raw) {
-    final trimmed = raw?.trim();
-    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
-  }
-
-  static int _compareEvents(EventItem a, EventItem b) {
-    final byDate = a.startDate.compareTo(b.startDate);
-    if (byDate != 0) return byDate;
-    if (a.isAllDay != b.isAllDay) return a.isAllDay ? -1 : 1;
-    final byTime = (a.startTime ?? '').compareTo(b.startTime ?? '');
-    if (byTime != 0) return byTime;
-    return a.createdAt.compareTo(b.createdAt);
   }
 }

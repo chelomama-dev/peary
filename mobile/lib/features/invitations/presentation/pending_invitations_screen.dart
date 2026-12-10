@@ -49,7 +49,7 @@ class _PendingInvitationsScreenState
         if (router.canPop()) {
           router.pop();
         } else {
-          router.go('/tasks');
+          router.go('/errands');
         }
       }
     } catch (error) {

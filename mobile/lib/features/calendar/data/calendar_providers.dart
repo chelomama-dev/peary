@@ -6,11 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' hide AsyncError;
 import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';
 import '../../me/data/me_repository.dart';
-import '../../tasks/data/task_dtos.dart';
-import '../../tasks/data/tasks_repository.dart';
+import '../../errands/data/errand_dtos.dart';
+import '../../errands/data/errand_grouping.dart';
+import '../../errands/data/errands_repository.dart';
 import 'calendar_dates.dart';
-import 'event_dtos.dart';
-import 'events_repository.dart';
 import 'shift_dtos.dart';
 import 'shifts_repository.dart';
 
@@ -23,13 +22,12 @@ class MemberShiftOnDay {
 }
 
 /// Everything the month view shows for one group and one month grid: the
-/// shifts of the members who share them, the events and the dated tasks.
+/// shifts of the members who share them and the errands, done ones included.
 class CalendarMonthData {
   CalendarMonthData({
     required this.grid,
     required this.shifts,
-    required this.events,
-    required this.tasks,
+    required this.errands,
   }) {
     for (final member in shifts.members) {
       for (final day in member.days) {
@@ -40,64 +38,58 @@ class CalendarMonthData {
         );
       }
     }
-    for (final task in tasks) {
-      final date = task.dueDate;
-      if (date != null) (_tasksByDate[date] ??= []).add(task);
+    for (final errand in [...errands]..sort(compareOpenErrands)) {
+      (_errandsByDate[errand.date] ??= []).add(errand);
     }
   }
 
   final MonthGrid grid;
   final GroupShifts shifts;
-  final List<EventItem> events;
-  final List<TaskItem> tasks;
+  final List<Errand> errands;
 
   final Map<String, List<MemberShiftOnDay>> _shiftsByDate = {};
-  final Map<String, List<TaskItem>> _tasksByDate = {};
+  final Map<String, List<Errand>> _errandsByDate = {};
 
   /// Shifts on [date] (`yyyy-MM-dd`), in the order of the group's members.
   List<MemberShiftOnDay> shiftsOn(String date) =>
       _shiftsByDate[date] ?? const [];
 
-  /// Events that touch [date], in the API's order (whole-day first).
-  List<EventItem> eventsOn(String date) => [
-    for (final event in events)
-      if (event.coversDate(date)) event,
-  ];
-
-  List<TaskItem> tasksOn(String date) => _tasksByDate[date] ?? const [];
+  /// Errands of [date]: whole-day first, then by start time.
+  List<Errand> errandsOn(String date) => _errandsByDate[date] ?? const [];
 
   bool isEmptyOn(String date) =>
-      shiftsOn(date).isEmpty && eventsOn(date).isEmpty && tasksOn(date).isEmpty;
+      shiftsOn(date).isEmpty && errandsOn(date).isEmpty;
 }
 
 /// The key of [calendarMonthProvider]: a group and the first day of a month.
 typedef CalendarMonthKey = ({String groupId, DateTime month});
 
 /// Loads the whole six-week grid of a month (leading and trailing days
-/// included) with the three calls in parallel. Dated tasks follow
-/// `nextCursor` until the last page.
+/// included) with both calls in parallel. Errands follow `nextCursor` until
+/// the last page.
 final calendarMonthProvider = FutureProvider.autoDispose
     .family<CalendarMonthData, CalendarMonthKey>((ref, key) async {
       final grid = MonthGrid(key.month);
       final from = grid.fromApi;
       final to = grid.toApi;
       final shiftsRepo = ref.watch(shiftsRepositoryProvider);
-      final eventsRepo = ref.watch(eventsRepositoryProvider);
-      final tasksRepo = ref.watch(tasksRepositoryProvider);
+      final errandsRepo = ref.watch(errandsRepositoryProvider);
 
-      Future<List<TaskItem>> allTasks() async {
-        final items = <TaskItem>[];
+      Future<List<Errand>> allErrands() async {
+        final items = <Errand>[];
         final seen = <String>{};
         String? cursor;
         do {
-          final page = await tasksRepo.listTasksInRange(
+          final page = await errandsRepo.listErrands(
             key.groupId,
+            status: ErrandStatusFilter.all,
             from: from,
             to: to,
             cursor: cursor,
+            limit: 100,
           );
-          for (final task in page.items) {
-            if (seen.add(task.taskId)) items.add(task);
+          for (final errand in page.items) {
+            if (seen.add(errand.errandId)) items.add(errand);
           }
           cursor = page.nextCursor;
         } while (cursor != null && cursor.isNotEmpty);
@@ -105,51 +97,22 @@ final calendarMonthProvider = FutureProvider.autoDispose
       }
 
       try {
-        final (shifts, events, tasks) = await (
+        final (shifts, errands) = await (
           shiftsRepo.listGroupShifts(key.groupId, from: from, to: to),
-          eventsRepo.listEvents(key.groupId, from: from, to: to),
-          allTasks(),
+          allErrands(),
         ).wait;
-        return CalendarMonthData(
-          grid: grid,
-          shifts: shifts,
-          events: events,
-          tasks: tasks,
-        );
+        return CalendarMonthData(grid: grid, shifts: shifts, errands: errands);
       } on ParallelWaitError<
-        (GroupShifts?, List<EventItem>?, List<TaskItem>?),
-        (AsyncError?, AsyncError?, AsyncError?)
+        (GroupShifts?, List<Errand>?),
+        (AsyncError?, AsyncError?)
       > catch (error) {
-        final first =
-            error.errors.$1?.error ??
-            error.errors.$2?.error ??
-            error.errors.$3?.error;
+        final first = error.errors.$1?.error ?? error.errors.$2?.error;
         if (first is ApiException && first.isNotFound) {
           await ref
               .read(meProvider.notifier)
               .refreshAfterGroupNotFound(key.groupId);
         }
         throw first ?? error;
-      }
-    });
-
-/// One event of a group, for its detail screen.
-final eventDetailProvider = FutureProvider.autoDispose
-    .family<EventItem, ({String groupId, String eventId})>((ref, key) async {
-      try {
-        return await ref
-            .watch(eventsRepositoryProvider)
-            .getEvent(key.groupId, key.eventId);
-      } on ApiException catch (error) {
-        if (error.isNotFound) {
-          // Either the event or the group is gone; /me tells which.
-          unawaited(
-            ref
-                .read(meProvider.notifier)
-                .refreshAfterGroupNotFound(key.groupId),
-          );
-        }
-        rethrow;
       }
     });
 

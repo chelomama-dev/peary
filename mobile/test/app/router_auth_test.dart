@@ -16,8 +16,9 @@ import 'package:peary/features/invitations/data/invitation_dtos.dart';
 import 'package:peary/features/invitations/data/invitations_repository.dart';
 import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
-import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/features/errands/data/errand_dtos.dart';
+import 'package:peary/features/errands/data/errands_providers.dart';
+import 'package:peary/features/errands/data/errands_repository.dart';
 import 'package:peary/core/models/user_ref.dart';
 
 class _ConfigurableAuthenticator implements Authenticator {
@@ -111,7 +112,9 @@ void main() {
           authenticatorProvider.overrideWithValue(auth),
           meRepositoryProvider.overrideWithValue(meRepo),
           groupsRepositoryProvider.overrideWithValue(DemoGroupsRepository(store)),
-          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+          errandsRepositoryProvider.overrideWithValue(
+            DemoErrandsRepository(store),
+          ),
           invitationsRepositoryProvider
               .overrideWithValue(DemoInvitationsRepository(store)),
         ],
@@ -145,7 +148,9 @@ void main() {
           authenticatorProvider.overrideWithValue(auth),
           meRepositoryProvider.overrideWithValue(meRepo),
           groupsRepositoryProvider.overrideWithValue(DemoGroupsRepository(store)),
-          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+          errandsRepositoryProvider.overrideWithValue(
+            DemoErrandsRepository(store),
+          ),
           invitationsRepositoryProvider
               .overrideWithValue(DemoInvitationsRepository(store)),
         ],
@@ -159,7 +164,7 @@ void main() {
 
     expect(auth.signInCalls, 1);
     expect(meRepo.getMeCalls, 1);
-    expect(find.text('Nueva tarea'), findsOneWidget);
+    expect(find.text('Nuevo recado'), findsOneWidget);
   });
 
   testWidgets('cancelling the browser flow stays gracefully on SignInScreen without error',
@@ -178,7 +183,9 @@ void main() {
           authenticatorProvider.overrideWithValue(auth),
           meRepositoryProvider.overrideWithValue(meRepo),
           groupsRepositoryProvider.overrideWithValue(DemoGroupsRepository(store)),
-          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+          errandsRepositoryProvider.overrideWithValue(
+            DemoErrandsRepository(store),
+          ),
           invitationsRepositoryProvider
               .overrideWithValue(DemoInvitationsRepository(store)),
         ],
@@ -219,7 +226,9 @@ void main() {
           authenticatorProvider.overrideWithValue(auth),
           meRepositoryProvider.overrideWithValue(DemoMeRepository(store)),
           groupsRepositoryProvider.overrideWithValue(DemoGroupsRepository(store)),
-          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+          errandsRepositoryProvider.overrideWithValue(
+            DemoErrandsRepository(store),
+          ),
           invitationsRepositoryProvider
               .overrideWithValue(DemoInvitationsRepository(store)),
         ],
@@ -242,7 +251,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(attempts, 2);
-    expect(find.text('Nueva tarea'), findsOneWidget);
+    expect(find.text('Nuevo recado'), findsOneWidget);
   });
 
   testWidgets('shows clear Spanish error when Entra defines are missing in non-demo run',
@@ -283,7 +292,9 @@ void main() {
           authenticatorProvider.overrideWithValue(auth),
           meRepositoryProvider.overrideWithValue(meRepo),
           groupsRepositoryProvider.overrideWithValue(DemoGroupsRepository(store)),
-          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+          errandsRepositoryProvider.overrideWithValue(
+            DemoErrandsRepository(store),
+          ),
           invitationsRepositoryProvider
               .overrideWithValue(DemoInvitationsRepository(store)),
         ],
@@ -328,7 +339,9 @@ void main() {
           authenticatorProvider.overrideWithValue(auth),
           meRepositoryProvider.overrideWithValue(DemoMeRepository(store)),
           groupsRepositoryProvider.overrideWithValue(DemoGroupsRepository(store)),
-          tasksRepositoryProvider.overrideWithValue(DemoTasksRepository(store)),
+          errandsRepositoryProvider.overrideWithValue(
+            DemoErrandsRepository(store),
+          ),
           invitationsRepositoryProvider
               .overrideWithValue(DemoInvitationsRepository(store)),
         ],
@@ -342,7 +355,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Nueva tarea'), findsOneWidget);
+    expect(find.text('Nuevo recado'), findsOneWidget);
 
     await container.read(authStateProvider.notifier).handleSessionExpired();
     await tester.pumpAndSettle();
@@ -373,19 +386,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Nueva tarea'), findsOneWidget);
+    expect(find.text('Nuevo recado'), findsOneWidget);
     expect(find.text('Iniciar sesión'), findsNothing);
     expect(find.text('Configuración incompleta'), findsNothing);
 
-    // Calendario sits between Tareas and Grupo.
+    // Calendario sits between Recados and Grupo.
     final labels = tester
         .widgetList<NavigationDestination>(find.byType(NavigationDestination))
         .map((d) => d.label)
         .toList();
-    expect(labels, ['Tareas', 'Calendario', 'Grupo']);
+    expect(labels, ['Recados', 'Calendario', 'Grupo']);
     await tester.tap(find.text('Calendario'));
     await tester.pumpAndSettle();
-    expect(find.text('Nueva cita'), findsOneWidget);
+    expect(find.text('Nuevo recado'), findsOneWidget);
     expect(find.byIcon(Icons.calendar_month), findsOneWidget);
   });
 
@@ -425,18 +438,23 @@ void main() {
           ],
           createdAt: now,
         );
-    var tasksLoader = (String groupId, TaskStatus status) async => TasksPage(
+    var errandsLoader = (String groupId, ErrandStatusFilter status) async =>
+        ErrandsPage(
           items: [
-            TaskItem(
-              taskId: 'task-a',
-              title: 'Tarea privada de Ana',
+            Errand(
+              errandId: 'errand-a',
+              title: 'Recado privado de Ana',
+              category: ErrandCategory.other,
               notes: null,
               assignee: null,
-              dueDate: null,
-              dueTime: null,
-              recurrence: TaskRecurrence.none,
-              reminderMinutesBefore: null,
-              status: status,
+              date: '2026-11-30',
+              startTime: null,
+              endTime: null,
+              location: null,
+              recurrence: ErrandRecurrence.none,
+              reminder: ErrandReminder.none,
+              attachmentCount: 0,
+              status: ErrandStatus.open,
               completedAt: null,
               completedBy: null,
               createdBy: const UserRef(userId: 'user-a', name: 'Ana'),
@@ -469,11 +487,13 @@ void main() {
           groupsRepositoryProvider.overrideWithValue(
             _CallbackGroupsRepository(onGetGroup: (id) => groupLoader(id)),
           ),
-          tasksRepositoryProvider.overrideWithValue(
-            _CallbackTasksRepository(
-              onListTasks: (id, status) => tasksLoader(id, status),
-              onGetTask: (id, taskId) async =>
-                  (await tasksLoader(id, TaskStatus.open)).items.first,
+          errandsRepositoryProvider.overrideWithValue(
+            _CallbackErrandsRepository(
+              onListErrands: (id, status) => errandsLoader(id, status),
+              onGetErrand: (id, errandId) async =>
+                  (await errandsLoader(id, ErrandStatusFilter.open))
+                      .items
+                      .first,
             ),
           ),
           invitationsRepositoryProvider.overrideWithValue(
@@ -492,12 +512,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Populate tasks, task detail, filter, group, and invitations for User A.
-    expect(find.text('Tarea privada de Ana'), findsOneWidget);
-    final detailA = await container.read(taskDetailProvider('task-a').future);
-    expect(detailA.title, 'Tarea privada de Ana');
+    // Populate errands, errand detail, filter, group, and invitations for User A.
+    expect(find.text('Recado privado de Ana'), findsOneWidget);
+    final detailA = await container.read(errandDetailProvider('errand-a').future);
+    expect(detailA.title, 'Recado privado de Ana');
     container.read(selectedGroupIdProvider.notifier).select('grp-a');
-    container.read(tasksStatusFilterProvider.notifier).setStatus(TaskStatus.done);
+    container
+        .read(errandsStatusFilterProvider.notifier)
+        .set(ErrandStatus.done);
+    container.read(errandsMineFilterProvider.notifier).set(true);
+    container
+        .read(errandsCategoryFilterProvider.notifier)
+        .set(ErrandCategory.other);
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Grupo'));
@@ -515,19 +541,23 @@ void main() {
     expect(container.read(currentGroupIdProvider), isNull);
     expect(container.read(currentGroupProvider).value, isNull);
     expect(container.read(groupInvitationsProvider).value ?? const [], isEmpty);
-    expect(container.read(tasksStatusFilterProvider), TaskStatus.open);
-    expect(container.read(tasksAssigneeFilterProvider), isNull);
-    expect(container.read(tasksListProvider).value?.items ?? const [], isEmpty);
+    expect(container.read(errandsStatusFilterProvider), ErrandStatus.open);
+    expect(container.read(errandsMineFilterProvider), isFalse);
+    expect(container.read(errandsCategoryFilterProvider), isNull);
+    expect(
+      container.read(errandsListProvider).value?.items ?? const [],
+      isEmpty,
+    );
 
     // Switch backend to User B with delayed responses to catch any stale-frame leak.
     final userBMeCompleter = Completer<MeResponse>();
     final userBGroupCompleter = Completer<GroupDetail>();
-    final userBTasksCompleter = Completer<TasksPage>();
+    final userBErrandsCompleter = Completer<ErrandsPage>();
     final userBInvitationsCompleter = Completer<List<GroupInvitation>>();
 
     meLoader = () => userBMeCompleter.future;
     groupLoader = (_) => userBGroupCompleter.future;
-    tasksLoader = (_, _) => userBTasksCompleter.future;
+    errandsLoader = (_, _) => userBErrandsCompleter.future;
     invitationsLoader = (_) => userBInvitationsCompleter.future;
 
     await tester.tap(find.text('Iniciar sesión'));
@@ -536,7 +566,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Cargando tu espacio…'), findsOneWidget);
-    expect(find.text('Tarea privada de Ana'), findsNothing);
+    expect(find.text('Recado privado de Ana'), findsNothing);
     expect(find.text('Familia Ana'), findsNothing);
     expect(find.text('secreto-ana@example.com'), findsNothing);
 
@@ -556,11 +586,11 @@ void main() {
         invitations: [],
       ),
     );
-    // Pump frames while User B's tasks and group are still loading.
+    // Pump frames while User B's errands and group are still loading.
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('Tarea privada de Ana'), findsNothing);
+    expect(find.text('Recado privado de Ana'), findsNothing);
     expect(find.text('Familia Ana'), findsNothing);
     expect(find.text('secreto-ana@example.com'), findsNothing);
 
@@ -582,25 +612,29 @@ void main() {
         createdAt: now,
       ),
     );
-    userBTasksCompleter.complete(
-      TasksPage(
+    userBErrandsCompleter.complete(
+      ErrandsPage(
         items: [
-          TaskItem(
-            taskId: 'task-b',
-            title: 'Tarea de Bruno',
-            notes: null,
-            assignee: null,
-            dueDate: null,
-            dueTime: null,
-            recurrence: TaskRecurrence.none,
-            reminderMinutesBefore: null,
-            status: TaskStatus.open,
-            completedAt: null,
-            completedBy: null,
-            createdBy: const UserRef(userId: 'user-b', name: 'Bruno'),
-            createdAt: now,
-            updatedAt: now,
-          ),
+          Errand(
+              errandId: 'errand-b',
+              title: 'Recado de Bruno',
+              category: ErrandCategory.other,
+              notes: null,
+              assignee: null,
+              date: '2026-11-30',
+              startTime: null,
+              endTime: null,
+              location: null,
+              recurrence: ErrandRecurrence.none,
+              reminder: ErrandReminder.none,
+              attachmentCount: 0,
+              status: ErrandStatus.open,
+              completedAt: null,
+              completedBy: null,
+              createdBy: const UserRef(userId: 'user-b', name: 'Bruno'),
+              createdAt: now,
+              updatedAt: now,
+            ),
         ],
         nextCursor: null,
       ),
@@ -609,11 +643,11 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('Tarea de Bruno'), findsOneWidget);
-    expect(find.text('Tarea privada de Ana'), findsNothing);
+    expect(find.text('Recado de Bruno'), findsOneWidget);
+    expect(find.text('Recado privado de Ana'), findsNothing);
     expect(
-      (await container.read(taskDetailProvider('task-a').future)).title,
-      'Tarea de Bruno',
+      (await container.read(errandDetailProvider('errand-a').future)).title,
+      'Recado de Bruno',
     );
   });
 }
@@ -674,62 +708,60 @@ class _CallbackGroupsRepository implements GroupsRepository {
       throw UnimplementedError();
 }
 
-class _CallbackTasksRepository implements TasksRepository {
-
-  @override
-  Future<TasksPage> listTasksInRange(
-    String groupId, {
-    required String from,
-    required String to,
-    String? cursor,
-    int limit = 100,
-  }) =>
-      throw UnimplementedError();
-  _CallbackTasksRepository({
-    required this.onListTasks,
-    required this.onGetTask,
+class _CallbackErrandsRepository implements ErrandsRepository {
+  _CallbackErrandsRepository({
+    required this.onListErrands,
+    required this.onGetErrand,
   });
 
-  final Future<TasksPage> Function(String groupId, TaskStatus status)
-      onListTasks;
-  final Future<TaskItem> Function(String groupId, String taskId) onGetTask;
+  final Future<ErrandsPage> Function(
+    String groupId,
+    ErrandStatusFilter status,
+  ) onListErrands;
+  final Future<Errand> Function(String groupId, String errandId) onGetErrand;
 
   @override
-  Future<TasksPage> listTasks(
+  Future<ErrandsPage> listErrands(
     String groupId, {
-    TaskStatus status = TaskStatus.open,
+    ErrandStatusFilter status = ErrandStatusFilter.open,
     String? assignee,
+    ErrandCategory? category,
+    String? from,
+    String? to,
     String? cursor,
     int limit = 50,
   }) =>
-      onListTasks(groupId, status);
+      onListErrands(groupId, status);
 
   @override
-  Future<TaskItem> getTask(String groupId, String taskId) =>
-      onGetTask(groupId, taskId);
+  Future<Errand> getErrand(String groupId, String errandId) =>
+      onGetErrand(groupId, errandId);
 
   @override
-  Future<TaskItem> createTask(String groupId, CreateTaskRequest request) =>
+  Future<Errand> createErrand(String groupId, CreateErrandRequest request) =>
       throw UnimplementedError();
 
   @override
-  Future<TaskItem> updateTask(
+  Future<Errand> updateErrand(
     String groupId,
-    String taskId,
-    UpdateTaskRequest request,
+    String errandId,
+    UpdateErrandRequest request,
   ) =>
       throw UnimplementedError();
 
   @override
-  Future<void> deleteTask(String groupId, String taskId) =>
+  Future<void> deleteErrand(String groupId, String errandId) =>
       throw UnimplementedError();
 
   @override
-  Future<CompleteTaskResponse> completeTask(String groupId, String taskId) =>
+  Future<CompleteErrandResponse> completeErrand(
+    String groupId,
+    String errandId,
+  ) =>
       throw UnimplementedError();
 
   @override
-  Future<TaskItem> reopenTask(String groupId, String taskId) =>
+  Future<Errand> reopenErrand(String groupId, String errandId) =>
       throw UnimplementedError();
 }
 

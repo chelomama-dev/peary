@@ -62,8 +62,7 @@ void main() {
 
   test('"me" is mine or for everyone; "everyone" and a member too', () async {
     Future<Set<String?>> assignees(String filter) async => {
-      for (final e
-          in (await repo.listErrands(_group, assignee: filter)).items)
+      for (final e in (await repo.listErrands(_group, assignee: filter)).items)
         e.assignee?.userId,
     };
 
@@ -83,7 +82,10 @@ void main() {
       isTrue,
     );
 
-    final done = await repo.listErrands(_group, status: ErrandStatusFilter.done);
+    final done = await repo.listErrands(
+      _group,
+      status: ErrandStatusFilter.done,
+    );
     expect(done.items, isNotEmpty);
     expect(done.items.every((e) => e.isDone), isTrue);
 
@@ -139,7 +141,10 @@ void main() {
     expect(created.recurrence, ErrandRecurrence.none);
     expect(created.reminder, ErrandReminder.none);
     expect(created.createdBy?.userId, DemoStore.currentUserId);
-    expect((await repo.getErrand(_group, created.errandId)).title, created.title);
+    expect(
+      (await repo.getErrand(_group, created.errandId)).title,
+      created.title,
+    );
   });
 
   test('rejects what the contract rejects, naming the field', () async {
@@ -174,43 +179,45 @@ void main() {
     );
   });
 
-  test('a patch applies the rules to the result: nothing is cleared for you',
-      () async {
-    await expectLater(
-      repo.updateErrand(
-        _group,
-        _dentist,
-        const UpdateErrandRequest(startTime: PatchField.value(null)),
-      ),
-      rejects(400, 'endTime'),
-    );
-    await expectLater(
-      repo.updateErrand(
+  test(
+    'a patch applies the rules to the result: nothing is cleared for you',
+    () async {
+      await expectLater(
+        repo.updateErrand(
+          _group,
+          _dentist,
+          const UpdateErrandRequest(startTime: PatchField.value(null)),
+        ),
+        rejects(400, 'endTime'),
+      );
+      await expectLater(
+        repo.updateErrand(
+          _group,
+          _dentist,
+          const UpdateErrandRequest(
+            startTime: PatchField.value(null),
+            endTime: PatchField.value(null),
+          ),
+        ),
+        rejects(400, 'reminder'),
+      );
+
+      final wholeDay = await repo.updateErrand(
         _group,
         _dentist,
         const UpdateErrandRequest(
           startTime: PatchField.value(null),
           endTime: PatchField.value(null),
+          reminder: ErrandReminder.dayBefore,
+          assigneeId: PatchField.value(null),
         ),
-      ),
-      rejects(400, 'reminder'),
-    );
-
-    final wholeDay = await repo.updateErrand(
-      _group,
-      _dentist,
-      const UpdateErrandRequest(
-        startTime: PatchField.value(null),
-        endTime: PatchField.value(null),
-        reminder: ErrandReminder.dayBefore,
-        assigneeId: PatchField.value(null),
-      ),
-    );
-    expect(wholeDay.isAllDay, isTrue);
-    expect(wholeDay.assignee, isNull);
-    expect(wholeDay.title, 'Dentista de Pablo');
-    expect(wholeDay.attachmentCount, 2);
-  });
+      );
+      expect(wholeDay.isAllDay, isTrue);
+      expect(wholeDay.assignee, isNull);
+      expect(wholeDay.title, 'Dentista de Pablo');
+      expect(wholeDay.attachmentCount, 2);
+    },
+  );
 
   test('completing a done errand or reopening an open one is a 409', () async {
     await expectLater(repo.reopenErrand(_group, _dentist), rejects(409));
@@ -258,27 +265,29 @@ void main() {
     );
   });
 
-  test('a monthly series keeps its day, and a late one is never overdue',
-      () async {
-    now = DateTime(2026, 1, 31, 10);
-    final rent = await repo.createErrand(
-      _group,
-      const CreateErrandRequest(
-        title: 'Alquiler',
-        date: '2026-01-31',
-        recurrence: ErrandRecurrence.monthly,
-      ),
-    );
-    final february = await repo.completeErrand(_group, rent.errandId);
-    expect(february.next?.date, '2026-02-28');
-    now = DateTime(2026, 2, 28, 10);
-    final march = await repo.completeErrand(_group, february.next!.errandId);
-    expect(march.next?.date, '2026-03-31');
+  test(
+    'a monthly series keeps its day, and a late one is never overdue',
+    () async {
+      now = DateTime(2026, 1, 31, 10);
+      final rent = await repo.createErrand(
+        _group,
+        const CreateErrandRequest(
+          title: 'Alquiler',
+          date: '2026-01-31',
+          recurrence: ErrandRecurrence.monthly,
+        ),
+      );
+      final february = await repo.completeErrand(_group, rent.errandId);
+      expect(february.next?.date, '2026-02-28');
+      now = DateTime(2026, 2, 28, 10);
+      final march = await repo.completeErrand(_group, february.next!.errandId);
+      expect(march.next?.date, '2026-03-31');
 
-    now = DateTime(2026, 6, 10, 12);
-    final late = await repo.completeErrand(_group, march.next!.errandId);
-    expect(late.next?.date, '2026-06-30');
-  });
+      now = DateTime(2026, 6, 10, 12);
+      final late = await repo.completeErrand(_group, march.next!.errandId);
+      expect(late.next?.date, '2026-06-30');
+    },
+  );
 
   test('errands of someone who leaves become for everyone', () async {
     store.removeMember(_group, DemoStore.luciaUserId);

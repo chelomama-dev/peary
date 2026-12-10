@@ -113,10 +113,7 @@ void main() {
       'recurrence',
       'reminder',
     ]) {
-      expect(
-        errandFieldErrorEs(field),
-        isNot(errandFieldErrorEs('otra cosa')),
-      );
+      expect(errandFieldErrorEs(field), isNot(errandFieldErrorEs('otra cosa')));
     }
   });
 }

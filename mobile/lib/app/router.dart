@@ -8,18 +8,17 @@ import '../core/widgets/loading_view.dart';
 import '../features/auth/presentation/sign_in_screen.dart';
 import '../features/auth/presentation/sign_out_action.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
-import '../features/calendar/presentation/event_form_screen.dart';
 import '../features/calendar/presentation/paint_screen.dart';
 import '../features/calendar/presentation/shift_type_form_screen.dart';
 import '../features/calendar/presentation/shift_types_screen.dart';
+import '../features/errands/presentation/errand_form_screen.dart';
+import '../features/errands/presentation/errands_screen.dart';
 import '../features/groups/presentation/group_screen.dart';
 import '../features/invitations/presentation/pending_invitations_screen.dart';
 import '../features/me/data/me_dtos.dart';
 import '../features/me/data/me_repository.dart';
 import '../features/me/presentation/delete_account_action.dart';
 import '../features/me/presentation/onboarding_screen.dart';
-import '../features/tasks/presentation/task_form_screen.dart';
-import '../features/tasks/presentation/tasks_screen.dart';
 import 'shell.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -161,7 +160,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               location == '/sign-in' ||
               location == '/error' ||
               location == '/onboarding') {
-            return '/tasks';
+            return '/errands';
           }
           return null;
       }
@@ -190,27 +189,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const PendingInvitationsScreen(),
       ),
-      GoRoute(
-        path: '/groups/:groupId/events/new',
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => EventFormScreen(
-          groupId: state.pathParameters['groupId']!,
-          initialDate: state.uri.queryParameters['date'],
-        ),
-      ),
-      GoRoute(
-        path: '/groups/:groupId/events/:eventId',
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => EventFormScreen(
-          // A link to another event must not reuse this one's fields.
-          key: ValueKey((
-            state.pathParameters['groupId'],
-            state.pathParameters['eventId'],
-          )),
-          groupId: state.pathParameters['groupId']!,
-          eventId: state.pathParameters['eventId'],
-        ),
-      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return AppShell(navigationShell: navigationShell);
@@ -219,22 +197,24 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/tasks',
-                builder: (context, state) => const TasksScreen(),
+                path: '/errands',
+                builder: (context, state) => const ErrandsScreen(),
                 routes: [
                   GoRoute(
                     path: 'new',
                     parentNavigatorKey: _rootNavigatorKey,
-                    builder: (context, state) => const TaskFormScreen(),
+                    builder: (context, state) => ErrandFormScreen(
+                      initialDate: state.uri.queryParameters['date'],
+                    ),
                   ),
                   GoRoute(
-                    path: ':taskId',
+                    path: ':errandId',
                     parentNavigatorKey: _rootNavigatorKey,
-                    builder: (context, state) => TaskFormScreen(
-                      // A link to another task must not reuse this one's
+                    builder: (context, state) => ErrandFormScreen(
+                      // A link to another errand must not reuse this one's
                       // fields.
-                      key: ValueKey(state.pathParameters['taskId']),
-                      taskId: state.pathParameters['taskId'],
+                      key: ValueKey(state.pathParameters['errandId']),
+                      errandId: state.pathParameters['errandId'],
                     ),
                   ),
                 ],

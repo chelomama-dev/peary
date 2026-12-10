@@ -98,8 +98,7 @@ String? computeNextDate(
     ),
     _ => _dayOfMonthOrLast(
       from.year,
-      from.month +
-          (recurrence == ErrandRecurrence.yearly ? 12 : 1) * periods,
+      from.month + (recurrence == ErrandRecurrence.yearly ? 12 : 1) * periods,
       anchor,
     ),
   };

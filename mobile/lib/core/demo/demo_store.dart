@@ -9,8 +9,6 @@ import '../formatting/date_formatting.dart';
 import '../models/patch_field.dart';
 import '../models/user_ref.dart';
 import '../../features/attachments/data/attachment_dtos.dart';
-import '../../features/calendar/data/event_dtos.dart';
-import '../../features/calendar/data/event_validation.dart';
 import '../../features/calendar/data/shift_dtos.dart';
 import '../../features/calendar/data/shift_validation.dart';
 import '../../features/errands/data/errand_dtos.dart';
@@ -20,9 +18,6 @@ import '../../features/errands/data/errands_repository.dart';
 import '../../features/groups/data/group_dtos.dart';
 import '../../features/invitations/data/invitation_dtos.dart';
 import '../../features/me/data/me_dtos.dart';
-import '../../features/tasks/data/task_dtos.dart';
-import '../../features/tasks/data/task_grouping.dart';
-import '../../features/tasks/data/task_validation.dart';
 
 part 'demo_attachments.dart';
 part 'demo_calendar.dart';
@@ -41,7 +36,7 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
     _seed(startWithoutGroups: startWithoutGroups);
     _seedErrands(withGroups: !startWithoutGroups);
     _seedAttachments();
-    _seedCalendar(withGroups: !startWithoutGroups);
+    _seedCalendar();
   }
 
   static const String currentUserId = '6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c';
@@ -69,10 +64,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
   final Map<String, GroupDetail> _invitedGroups = {};
   final List<PendingInvitation> _invitations = [];
   final Map<String, List<GroupInvitation>> _groupInvitationsByGroup = {};
-  @override
-  final Map<String, List<TaskItem>> _tasksByGroup = {};
-  final Map<String, int> _taskSeriesDayOfMonth = {};
-  final Map<String, String> _taskNextTaskId = {};
 
   @override
   DateTime get _now => _clockProvider?.call() ?? _fixedNow ?? DateTime.now();
@@ -85,21 +76,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
 
   void _seed({required bool startWithoutGroups}) {
     final nowUtc = _now.toUtc();
-    final today = DateTime(_now.year, _now.month, _now.day);
-    final yesterday = DateTime(today.year, today.month, today.day - 1);
-    final inThreeDays = DateTime(today.year, today.month, today.day + 3);
-    final inTenDays = DateTime(today.year, today.month, today.day + 10);
-    final inFiveDays = DateTime(today.year, today.month, today.day + 5);
-
-    const robertoRef = UserRef(
-      userId: currentUserId,
-      name: currentUserName,
-    );
-    const luciaRef = UserRef(
-      userId: luciaUserId,
-      name: 'Lucía',
-    );
-
     if (!startWithoutGroups) {
       _groups[casaGroupId] = GroupDetail(
         groupId: casaGroupId,
@@ -157,156 +133,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
         ],
       );
 
-      _tasksByGroup[casaGroupId] = [
-        TaskItem(
-          taskId: '11111111-1111-4111-8111-111111111111',
-          title: 'Revisar la presión de la caldera',
-          notes: 'Debe estar entre 1,2 y 1,5 bares.',
-          assignee: robertoRef,
-          dueDate: formatApiDate(yesterday),
-          dueTime: null,
-          recurrence: TaskRecurrence.none,
-          reminderMinutesBefore: null,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: robertoRef,
-          createdAt: nowUtc.subtract(const Duration(days: 4)),
-          updatedAt: nowUtc.subtract(const Duration(days: 4)),
-        ),
-        TaskItem(
-          taskId: '22222222-2222-4222-8222-222222222222',
-          title: 'Comprar pan y leche',
-          notes: null,
-          assignee: null,
-          dueDate: formatApiDate(today),
-          dueTime: null,
-          recurrence: TaskRecurrence.daily,
-          reminderMinutesBefore: null,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: luciaRef,
-          createdAt: nowUtc.subtract(const Duration(days: 2)),
-          updatedAt: nowUtc.subtract(const Duration(days: 2)),
-        ),
-        TaskItem(
-          taskId: '33333333-3333-4333-8333-333333333333',
-          title: 'Recoger la secadora',
-          notes: 'Doblar las toallas antes de que se arruguen.',
-          assignee: luciaRef,
-          dueDate: formatApiDate(today),
-          dueTime: '19:00',
-          recurrence: TaskRecurrence.weekly,
-          reminderMinutesBefore: 30,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: robertoRef,
-          createdAt: nowUtc.subtract(const Duration(days: 1)),
-          updatedAt: nowUtc.subtract(const Duration(days: 1)),
-        ),
-        TaskItem(
-          taskId: '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d',
-          title: 'Dentista de Pablo',
-          notes: 'Llevar la tarjeta sanitaria',
-          assignee: luciaRef,
-          dueDate: formatApiDate(inThreeDays),
-          dueTime: '17:30',
-          recurrence: TaskRecurrence.none,
-          reminderMinutesBefore: 60,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: robertoRef,
-          createdAt: nowUtc.subtract(const Duration(hours: 6)),
-          updatedAt: nowUtc.subtract(const Duration(hours: 6)),
-        ),
-        TaskItem(
-          taskId: '55555555-5555-4555-8555-555555555555',
-          title: 'Pagar el recibo de la comunidad',
-          notes: null,
-          assignee: robertoRef,
-          dueDate: formatApiDate(inTenDays),
-          dueTime: null,
-          recurrence: TaskRecurrence.monthly,
-          reminderMinutesBefore: null,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: robertoRef,
-          createdAt: nowUtc.subtract(const Duration(days: 5)),
-          updatedAt: nowUtc.subtract(const Duration(days: 5)),
-        ),
-        TaskItem(
-          taskId: '66666666-6666-4666-8666-666666666666',
-          title: 'Ordenar el trastero',
-          notes: 'Separar lo que ya no usamos para donar.',
-          assignee: null,
-          dueDate: null,
-          dueTime: null,
-          recurrence: TaskRecurrence.none,
-          reminderMinutesBefore: null,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: luciaRef,
-          createdAt: nowUtc.subtract(const Duration(days: 3)),
-          updatedAt: nowUtc.subtract(const Duration(days: 3)),
-        ),
-        TaskItem(
-          taskId: '77777777-7777-4777-8777-777777777777',
-          title: 'Cambiar las sábanas',
-          notes: null,
-          assignee: luciaRef,
-          dueDate: formatApiDate(yesterday),
-          dueTime: null,
-          recurrence: TaskRecurrence.weekly,
-          reminderMinutesBefore: null,
-          status: TaskStatus.done,
-          completedAt: nowUtc.subtract(const Duration(hours: 18)),
-          completedBy: luciaRef,
-          createdBy: robertoRef,
-          createdAt: nowUtc.subtract(const Duration(days: 7)),
-          updatedAt: nowUtc.subtract(const Duration(hours: 18)),
-        ),
-      ];
-
-      _tasksByGroup[playaGroupId] = [
-        TaskItem(
-          taskId: '88888888-8888-4888-8888-888888888888',
-          title: 'Llamar al electricista',
-          notes: 'Revisar el enchufe de la terraza.',
-          assignee: robertoRef,
-          dueDate: formatApiDate(inFiveDays),
-          dueTime: '11:00',
-          recurrence: TaskRecurrence.none,
-          reminderMinutesBefore: 60,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: luciaRef,
-          createdAt: nowUtc.subtract(const Duration(days: 2)),
-          updatedAt: nowUtc.subtract(const Duration(days: 2)),
-        ),
-        TaskItem(
-          taskId: '99999999-9999-4999-8999-999999999999',
-          title: 'Comprar sombrilla nueva',
-          notes: null,
-          assignee: null,
-          dueDate: null,
-          dueTime: null,
-          recurrence: TaskRecurrence.none,
-          reminderMinutesBefore: null,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: robertoRef,
-          createdAt: nowUtc.subtract(const Duration(days: 1)),
-          updatedAt: nowUtc.subtract(const Duration(days: 1)),
-        ),
-      ];
-
       _groupInvitationsByGroup[casaGroupId] = [
         GroupInvitation(
           invitationId: martaInvitationId,
@@ -318,14 +144,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
       ];
       _groupInvitationsByGroup[playaGroupId] = [];
 
-      for (final groupTasks in _tasksByGroup.values) {
-        for (final task in groupTasks) {
-          final parsed = parseApiDate(task.dueDate);
-          if (parsed != null) {
-            _taskSeriesDayOfMonth[task.taskId] = parsed.day;
-          }
-        }
-      }
     }
 
     _invitations.add(
@@ -409,9 +227,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
   @visibleForTesting
   GroupDetail? debugPeekGroup(String groupId) => _groups[groupId];
 
-  @visibleForTesting
-  List<TaskItem>? debugPeekTasks(String groupId) => _tasksByGroup[groupId];
-
   GroupDetail createGroup(CreateGroupRequest request) {
     final trimmedName = request.name.trim();
     if (trimmedName.isEmpty || trimmedName.length > 60) {
@@ -439,7 +254,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
       ],
     );
     _groups[groupId] = created;
-    _tasksByGroup[groupId] = [];
     _groupInvitationsByGroup[groupId] = [];
     return created;
   }
@@ -568,17 +382,8 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
   }
 
   void _deleteGroup(String groupId) {
-    final removedTasks = _tasksByGroup.remove(groupId);
-    if (removedTasks != null) {
-      for (final task in removedTasks) {
-        _removeAttachmentsOf(task.taskId);
-        _taskSeriesDayOfMonth.remove(task.taskId);
-        _taskNextTaskId.remove(task.taskId);
-      }
-    }
     _groups.remove(groupId);
     _groupInvitationsByGroup.remove(groupId);
-    _eventsByGroup.remove(groupId);
     for (final errand in _errandsByGroup.remove(groupId) ?? const <Errand>[]) {
       _forgetErrand(errand.errandId);
     }
@@ -587,35 +392,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
   /// [userId] stops being a member of [group], which keeps other members.
   void _leaveGroup(GroupDetail group, String userId) {
     final groupId = group.groupId;
-    // Tasks assigned to the person who leaves become unassigned.
-    final tasks = _tasksByGroup[groupId];
-    if (tasks != null) {
-      final nowUtc = _now.toUtc();
-      for (var i = 0; i < tasks.length; i++) {
-        final task = tasks[i];
-        if (task.assignee?.userId == userId) {
-          tasks[i] = TaskItem(
-            taskId: task.taskId,
-            title: task.title,
-            notes: task.notes,
-            assignee: null,
-            dueDate: task.dueDate,
-            dueTime: task.dueTime,
-            recurrence: task.recurrence,
-            reminderMinutesBefore: task.reminderMinutesBefore,
-            status: task.status,
-            completedAt: task.completedAt,
-            completedBy: task.completedBy,
-            createdBy: task.createdBy,
-            createdAt: task.createdAt,
-            attachmentCount: task.attachmentCount,
-            updatedAt: nowUtc,
-          );
-        }
-      }
-    }
-
-    _removeEventParticipant(groupId, userId);
     _unassignErrands(groupId, userId);
 
     final remainingMembers = [
@@ -643,7 +419,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
         _leaveGroup(_withAnotherAdmin(group), currentUserId);
       }
     }
-    _anonymiseTasks();
     _anonymiseErrands();
     _anonymiseInvitations();
     _anonymiseUploads();
@@ -676,22 +451,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
               : member,
       ],
     );
-  }
-
-  void _anonymiseTasks() {
-    for (final tasks in _tasksByGroup.values) {
-      for (var i = 0; i < tasks.length; i++) {
-        final task = tasks[i];
-        final created = task.createdBy?.userId == currentUserId;
-        final completed = task.completedBy?.userId == currentUserId;
-        if (!created && !completed) continue;
-        tasks[i] = TaskItem.fromJson({
-          ..._plainJson(task),
-          if (created) 'createdBy': null,
-          if (completed) 'completedBy': null,
-        });
-      }
-    }
   }
 
   void _anonymiseInvitations() {
@@ -837,7 +596,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
     );
 
     _groups[joined.groupId] = joined;
-    _tasksByGroup.putIfAbsent(joined.groupId, () => []);
     return joined;
   }
 
@@ -853,533 +611,6 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
     _invitations.removeAt(index);
   }
 
-  TasksPage listTasks(
-    String groupId, {
-    TaskStatus status = TaskStatus.open,
-    String? assignee,
-    String? cursor,
-    int limit = 50,
-  }) {
-    if (limit < 1 || limit > 100) {
-      throw const ApiException(
-        statusCode: 400,
-        message: 'El límite debe estar entre 1 y 100.',
-      );
-    }
-
-    final tasks = _requireGroupTasks(groupId);
-    final filtered = tasks.where((task) {
-      if (task.status != status) return false;
-      if (assignee == 'me') {
-        return task.assignee?.userId == currentUserId;
-      }
-      if (assignee == 'unassigned') {
-        return task.assignee == null;
-      }
-      if (assignee != null && assignee.isNotEmpty) {
-        return task.assignee?.userId == assignee;
-      }
-      return true;
-    }).toList();
-
-    // Demo ordering breaks ties lexicographically by taskId; the real API
-    // orders ties by SQL Server's uniqueidentifier order.
-    if (status == TaskStatus.open) {
-      filtered.sort(compareOpenTasks);
-    } else {
-      filtered.sort(compareDoneTasks);
-    }
-
-    Iterable<TaskItem> remaining = filtered;
-    if (cursor != null && cursor.isNotEmpty) {
-      final after = _decodeTaskCursor(cursor, expectedStatus: status);
-      remaining = filtered.where(
-        (task) => status == TaskStatus.open
-            ? compareOpenTasks(task, after) > 0
-            : compareDoneTasks(task, after) > 0,
-      );
-    }
-
-    final window = remaining.take(limit + 1).toList();
-    final hasMore = window.length > limit;
-    final pageItems = hasMore ? window.sublist(0, limit) : window;
-    final nextCursor =
-        hasMore ? _encodeTaskCursor(status, pageItems.last) : null;
-
-    return TasksPage(
-      items: pageItems,
-      nextCursor: nextCursor,
-    );
-  }
-
-  /// `GET /api/groups/{groupId}/tasks?from&to&status=all`: dated tasks in the
-  /// range, open and done, in the order of open tasks. The cursor is the
-  /// index of the next item (opaque to the app).
-  TasksPage listTasksInRange(
-    String groupId, {
-    required String from,
-    required String to,
-    String? cursor,
-    int limit = 50,
-  }) {
-    if (limit < 1 || limit > 100) {
-      throw const ApiException(
-        statusCode: 400,
-        message: 'El límite debe estar entre 1 y 100.',
-      );
-    }
-    final rangeError = validateDateRange(from, to);
-    if (rangeError != null) {
-      throw ApiException(statusCode: 400, message: rangeError);
-    }
-    final tasks = _requireGroupTasks(groupId)
-        .where(
-          (task) =>
-              task.dueDate != null &&
-              task.dueDate!.compareTo(from) >= 0 &&
-              task.dueDate!.compareTo(to) <= 0,
-        )
-        .toList()
-      ..sort(compareOpenTasks);
-    final start = cursor == null ? 0 : int.tryParse(cursor);
-    if (start == null || start < 0) {
-      throw const ApiException(
-        statusCode: 400,
-        message: 'El cursor de paginación no es válido.',
-      );
-    }
-    final end = start + limit;
-    return TasksPage(
-      items: tasks.skip(start).take(limit).toList(),
-      nextCursor: end < tasks.length ? '$end' : null,
-    );
-  }
-
-  @override
-  TaskItem getTask(String groupId, String taskId) {
-    final tasks = _requireGroupTasks(groupId);
-    for (final task in tasks) {
-      if (task.taskId == taskId) return task;
-    }
-    throw const ApiException(
-      statusCode: 404,
-      message: 'No se ha encontrado la tarea.',
-    );
-  }
-
-  TaskItem createTask(String groupId, CreateTaskRequest request) {
-    final group = getGroup(groupId);
-    final tasks = _requireGroupTasks(groupId);
-    final titleError = validateTaskTitle(request.title);
-    if (titleError != null) {
-      throw ApiException(statusCode: 400, message: titleError);
-    }
-    final notesError = validateTaskNotes(request.notes);
-    if (notesError != null) {
-      throw ApiException(statusCode: 400, message: notesError);
-    }
-    _validateTaskScheduling(
-      dueDate: request.dueDate,
-      dueTime: request.dueTime,
-      recurrence: request.recurrence,
-      reminderMinutesBefore: request.reminderMinutesBefore,
-    );
-
-    final title = request.title.trim();
-    final assignee = _resolveAssignee(group, request.assigneeId);
-    final nowUtc = _now.toUtc();
-    final task = TaskItem(
-      taskId: _nextId('00002000'),
-      title: title,
-      notes: _normalizeNotes(request.notes),
-      assignee: assignee,
-      dueDate: request.dueDate,
-      dueTime: request.dueTime,
-      recurrence: request.recurrence,
-      reminderMinutesBefore: request.reminderMinutesBefore,
-      status: TaskStatus.open,
-      completedAt: null,
-      completedBy: null,
-      createdBy: const UserRef(
-        userId: currentUserId,
-        name: currentUserName,
-      ),
-      createdAt: nowUtc,
-      updatedAt: nowUtc,
-    );
-    tasks.add(task);
-    final parsedDueDate = parseApiDate(task.dueDate);
-    if (parsedDueDate != null) {
-      _taskSeriesDayOfMonth[task.taskId] = parsedDueDate.day;
-    }
-    return task;
-  }
-
-  TaskItem updateTask(
-    String groupId,
-    String taskId,
-    UpdateTaskRequest request,
-  ) {
-    final group = getGroup(groupId);
-    final tasks = _requireGroupTasks(groupId);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index == -1) {
-      throw const ApiException(
-        statusCode: 404,
-        message: 'No se ha encontrado la tarea.',
-      );
-    }
-    final existing = tasks[index];
-    if (existing.status == TaskStatus.done) {
-      throw const ApiException(
-        statusCode: 409,
-        detail: 'No se puede cambiar una tarea hecha. Vuelve a abrirla antes.',
-        message: 'No se puede cambiar una tarea hecha. Vuelve a abrirla antes.',
-      );
-    }
-
-    // Per docs/api.md, null for non-nullable `title` and `recurrence` means
-    // "not sent".
-    final rawTitle = (request.title.isSet && request.title.value != null)
-        ? request.title.value!
-        : existing.title;
-    final titleError = validateTaskTitle(rawTitle);
-    if (titleError != null) {
-      throw ApiException(statusCode: 400, message: titleError);
-    }
-    final title = rawTitle.trim();
-
-    final rawNotes =
-        request.notes.isSet ? request.notes.value : existing.notes;
-    final notesError = validateTaskNotes(rawNotes);
-    if (notesError != null) {
-      throw ApiException(statusCode: 400, message: notesError);
-    }
-    final notes = _normalizeNotes(rawNotes);
-
-    final assignee = request.assigneeId.isSet
-        ? _resolveAssignee(group, request.assigneeId.value)
-        : existing.assignee;
-    final dueDate =
-        request.dueDate.isSet ? request.dueDate.value : existing.dueDate;
-    final dueTime =
-        request.dueTime.isSet ? request.dueTime.value : existing.dueTime;
-    final recurrence =
-        (request.recurrence.isSet && request.recurrence.value != null)
-            ? request.recurrence.value!
-            : existing.recurrence;
-    final reminder = request.reminderMinutesBefore.isSet
-        ? request.reminderMinutesBefore.value
-        : existing.reminderMinutesBefore;
-
-    _validateTaskScheduling(
-      dueDate: dueDate,
-      dueTime: dueTime,
-      recurrence: recurrence,
-      reminderMinutesBefore: reminder,
-    );
-
-    final updated = TaskItem(
-      taskId: existing.taskId,
-      title: title,
-      notes: notes,
-      assignee: assignee,
-      dueDate: dueDate,
-      dueTime: dueTime,
-      recurrence: recurrence,
-      reminderMinutesBefore: reminder,
-      status: existing.status,
-      completedAt: existing.completedAt,
-      completedBy: existing.completedBy,
-      createdBy: existing.createdBy,
-      createdAt: existing.createdAt,
-      attachmentCount: existing.attachmentCount,
-      updatedAt: _now.toUtc(),
-    );
-    tasks[index] = updated;
-
-    if (dueDate != existing.dueDate) {
-      final parsed = parseApiDate(dueDate);
-      if (parsed == null) {
-        _taskSeriesDayOfMonth.remove(taskId);
-      } else {
-        _taskSeriesDayOfMonth[taskId] = parsed.day;
-      }
-    }
-    if (dueDate != existing.dueDate || recurrence != existing.recurrence) {
-      // Changing dueDate or recurrence after a reopen starts a fresh series.
-      _taskNextTaskId.remove(taskId);
-    }
-
-    return updated;
-  }
-
-  void deleteTask(String groupId, String taskId) {
-    final tasks = _requireGroupTasks(groupId);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index == -1) {
-      throw const ApiException(
-        statusCode: 404,
-        message: 'No se ha encontrado la tarea.',
-      );
-    }
-    tasks.removeAt(index);
-    _removeAttachmentsOf(taskId);
-    _taskSeriesDayOfMonth.remove(taskId);
-    _taskNextTaskId.remove(taskId);
-  }
-
-  CompleteTaskResponse completeTask(String groupId, String taskId) {
-    final group = getGroup(groupId);
-    final tasks = _requireGroupTasks(groupId);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index == -1) {
-      throw const ApiException(
-        statusCode: 404,
-        message: 'No se ha encontrado la tarea.',
-      );
-    }
-    final existing = tasks[index];
-    if (existing.status == TaskStatus.done) {
-      throw const ApiException(
-        statusCode: 409,
-        detail: 'Esta tarea ya está hecha.',
-        message: 'Esta tarea ya está hecha.',
-      );
-    }
-
-    final nowUtc = _now.toUtc();
-    const caller = UserRef(
-      userId: currentUserId,
-      name: currentUserName,
-    );
-
-    final completed = TaskItem(
-      taskId: existing.taskId,
-      title: existing.title,
-      notes: existing.notes,
-      assignee: existing.assignee,
-      dueDate: existing.dueDate,
-      dueTime: existing.dueTime,
-      recurrence: existing.recurrence,
-      reminderMinutesBefore: existing.reminderMinutesBefore,
-      status: TaskStatus.done,
-      completedAt: nowUtc,
-      completedBy: caller,
-      createdBy: existing.createdBy,
-      createdAt: existing.createdAt,
-      attachmentCount: existing.attachmentCount,
-      updatedAt: nowUtc,
-    );
-    tasks[index] = completed;
-
-    TaskItem? nextTask;
-    final previousNextId = _taskNextTaskId[taskId];
-    if (previousNextId != null) {
-      // Completed again after reopening without changing the series: return the
-      // previously created next task (or null if it was deleted).
-      for (final candidate in tasks) {
-        if (candidate.taskId == previousNextId) {
-          nextTask = candidate;
-          break;
-        }
-      }
-    } else if (existing.recurrence != TaskRecurrence.none &&
-        existing.dueDate != null) {
-      final parsedDue = parseApiDate(existing.dueDate);
-      final anchorDay = _taskSeriesDayOfMonth[taskId] ?? parsedDue?.day;
-      final today = todayInTimeZone(group.timeZone, now: _now);
-      final nextDueDate = computeNextDueDate(
-        existing.dueDate,
-        existing.recurrence,
-        dayOfMonth: anchorDay,
-        today: today,
-      );
-      if (nextDueDate != null) {
-        nextTask = TaskItem(
-          taskId: _nextId('00003000'),
-          title: existing.title,
-          notes: existing.notes,
-          assignee: existing.assignee,
-          dueDate: nextDueDate,
-          dueTime: existing.dueTime,
-          recurrence: existing.recurrence,
-          reminderMinutesBefore: existing.reminderMinutesBefore,
-          status: TaskStatus.open,
-          completedAt: null,
-          completedBy: null,
-          createdBy: existing.createdBy,
-          createdAt: nowUtc,
-          updatedAt: nowUtc,
-        );
-        tasks.add(nextTask);
-        if (anchorDay != null) {
-          _taskSeriesDayOfMonth[nextTask.taskId] = anchorDay;
-        }
-        _taskNextTaskId[taskId] = nextTask.taskId;
-      }
-    }
-
-    return CompleteTaskResponse(completed: completed, next: nextTask);
-  }
-
-  TaskItem reopenTask(String groupId, String taskId) {
-    final tasks = _requireGroupTasks(groupId);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index == -1) {
-      throw const ApiException(
-        statusCode: 404,
-        message: 'No se ha encontrado la tarea.',
-      );
-    }
-    final existing = tasks[index];
-    if (existing.status == TaskStatus.open) {
-      throw const ApiException(
-        statusCode: 409,
-        detail: 'Esta tarea ya está pendiente.',
-        message: 'Esta tarea ya está pendiente.',
-      );
-    }
-    final reopened = TaskItem(
-      taskId: existing.taskId,
-      title: existing.title,
-      notes: existing.notes,
-      assignee: existing.assignee,
-      dueDate: existing.dueDate,
-      dueTime: existing.dueTime,
-      recurrence: existing.recurrence,
-      reminderMinutesBefore: existing.reminderMinutesBefore,
-      status: TaskStatus.open,
-      completedAt: null,
-      completedBy: null,
-      createdBy: existing.createdBy,
-      createdAt: existing.createdAt,
-      attachmentCount: existing.attachmentCount,
-      updatedAt: _now.toUtc(),
-    );
-    tasks[index] = reopened;
-    return reopened;
-  }
-
-  String _encodeTaskCursor(TaskStatus status, TaskItem task) {
-    final at = status == TaskStatus.done
-        ? (task.completedAt ?? task.updatedAt).toUtc()
-        : task.createdAt.toUtc();
-    final raw = [
-      status == TaskStatus.done ? 'd' : 'o',
-      status == TaskStatus.open ? (task.dueDate ?? '') : '',
-      status == TaskStatus.open ? (task.dueTime ?? '') : '',
-      at.microsecondsSinceEpoch.toString(),
-      task.taskId,
-    ].join('|');
-    return base64Url.encode(utf8.encode(raw));
-  }
-
-  TaskItem _decodeTaskCursor(
-    String cursor, {
-    required TaskStatus expectedStatus,
-  }) {
-    try {
-      final decoded = utf8.decode(base64Url.decode(cursor));
-      final parts = decoded.split('|');
-      if (parts.length != 5) {
-        throw const FormatException('Invalid cursor parts');
-      }
-      final status = switch (parts[0]) {
-        'o' => TaskStatus.open,
-        'd' => TaskStatus.done,
-        _ => throw const FormatException('Invalid cursor status'),
-      };
-      if (status != expectedStatus) {
-        throw const FormatException('Cursor status mismatch');
-      }
-      final dueDate = parts[1].isEmpty ? null : parts[1];
-      final dueTime = parts[2].isEmpty ? null : parts[2];
-      final micros = int.parse(parts[3]);
-      final taskId = parts[4];
-      if (taskId.isEmpty) {
-        throw const FormatException('Missing cursor taskId');
-      }
-      final at = DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
-      return TaskItem(
-        taskId: taskId,
-        title: '',
-        notes: null,
-        assignee: null,
-        dueDate: dueDate,
-        dueTime: dueTime,
-        recurrence: TaskRecurrence.none,
-        reminderMinutesBefore: null,
-        status: status,
-        completedAt: status == TaskStatus.done ? at : null,
-        completedBy: null,
-        createdBy: const UserRef(userId: '', name: null),
-        createdAt: at,
-        updatedAt: at,
-      );
-    } on FormatException {
-      throw const ApiException(
-        statusCode: 400,
-        message: 'El cursor de paginación no es válido.',
-      );
-    }
-  }
-
-  List<TaskItem> _requireGroupTasks(String groupId) {
-    getGroup(groupId);
-    return _tasksByGroup.putIfAbsent(groupId, () => []);
-  }
-
-  UserRef? _resolveAssignee(GroupDetail group, String? assigneeId) {
-    if (assigneeId == null || assigneeId.isEmpty) return null;
-    for (final member in group.members) {
-      if (member.userId == assigneeId) {
-        return UserRef(userId: member.userId, name: member.name);
-      }
-    }
-    throw const ApiException(
-      statusCode: 400,
-      message: 'La persona asignada no pertenece al grupo.',
-    );
-  }
-
-  String? _normalizeNotes(String? raw) {
-    final trimmed = raw?.trim();
-    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
-  }
-
-  void _validateTaskScheduling({
-    required String? dueDate,
-    required String? dueTime,
-    required TaskRecurrence recurrence,
-    required int? reminderMinutesBefore,
-  }) {
-    final dueDateError = validateTaskDueDateString(dueDate);
-    if (dueDateError != null) {
-      throw ApiException(statusCode: 400, message: dueDateError);
-    }
-    final dueTimeError = validateTaskDueTimeString(
-      dueDate: dueDate,
-      dueTime: dueTime,
-    );
-    if (dueTimeError != null) {
-      throw ApiException(statusCode: 400, message: dueTimeError);
-    }
-    final recurrenceError = validateTaskRecurrence(
-      dueDate: dueDate,
-      recurrence: recurrence,
-    );
-    if (recurrenceError != null) {
-      throw ApiException(statusCode: 400, message: recurrenceError);
-    }
-    final reminderError = validateTaskReminder(
-      dueTime: dueTime,
-      reminderMinutesBefore: reminderMinutesBefore,
-    );
-    if (reminderError != null) {
-      throw ApiException(statusCode: 400, message: reminderError);
-    }
-  }
 }
 
 final demoStoreProvider = Provider<DemoStore>((ref) {

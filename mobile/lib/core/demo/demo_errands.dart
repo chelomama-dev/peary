@@ -8,6 +8,7 @@ mixin _DemoErrands {
   DateTime get _now;
   String _nextId(String prefix);
   GroupDetail getGroup(String groupId);
+  void _removeAttachmentsOf(String errandId);
 
   static const String _dentistErrandId =
       '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d';
@@ -486,6 +487,7 @@ mixin _DemoErrands {
   }
 
   void _forgetErrand(String errandId) {
+    _removeAttachmentsOf(errandId);
     _seriesDay.remove(errandId);
     _nextErrandId.remove(errandId);
   }

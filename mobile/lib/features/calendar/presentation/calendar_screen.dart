@@ -11,6 +11,7 @@ import '../../../core/widgets/empty_view.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../../core/widgets/stale_notice.dart';
+import '../../errands/data/errand_dtos.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../groups/presentation/group_switcher.dart';
@@ -23,8 +24,8 @@ import 'day_agenda.dart';
 
 enum _CalendarMenuAction { shiftTypes }
 
-/// Calendario: the open group's month, with everyone's shared shifts, the
-/// group's events and its dated tasks, and the agenda of the chosen day.
+/// Calendario: the open group's month, with everyone's shared shifts and the
+/// group's errands, and the agenda of the chosen day.
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key, this.now, this.clock});
 
@@ -39,7 +40,7 @@ class CalendarScreen extends ConsumerStatefulWidget {
 }
 
 class _CalendarScreenState extends ConsumerState<CalendarScreen> {
-  static const double _cellHeight = 72;
+  static const double _cellHeight = 80;
 
   late PageController _pages;
   late final AppLifecycleListener _lifecycle;
@@ -217,13 +218,13 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       floatingActionButton: groupId == null
           ? null
           : FloatingActionButton.extended(
-              // The tabs stay alive together: see the tasks screen.
+              // The tabs stay alive together: see the errands screen.
               heroTag: 'calendar-fab',
               onPressed: () => context.push(
-                '/groups/$groupId/events/new?date=${formatApiDate(_selected)}',
+                '/errands/new?date=${formatApiDate(_selected)}',
               ),
               icon: const Icon(Icons.add),
-              label: const Text('Nueva cita'),
+              label: const Text('Nuevo recado'),
             ),
     );
   }
@@ -345,10 +346,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     group: group,
                     slots: slots,
                     meUserId: meId,
-                    onOpenEvent: (event) => context.push(
-                      '/groups/$groupId/events/${event.eventId}',
-                    ),
-                    onOpenTask: (task) => context.push('/tasks/${task.taskId}'),
+                    onOpenErrand: (errand) =>
+                        context.push('/errands/${errand.errandId}'),
                   ),
                 ),
               ),
@@ -399,8 +398,7 @@ class _MonthPage extends ConsumerWidget {
           isToday: isSameDate(day, today),
           isSelected: isSameDate(day, selected),
           shifts: data?.shiftsOn(date) ?? const [],
-          eventCount: data?.eventsOn(date).length ?? 0,
-          taskCount: data?.tasksOn(date).length ?? 0,
+          errands: data?.errandsOn(date) ?? const [],
           slots: slots,
           onTap: () => onSelect(day),
         );
@@ -417,8 +415,7 @@ class _CalendarDayCell extends StatelessWidget {
     required this.isToday,
     required this.isSelected,
     required this.shifts,
-    required this.eventCount,
-    required this.taskCount,
+    required this.errands,
     required this.slots,
     required this.onTap,
   });
@@ -428,8 +425,7 @@ class _CalendarDayCell extends StatelessWidget {
   final bool isToday;
   final bool isSelected;
   final List<MemberShiftOnDay> shifts;
-  final int eventCount;
-  final int taskCount;
+  final List<Errand> errands;
   final Map<String, int> slots;
   final VoidCallback onTap;
 
@@ -439,11 +435,10 @@ class _CalendarDayCell extends StatelessWidget {
     if (shifts.isNotEmpty) {
       parts.add(shifts.length == 1 ? '1 turno' : '${shifts.length} turnos');
     }
-    if (eventCount > 0) {
-      parts.add(eventCount == 1 ? '1 cita' : '$eventCount citas');
-    }
-    if (taskCount > 0) {
-      parts.add(taskCount == 1 ? '1 tarea' : '$taskCount tareas');
+    if (errands.isNotEmpty) {
+      parts.add(
+        errands.length == 1 ? '1 recado' : '${errands.length} recados',
+      );
     }
     return parts.join(', ');
   }
@@ -502,7 +497,7 @@ class _CalendarDayCell extends StatelessWidget {
                       const SizedBox(height: 2),
                     ],
                     const Spacer(),
-                    _Marks(eventCount: eventCount, taskCount: taskCount),
+                    _Marks(errands: errands),
                   ],
                 ),
               ),
@@ -514,41 +509,33 @@ class _CalendarDayCell extends StatelessWidget {
   }
 }
 
-/// A filled dot for events and a ring for tasks.
+/// The categories of the day's errands: the first two, then how many more.
 class _Marks extends StatelessWidget {
-  const _Marks({required this.eventCount, required this.taskCount});
+  const _Marks({required this.errands});
 
-  final int eventCount;
-  final int taskCount;
+  final List<Errand> errands;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final style = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      height: 1.2,
+    );
     return SizedBox(
-      height: 6,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (eventCount > 0)
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: scheme.primary,
-                shape: BoxShape.circle,
-              ),
-            ),
-          if (eventCount > 0 && taskCount > 0) const SizedBox(width: 3),
-          if (taskCount > 0)
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: scheme.onSurfaceVariant, width: 1.5),
-              ),
-            ),
-        ],
+      height: 14,
+      // A narrow cell shrinks them instead of overflowing.
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final errand in errands.take(2))
+              Text(errand.category.emoji, style: style),
+            if (errands.length > 2)
+              Text('+${errands.length - 2}', style: style),
+          ],
+        ),
       ),
     );
   }

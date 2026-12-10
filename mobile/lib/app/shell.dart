@@ -31,7 +31,7 @@ class AppShell extends ConsumerWidget {
           const NavigationDestination(
             icon: Icon(Icons.checklist_outlined),
             selectedIcon: Icon(Icons.checklist),
-            label: 'Tareas',
+            label: 'Recados',
           ),
           const NavigationDestination(
             icon: Icon(Icons.calendar_month_outlined),
