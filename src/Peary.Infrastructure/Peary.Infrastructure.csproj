@@ -13,8 +13,11 @@
     <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" Version="17.0.0" />
     <PackageReference Include="FirebaseAdmin" Version="3.7.1" />
     <!-- Pin: keep every project on the same EF Core version as EF Design in the Api, whatever Aspire pulls. -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
-    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.15" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
+    <!-- Pin: Aspire and Microsoft.IdentityModel still pull 10.0.15, vulnerable to CVE-2026-128145 (GHSA-jhxf-6qff-p2jg,
+         patched in 10.0.16, checked 2026-12-10). Drop it once they depend on 10.0.16 or later. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <PropertyGroup>
