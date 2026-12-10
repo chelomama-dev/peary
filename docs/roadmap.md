@@ -59,6 +59,12 @@ From the owner's first use (2026-12-01), for later:
 - [x] Some things that should show up as tasks aren't marked in the calendar: tasks changed in the tasks tab
       didn't reach the calendar until a pull to refresh (fixed 2026-12-02; to confirm on the phone)
 
+From the owner's use (2026-12-10), next:
+
+- [ ] Tasks and appointments become **errands** ("recados"): one tab, one form, a category (compra, salud,
+      vehículo, hogar, gestión, evento, recogida, otros) and a fixed list of reminders
+      ([ADR 0010](adr/0010-tasks-and-appointments-become-errands.md), proposed: open questions first)
+
 Later, if real use asks for it: rotation patterns (M-M-T-T-N-N-L-L), worked hours per month, pay per hour,
 holidays, repeating appointments, several shifts in one day.
 
