@@ -287,7 +287,7 @@ Pear greens on green-tinted neutrals, one russet blush, and a separate set of pe
   mark in calendars and date headers, with `onToday` for text on it.
 
 ### Error
-- **Alarm Red** (`error`): late and needs-attention. Overdue section header ("Atrasadas") and overdue due-date
+- **Alarm Red** (`error`): late and needs-attention. Overdue section header ("Atrasados") and overdue due-date
   badges, `Badge` counts (pending invitations), field errors, inline load-more errors, and destructive actions
   ("Quitar", "Salir del grupo"). `errorContainer` backs the error-state icon badge.
 
@@ -350,7 +350,7 @@ in a column.
 - **Title Large** (600, 22px/28px): the app bar title (group switcher), empty and error state titles.
 - **Title Medium** (600, 16px/24px): list item and card titles (an errand's title, a member's name), section
   titles on Grupo ("Miembros (3)").
-- **Title Small** (600, 14px/20px): coloured section headers in lists ("Atrasadas", "Hoy").
+- **Title Small** (600, 14px/20px): coloured section headers in lists ("Atrasados", "Hoy").
 - **Body Large** (400, 16px/24px): ListTile titles, text field input.
 - **Body Medium** (400, 14px/20px): ListTile subtitles, dialog content, snackbars, empty/error messages.
 - **Body Small** (400, 12px/16px): notes under an errand title, secondary facts ("Zona horaria: Europe/Madrid").
@@ -441,7 +441,7 @@ Full-width status switch ("Pendientes" / "Hechas") with icons; selected segment 
 - **Metadata badge:** 14px outlined icon + label small, in one colour: `error` if overdue, `tertiary` if due
   today or a reminder, `onSurfaceVariant` otherwise. Order: date and time, place, repeat, reminder, assignee
   ("Todos" if it's for everyone).
-- **Section header:** title small w600 in `primary` (or `error` for "Atrasadas"), followed by the count in
+- **Section header:** title small w600 in `primary` (or `error` for "Atrasados"), followed by the count in
   label medium `onSurfaceVariant`.
 
 ### Month day cell (signature)
