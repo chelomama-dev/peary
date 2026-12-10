@@ -150,6 +150,20 @@ public class ErrandTests
     }
 
     [Fact]
+    public void Change_RecurrenceOnly_StartsTheSeriesFromTheErrandsDay()
+    {
+        var january = Errand.Create(
+            GroupId, Details(date: new DateOnly(2027, 1, 31), recurrence: ErrandRecurrence.Monthly), Ana, Now);
+        var february = january.Complete(Ana, Now, Today)!;
+
+        february.Change(Details(date: february.Date, recurrence: ErrandRecurrence.Yearly), Now);
+        var next = february.Complete(Ana, Now, Today)!;
+
+        // Not 29 February 2028: the yearly series is on the 28th, the day it had when it became yearly
+        Assert.Equal(new DateOnly(2028, 2, 28), next.Date);
+    }
+
+    [Fact]
     public void Complete_AYearlySeriesOn29February_FallsOnThe28th_AndComesBackToThe29th()
     {
         var errand = Errand.Create(

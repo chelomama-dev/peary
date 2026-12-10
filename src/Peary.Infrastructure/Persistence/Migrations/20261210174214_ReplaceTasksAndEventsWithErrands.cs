@@ -162,8 +162,9 @@ namespace Peary.Infrastructure.Persistence.Migrations
                 filter: "[Reminder] <> 'None' AND [ReminderAt] IS NULL AND [Status] = 'Open'");
 
             // ADR 0010: the rows of tasks and appointments become errands before their tables go
-            migrationBuilder.Sql(TasksToErrands(ZoneNames()));
-            migrationBuilder.Sql(EventsToErrands);
+            var zoneNames = ZoneNames();
+            migrationBuilder.Sql(TasksToErrands(zoneNames));
+            migrationBuilder.Sql(EventsToErrands(zoneNames));
             migrationBuilder.Sql(AttachmentsToErrands);
 
             migrationBuilder.DropTable(
@@ -435,7 +436,7 @@ namespace Peary.Infrastructure.Persistence.Migrations
     
 
         // A reminder that isn't in the new list becomes the closest one that is earlier (ADR 0010), so it never rings
-        // later than it did; over 2 hours, a day before. It needs a time, as reminders did. Its instant is left for the
+        // later than it did; over 2 hours, a day before, which rings later only for one that was over a day before. It needs a time, as reminders did. Its instant is left for the
         // repair of the reminders to compute (RepairRemindersHandler), and to schedule if it's still to come
         private const string Reminder = """
             CASE
@@ -455,8 +456,11 @@ namespace Peary.Infrastructure.Persistence.Migrations
             """;
 
         // An appointment is assigned to its participant if it had exactly one, and is for everyone otherwise. It
-        // keeps only its first day, and its end time only if it ended that same day, after it started
-        private static readonly string EventsToErrands = $"""
+        // keeps only its first day, and its end time only if it ended that same day, after it started. One that
+        // already ended (before today in the group's time zone) is done, by nobody, so the list doesn't open with
+        // every past appointment as overdue; the time zone is looked up as for tasks
+        private static string EventsToErrands(string zoneNames) => $"""
+            WITH [Zones] ([Iana], [Windows]) AS (SELECT [Iana], [Windows] FROM (VALUES {zoneNames}) AS v ([Iana], [Windows]))
             INSERT INTO [Errands] ({ErrandColumns})
             SELECT
                 e.[Id], e.[GroupId], e.[Title], 'Event', e.[Notes],
@@ -468,8 +472,16 @@ namespace Peary.Infrastructure.Persistence.Migrations
                     THEN e.[EndTime]
                 END,
                 e.[Location], 'None', DAY(e.[StartDate]), {string.Format(Reminder, "e", "StartTime")},
-                NULL, NULL, NULL, 'Open', NULL, NULL, NULL, e.[CreatedById], e.[CreatedAt], e.[UpdatedAt], NEWID()
-            FROM [Events] e;
+                NULL, NULL, NULL,
+                CASE WHEN e.[EndDate] < d.[Today] THEN 'Done' ELSE 'Open' END,
+                CASE WHEN e.[EndDate] < d.[Today] THEN SYSUTCDATETIME() END,
+                NULL, NULL, e.[CreatedById], e.[CreatedAt], e.[UpdatedAt], NEWID()
+            FROM [Events] e
+            JOIN [Groups] g ON g.[Id] = e.[GroupId]
+            LEFT JOIN [Zones] z ON z.[Iana] = g.[TimeZone]
+            LEFT JOIN sys.time_zone_info i ON i.[name] = z.[Windows]
+            CROSS APPLY (SELECT CAST((SYSUTCDATETIME() AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(i.[name], 'UTC') AS date)
+                AS [Today]) d;
             """;
 
         // Same IDs and blob names: only the errand they point to changes name

@@ -87,7 +87,7 @@ public sealed class ErrandMigrationTests(PearyApiFactory factory) : IAsyncLifeti
     [InlineData(121, "DayBefore")]
     [InlineData(1440, "DayBefore")]
     [InlineData(10080, "DayBefore")]
-    public async Task AnErrandsReminder_BecomesTheClosestThatIsNotLater(int minutesBefore, string reminder)
+    public async Task AnErrandsReminder_BecomesTheClosestThatIsNotLater_OrADayBeforeIfItWasEarlier(int minutesBefore, string reminder)
     {
         var id = Guid.NewGuid();
         await InsertTaskAsync(id, Madrid, "2090-06-01", "17:30", minutesBefore, "Open");
@@ -148,6 +148,22 @@ public sealed class ErrandMigrationTests(PearyApiFactory factory) : IAsyncLifeti
             (errand.Recurrence, errand.Reminder, errand.Status, errand.CreatedById, errand.DayOfMonth));
         Assert.Null((await ErrandAsync(two)).AssigneeId);
         Assert.Equal(((Guid?)null, (TimeOnly?)null), ((await ErrandAsync(none)).AssigneeId, (await ErrandAsync(none)).StartTime));
+    }
+
+    [Fact]
+    public async Task AnAppointmentThatAlreadyEnded_IsDoneByNobody_AndOneStillGoingOnStaysOpen()
+    {
+        var (past, going) = (Guid.NewGuid(), Guid.NewGuid());
+        await InsertEventAsync(past, "2020-03-02", "10:00", "2020-03-02", "11:00", 30, Luis);
+        await InsertEventAsync(going, "2020-03-02", null, "2090-03-02", null, null);
+        var before = DateTime.UtcNow.AddSeconds(-5);
+
+        await MigrateAsync();
+
+        var done = await ErrandAsync(past);
+        Assert.Equal((ErrandStatus.Done, (Guid?)null), (done.Status, done.CompletedById));
+        Assert.InRange(done.CompletedAt!.Value, before, DateTime.UtcNow.AddSeconds(5));
+        Assert.Equal((ErrandStatus.Open, (DateTime?)null), ((await ErrandAsync(going)).Status, (await ErrandAsync(going)).CompletedAt));
     }
 
     [Theory]

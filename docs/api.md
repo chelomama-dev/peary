@@ -687,3 +687,7 @@ Completing an errand that repeats, or reopening one, assigns nobody: the next er
 - 2026-12-10: tasks and appointments are replaced by **errands** ([ADR 0010](adr/0010-tasks-and-appointments-become-errands.md)):
   `/tasks` and `/events` are removed, attachments move under `/errands`, and the pushes become `errandAssigned` and
   `errandReminder`. Not implemented yet.
+- 2026-12-10: errands implemented (from the backend PR and its review): `assignee=unassigned` is gone (`400`); a
+  whole-day reminder says "hoy", "mañana" or "el dd/MM" with no time; `dayBefore` on a timed errand is 24 real hours
+  before. Converting the old data: an appointment that already ended is `done` with `completedBy` `null`, a reminder
+  over 2 hours becomes `dayBefore`, and the old reminder messages of tasks and events are dropped.

@@ -51,7 +51,7 @@ How it is built (details go to `docs/api.md` first, as always):
 - The calendar shows errands and shifts. The tasks and appointments tabs become one "Recados" tab.
 - A migration converts the existing rows: a task keeps its assignee, its date and its time as the start, and one
   with no date gets the day it was created (in the group's time zone); an appointment with exactly one participant
-  is assigned to them, and to everyone otherwise, keeps only its first day, and its category is `event`. Tasks
+  is assigned to them, and to everyone otherwise, keeps only its first day, and its category is `event`; one that already ended is done, by nobody. Tasks
   become `other`. A reminder that isn't in the new list becomes the closest one that is earlier. Nothing is deployed yet
   (ADR 0008), so this only touches local databases, but it is done properly anyway.
 - Reminders keep working through Service Bus scheduled messages ([ADR 0005](0005-reminders-with-service-bus-scheduled-messages.md)).

@@ -163,9 +163,10 @@ public sealed class Errand
         var dateBefore = Date;
         var recurrenceBefore = Recurrence;
         Apply(details, timeZone);
-        if (Date != dateBefore)
+        if (Date != dateBefore || Recurrence != recurrenceBefore)
         {
-            // A new date starts the series again from its day; the same date keeps the day the series started on
+            // A new date or a new recurrence starts the series again from its day; otherwise it keeps the day the
+            // series started on (a monthly series on the 31st comes back to the 31st after February)
             DayOfMonth = Date.Day;
         }
 
