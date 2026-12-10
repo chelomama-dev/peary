@@ -451,6 +451,9 @@ namespace Peary.Infrastructure.Persistence.Migrations
                     b.Property<int>("Attempts")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("IdentityDeletedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("LastAttemptAt")
                         .HasColumnType("datetime2");
 

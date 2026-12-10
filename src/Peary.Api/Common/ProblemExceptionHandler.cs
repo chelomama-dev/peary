@@ -7,7 +7,7 @@ namespace Peary.Api.Common;
 /// <summary>
 /// Turns the exceptions of the use cases into ProblemDetails (docs/api.md, Errors): a broken business rule is a 409
 /// whose <c>detail</c> the app shows as is, in Spanish (so is losing a race with another request twice); validation errors are a 400 with <c>errors</c>; a member
-/// trying an admin action is a 403; something the caller can't see is a 404.
+/// trying an admin action is a 403; a deleted account's token is a 401; something the caller can't see is a 404.
 /// </summary>
 internal sealed class ProblemExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
 {
@@ -21,6 +21,11 @@ internal sealed class ProblemExceptionHandler(IProblemDetailsService problemDeta
             NotFoundException => new Microsoft.AspNetCore.Mvc.ProblemDetails
             {
                 Status = StatusCodes.Status404NotFound, Detail = exception.Message,
+            },
+            // The token is valid but its account was deleted (ADR 0007): the app signs out on a 401
+            AccountDeletedException => new Microsoft.AspNetCore.Mvc.ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized, Detail = exception.Message,
             },
             ForbiddenException => new Microsoft.AspNetCore.Mvc.ProblemDetails
             {

@@ -20,7 +20,7 @@ public class HandlerTests
     private readonly FixedTime _time = new(Now);
     private readonly GroupContext _context = new();
 
-    private CurrentUserProvisioner Provisioner => new(_caller, _store, _time);
+    private CurrentUserProvisioner Provisioner => new(_caller, _store, _store, _time);
     private GroupResponseBuilder Responses => new(_store);
 
     // Users and groups --------------------------------------------------------------------------------------------
@@ -37,6 +37,28 @@ public class HandlerTests
         var user = Assert.Single(_store.Users);
         Assert.Equal(_caller.ObjectId, user.Id);
         Assert.Equal("Ana María", me.Name);
+    }
+
+    [Fact]
+    public async Task GetMe_DeletedAccount_ThrowsAndDoesntCreateTheUser()
+    {
+        _store.PendingIdentityDeletions.Add(PendingIdentityDeletion.Create(_caller.ObjectId, Now.AddMinutes(-1)));
+        var handler = new GetMeHandler(Provisioner, _store, _store, _store, _store, _time);
+
+        await Assert.ThrowsAsync<AccountDeletedException>(() => handler.HandleAsync(CancellationToken.None));
+
+        Assert.Empty(_store.Users);
+    }
+
+    [Fact]
+    public async Task GetMe_DeletedAccount_ConfirmedInEntra_StillThrows()
+    {
+        var pending = PendingIdentityDeletion.Create(_caller.ObjectId, Now.AddHours(-2));
+        pending.MarkIdentityDeleted(Now.AddHours(-1));
+        _store.PendingIdentityDeletions.Add(pending);
+
+        await Assert.ThrowsAsync<AccountDeletedException>(() => Provisioner.EnsureAsync(CancellationToken.None));
+        Assert.Empty(_store.Users);
     }
 
     [Fact]

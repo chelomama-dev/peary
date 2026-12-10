@@ -110,4 +110,16 @@ public class AccountDeletionDomainTests
 
         Assert.Equal((2, (DateTime?)Now.AddMinutes(10)), (deletion.Attempts, deletion.LastAttemptAt));
     }
+
+    [Fact]
+    public void PendingIdentityDeletion_MarkIdentityDeleted_StampsOnce()
+    {
+        var deletion = PendingIdentityDeletion.Create(Guid.NewGuid(), Now);
+
+        deletion.MarkIdentityDeleted(Now.AddMinutes(5));
+        deletion.MarkIdentityDeleted(Now.AddMinutes(10));
+
+        Assert.Equal(Now.AddMinutes(5), deletion.IdentityDeletedAt);
+        Assert.Equal(TimeSpan.FromDays(2), PendingIdentityDeletion.KeptAfterIdentityDeletion);
+    }
 }

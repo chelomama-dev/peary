@@ -18,14 +18,45 @@ public class ProcessIdentityDeletionsTests
     private ProcessIdentityDeletionsHandler Handler => new(_store, _directory, _store, _time, _logger);
 
     [Fact]
-    public async Task Deleted_RemovesRow()
+    public async Task Deleted_KeepsRowMarked_AndDoesntCallAgain()
     {
         var pending = AddPending();
 
         Assert.Equal(1, await Handler.HandleAsync(CancellationToken.None));
+        Assert.Equal(0, await Handler.HandleAsync(CancellationToken.None));
 
-        Assert.Empty(_store.PendingIdentityDeletions);
+        // It stays so that an old token can't create the user again (ADR 0007)
+        Assert.Same(pending, Assert.Single(_store.PendingIdentityDeletions));
+        Assert.Equal(Now, pending.IdentityDeletedAt);
         Assert.Equal([pending.UserId], _directory.Calls);
+    }
+
+    [Fact]
+    public async Task Confirmed_IsRemovedOnlyAfterTwoDays()
+    {
+        var pending = AddPending();
+        await Handler.HandleAsync(CancellationToken.None);
+
+        _time.UtcNow = Now + PendingIdentityDeletion.KeptAfterIdentityDeletion - TimeSpan.FromSeconds(1);
+        await Handler.HandleAsync(CancellationToken.None);
+        Assert.Single(_store.PendingIdentityDeletions);
+
+        _time.UtcNow = Now + PendingIdentityDeletion.KeptAfterIdentityDeletion;
+        await Handler.HandleAsync(CancellationToken.None);
+        Assert.Empty(_store.PendingIdentityDeletions);
+    }
+
+    [Fact]
+    public async Task NotConfigured_StillRemovesExpiredConfirmedRows()
+    {
+        var confirmed = AddPending(Now.AddDays(-5));
+        confirmed.MarkIdentityDeleted(Now.AddDays(-3));
+        var waiting = AddPending();
+        _directory.Default = IdentityDeletionResult.NotConfigured;
+
+        await Handler.HandleAsync(CancellationToken.None);
+
+        Assert.Equal([waiting], _store.PendingIdentityDeletions);
     }
 
     [Fact]
@@ -39,9 +70,10 @@ public class ProcessIdentityDeletionsTests
         Assert.Equal(1, await Handler.HandleAsync(CancellationToken.None));
         Assert.Equal(0, await Handler.HandleAsync(CancellationToken.None));
 
-        Assert.Same(failing, Assert.Single(_store.PendingIdentityDeletions));
-        Assert.Equal((2, (DateTime?)Now.AddMinutes(5)), (failing.Attempts, failing.LastAttemptAt));
-        Assert.DoesNotContain(fine, _store.PendingIdentityDeletions);
+        Assert.Equal((2, (DateTime?)Now.AddMinutes(5), (DateTime?)null),
+            (failing.Attempts, failing.LastAttemptAt, failing.IdentityDeletedAt));
+        Assert.Equal(Now.AddMinutes(5), fine.IdentityDeletedAt);
+        Assert.Equal([failing.UserId, fine.UserId, failing.UserId], _directory.Calls);
         Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning);
     }
 
@@ -69,7 +101,7 @@ public class ProcessIdentityDeletionsTests
         }
 
         Assert.Equal(ProcessIdentityDeletionsHandler.BatchSize, await Handler.HandleAsync(CancellationToken.None));
-        Assert.Single(_store.PendingIdentityDeletions);
+        Assert.Single(_store.PendingIdentityDeletions, p => p.IdentityDeletedAt is null);
     }
 
     private PendingIdentityDeletion AddPending(DateTime? at = null)

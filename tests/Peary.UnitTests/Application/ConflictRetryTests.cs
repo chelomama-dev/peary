@@ -37,7 +37,7 @@ public class ConflictRetryTests
     public async Task ASaveThatLosesARace_RunsTheUseCaseAgain_FromScratch()
     {
         _store.ConflictsToThrow = 1;
-        var handler = new RegisterDeviceHandler(new CurrentUserProvisioner(_caller, _store, _time), _store, _store, _time);
+        var handler = new RegisterDeviceHandler(new CurrentUserProvisioner(_caller, _store, _store, _time), _store, _store, _time);
         var runs = 0;
 
         await Retry.RunAsync(async () =>

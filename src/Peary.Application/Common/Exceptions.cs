@@ -3,6 +3,12 @@ namespace Peary.Application.Common;
 /// <summary>The resource doesn't exist, or the caller may not know it exists. The API answers 404.</summary>
 public sealed class NotFoundException(string message) : Exception(message);
 
+/// <summary>
+/// The caller's account was deleted and their token is still valid (ADR 0007): the user isn't created again. The API
+/// answers 401, so the app signs out.
+/// </summary>
+public sealed class AccountDeletedException() : Exception("This account was deleted.");
+
 /// <summary>A member tried something only an admin can do. The API answers 403.</summary>
 public sealed class ForbiddenException(string message) : Exception(message);
 
