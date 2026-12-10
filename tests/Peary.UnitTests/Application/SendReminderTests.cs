@@ -5,9 +5,8 @@ using Peary.Application.Notifications;
 using Peary.Application.Reminders;
 using Peary.Application.Users;
 using Peary.Domain.Devices;
-using Peary.Domain.Events;
 using Peary.Domain.Groups;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.UnitTests.Application;
 
@@ -45,11 +44,11 @@ public class SendReminderTests
     }
 
     [Fact]
-    public async Task ATasksReminder_GoesToItsAssignee_WithTheContractsTextAndData_AndIsMarked()
+    public async Task AnErrandsReminder_GoesToItsAssignee_WithTheContractsTextAndData_AndIsMarked()
     {
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
 
         var sent = Assert.Single(_sender.Sent);
         Assert.Equal(["luis"], sent.Tokens);
@@ -57,43 +56,40 @@ public class SendReminderTests
         Assert.Equal(
             new Dictionary<string, string>
             {
-                ["type"] = "taskReminder",
+                ["type"] = "errandReminder",
                 ["groupId"] = _group.Id.ToString(),
-                ["taskId"] = task.Id.ToString(),
+                ["errandId"] = errand.Id.ToString(),
             },
             sent.Message.Data);
-        Assert.Equal(DueAt, task.ReminderSentFor);
+        Assert.Equal(DueAt, errand.ReminderSentFor);
     }
 
     [Fact]
-    public async Task ATaskNobodyHas_RemindsEveryMember()
+    public async Task AnErrandForEveryone_RemindsEveryMember()
     {
-        await SendAsync(AddTask(assignee: null));
+        await SendAsync(AddErrand(assignee: null));
 
         Assert.Equal(["ana", "eva", "luis"], Tokens());
     }
 
     [Fact]
-    public async Task AnEventsReminder_GoesToItsParticipants_OrToEveryMember()
+    public async Task AWholeDayErrandsReminder_SaysTheDay_WithoutATime()
     {
-        var withTwo = AddEvent(_luis, _eva);
-        await SendAsync(withTwo);
+        var errand = Errand.Create(
+            _group.Id,
+            new ErrandDetails(
+                "Cumpleaños de la abuela", ErrandCategory.Event, null, null, Friday, null, null, null,
+                ErrandRecurrence.Yearly, ErrandReminder.DayBefore),
+            _ana,
+            Saved,
+            Madrid);
+        _store.Errands.Add(errand);
+        // 20:00 the day before, in Madrid
+        _time.UtcNow = new DateTime(2026, 11, 26, 19, 0, 30, DateTimeKind.Utc);
 
-        Assert.Equal(["eva", "luis"], Tokens());
-        var message = _sender.Sent[0].Message;
-        Assert.Equal("Tutoría, hoy a las 17:30", message.Body);
-        Assert.Equal(
-            new Dictionary<string, string>
-            {
-                ["type"] = "eventReminder",
-                ["groupId"] = _group.Id.ToString(),
-                ["eventId"] = withTwo.Id.ToString(),
-            },
-            message.Data);
-        Assert.Equal(DueAt, withTwo.ReminderSentFor);
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
 
-        _sender.Sent.Clear();
-        await SendAsync(AddEvent());
+        Assert.Equal("Cumpleaños de la abuela, mañana", _sender.Sent[0].Message.Body);
         Assert.Equal(["ana", "eva", "luis"], Tokens());
     }
 
@@ -107,37 +103,41 @@ public class SendReminderTests
     [InlineData("2026-11-28", "09:00", "2026-11-27T23:30:00Z", "America/New_York", "mañana a las 09:00")]
     // It came after midnight
     [InlineData("2026-11-27", "23:59", "2026-11-27T23:00:30Z", Madrid, "el 27/11 a las 23:59")]
-    public void TheText_SaysWhen_InTheGroupsZone(string date, string time, string now, string zone, string when)
+    // The whole day: only the day
+    [InlineData("2026-11-28", null, "2026-11-27T19:00:00Z", Madrid, "mañana")]
+    [InlineData("2026-11-28", null, "2026-11-27T23:30:00Z", Madrid, "hoy")]
+    [InlineData("2026-11-29", null, "2026-11-27T19:00:00Z", Madrid, "el 29/11")]
+    public void TheText_SaysWhen_InTheGroupsZone(string date, string? time, string now, string zone, string when)
     {
         Assert.Equal(
             $"Dentista, {when}",
             ReminderText.Body(
-                "Dentista", DateOnly.Parse(date), TimeOnly.Parse(time), zone,
+                "Dentista", DateOnly.Parse(date), time is null ? null : TimeOnly.Parse(time), zone,
                 DateTimeOffset.Parse(now).UtcDateTime));
     }
 
     [Fact]
     public async Task AMovedReminder_DropsTheOldMessage()
     {
-        var task = AddTask(_luis);
-        var old = MessageOf(task);
-        task.Change(task.Details with { DueTime = new TimeOnly(18, 0) }, Saved, Madrid);
-        var calendarEvent = AddEvent();
-        var oldEvent = MessageOf(calendarEvent);
-        calendarEvent.Change(calendarEvent.Details with { ReminderMinutesBefore = null }, Saved, Madrid);
+        var errand = AddErrand(_luis);
+        var old = MessageOf(errand);
+        errand.Change(errand.Details with { StartTime = new TimeOnly(18, 0) }, Saved, Madrid);
+        var removed = AddErrand(_luis);
+        var oldRemoved = MessageOf(removed);
+        removed.Change(removed.Details with { Reminder = ErrandReminder.None }, Saved, Madrid);
 
         Assert.Equal(ReminderOutcome.Stale, await SendAsync(old));
-        Assert.Equal(ReminderOutcome.Stale, await SendAsync(oldEvent));
+        Assert.Equal(ReminderOutcome.Stale, await SendAsync(oldRemoved));
         Assert.Empty(_sender.Sent);
-        Assert.Null(task.ReminderSentFor);
+        Assert.Null(errand.ReminderSentFor);
     }
 
     [Fact]
-    public async Task ADoneTask_SendsNone()
+    public async Task ADoneErrand_SendsNone()
     {
-        var task = AddTask(_luis);
-        var message = MessageOf(task);
-        task.Complete(_luis, Saved, Friday);
+        var errand = AddErrand(_luis);
+        var message = MessageOf(errand);
+        errand.Complete(_luis, Saved, Friday);
 
         Assert.Equal(ReminderOutcome.Stale, await SendAsync(message));
         Assert.Empty(_sender.Sent);
@@ -146,16 +146,13 @@ public class SendReminderTests
     [Fact]
     public async Task ADeletedItem_OrGroup_SendsNone()
     {
-        var task = AddTask(_luis);
-        var calendarEvent = AddEvent();
-        var (taskMessage, eventMessage) = (MessageOf(task), MessageOf(calendarEvent));
-        _store.Tasks.Clear();
-        _store.Events.Clear();
+        var errand = AddErrand(_luis);
+        var errandMessage = MessageOf(errand);
+        _store.Errands.Clear();
 
-        Assert.Equal(ReminderOutcome.Gone, await SendAsync(taskMessage));
-        Assert.Equal(ReminderOutcome.Gone, await SendAsync(eventMessage));
+        Assert.Equal(ReminderOutcome.Gone, await SendAsync(errandMessage));
 
-        var orphan = MessageOf(AddTask(_luis));
+        var orphan = MessageOf(AddErrand(_luis));
         _store.Groups.Clear();
         Assert.Equal(ReminderOutcome.Gone, await SendAsync(orphan));
         Assert.Empty(_sender.Sent);
@@ -168,50 +165,40 @@ public class SendReminderTests
         var other = Group.Create("Otra", Madrid, _eva, Saved);
         _store.Groups.Add(other);
 
-        Assert.Equal(ReminderOutcome.Gone, await SendAsync(MessageOf(AddTask(_luis)) with { GroupId = other.Id }));
-        Assert.Equal(ReminderOutcome.Gone, await SendAsync(MessageOf(AddEvent(_luis)) with { GroupId = other.Id }));
+        Assert.Equal(ReminderOutcome.Gone, await SendAsync(MessageOf(AddErrand(_luis)) with { GroupId = other.Id }));
         Assert.Empty(_sender.Sent);
     }
-
-    // Nor does the id of a task find an event
-    [Fact]
-    public async Task TheWrongKind_SendsNone() => Assert.Equal(
-        ReminderOutcome.Gone, await SendAsync(MessageOf(AddTask(_luis)) with { Kind = ReminderKind.Event }));
 
     [Fact]
     public async Task SomeoneWhoLeft_GetsNone_AndTheirTurnIsNotEveryonesTurn()
     {
-        var task = AddTask(_luis);
-        var calendarEvent = AddEvent(_luis, _eva);
+        var errand = AddErrand(_luis);
         _group.RemoveMember(_luis);
 
-        await SendAsync(task);
+        await SendAsync(errand);
         Assert.Empty(_sender.Sent);
-
-        await SendAsync(calendarEvent);
-        Assert.Equal(["eva"], Tokens());
     }
 
     [Fact]
     public async Task UpToAnHourLate_IsSent_AndLaterIsNot()
     {
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
         _time.UtcNow = DueAt.AddHours(1).AddSeconds(1);
-        Assert.Equal(ReminderOutcome.Late, await SendAsync(task));
+        Assert.Equal(ReminderOutcome.Late, await SendAsync(errand));
         Assert.Empty(_sender.Sent);
 
         _time.UtcNow = DueAt.AddHours(1);
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
     }
 
     [Fact]
     public async Task ARedelivery_AfterItWasSent_SendsNoMore()
     {
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
-        await SendAsync(task);
-        Assert.Equal(ReminderOutcome.AlreadySent, await SendAsync(task));
+        await SendAsync(errand);
+        Assert.Equal(ReminderOutcome.AlreadySent, await SendAsync(errand));
 
         Assert.Single(_sender.Sent);
     }
@@ -219,12 +206,12 @@ public class SendReminderTests
     [Fact]
     public async Task MovedToALaterTime_AfterItWasSent_IsSentAgain()
     {
-        var task = AddTask(_luis);
-        await SendAsync(task);
+        var errand = AddErrand(_luis);
+        await SendAsync(errand);
 
-        task.Change(task.Details with { DueTime = new TimeOnly(19, 0) }, Saved, Madrid);
-        _time.UtcNow = task.ReminderAt!.Value;
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        errand.Change(errand.Details with { StartTime = new TimeOnly(19, 0) }, Saved, Madrid);
+        _time.UtcNow = errand.ReminderAt!.Value;
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
 
         Assert.Equal(2, _sender.Sent.Count);
     }
@@ -233,12 +220,12 @@ public class SendReminderTests
     public async Task ARecipientThatFails_DoesNotStopTheOthers_AndItCountsAsSent()
     {
         _sender.FailFor = tokens => tokens.Contains("ana") ? new HttpRequestException("ana Dentista") : null;
-        var task = AddTask(assignee: null);
+        var errand = AddErrand(assignee: null);
 
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
 
         Assert.Equal(["eva", "luis"], Tokens());
-        Assert.Equal(DueAt, task.ReminderSentFor);
+        Assert.Equal(DueAt, errand.ReminderSentFor);
         var (level, message, exception) = Assert.Single(_logger.Entries);
         Assert.Equal(LogLevel.Warning, level);
         Assert.Contains(nameof(HttpRequestException), message);
@@ -252,25 +239,25 @@ public class SendReminderTests
     {
         _store.Devices.RemoveAll(d => d.UserId == _eva);
         _sender.Failure = new HttpRequestException("ana Dentista");
-        var task = AddTask(assignee: null);
+        var errand = AddErrand(assignee: null);
 
-        var error = await Assert.ThrowsAsync<ReminderNotSentException>(() => SendAsync(task));
+        var error = await Assert.ThrowsAsync<ReminderNotSentException>(() => SendAsync(errand));
 
         Assert.DoesNotContain("Dentista", error.ToString());
-        Assert.Null(task.ReminderSentFor);
+        Assert.Null(errand.ReminderSentFor);
 
         _sender.Failure = null;
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
     }
 
     [Fact]
     public async Task NobodyWithAPhone_IsNothingToRetry()
     {
         _store.Devices.Clear();
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
-        Assert.Equal(ReminderOutcome.NoRecipients, await SendAsync(task));
-        Assert.Null(task.ReminderSentFor);
+        Assert.Equal(ReminderOutcome.NoRecipients, await SendAsync(errand));
+        Assert.Null(errand.ReminderSentFor);
     }
 
     [Fact]
@@ -280,7 +267,7 @@ public class SendReminderTests
 
         Assert.Equal(
             ReminderOutcome.Sent,
-            await SendAsync(AddTask(assignee: null), TimeSpan.FromMilliseconds(100)).WaitAsync(TimeSpan.FromSeconds(10)));
+            await SendAsync(AddErrand(assignee: null), TimeSpan.FromMilliseconds(100)).WaitAsync(TimeSpan.FromSeconds(10)));
 
         Assert.Equal(["eva", "luis"], Tokens());
     }
@@ -289,12 +276,12 @@ public class SendReminderTests
     public async Task AStalledSingleRecipient_MayHaveGotIt_SoItIsNotSentAgain()
     {
         _sender.HangFor = tokens => tokens.Contains("luis");
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
         Assert.Equal(
             ReminderOutcome.Sent,
-            await SendAsync(task, TimeSpan.FromMilliseconds(100)).WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.Equal(DueAt, task.ReminderSentFor);
+            await SendAsync(errand, TimeSpan.FromMilliseconds(100)).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(DueAt, errand.ReminderSentFor);
     }
 
     // Delivering it again would send it again, up to ten times
@@ -303,7 +290,7 @@ public class SendReminderTests
     {
         _reminders.FailMarkSent = new InvalidOperationException("Dentista");
 
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(AddTask(_luis)));
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(AddErrand(_luis)));
 
         Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning);
         Assert.All(_logger.Entries, e => Assert.DoesNotContain("Dentista", e.Message));
@@ -315,40 +302,40 @@ public class SendReminderTests
     {
         AddPhone(_luis, "tablet");
         _sender.Outcomes["tablet"] = PushOutcome.Failed;
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
-        Assert.Equal(DueAt, task.ReminderSentFor);
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
+        Assert.Equal(DueAt, errand.ReminderSentFor);
     }
 
     [Fact]
     public async Task WhenEveryPhoneIsRefused_NobodyGotIt()
     {
         _sender.Outcomes["luis"] = PushOutcome.Failed;
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
-        await Assert.ThrowsAsync<ReminderNotSentException>(() => SendAsync(task));
-        Assert.Null(task.ReminderSentFor);
+        await Assert.ThrowsAsync<ReminderNotSentException>(() => SendAsync(errand));
+        Assert.Null(errand.ReminderSentFor);
     }
 
     [Fact]
     public async Task APhoneThatMayHaveGotIt_IsNotSentItAgain()
     {
         _sender.Outcomes["luis"] = PushOutcome.Unanswered;
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
-        Assert.Equal(DueAt, task.ReminderSentFor);
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
+        Assert.Equal(DueAt, errand.ReminderSentFor);
     }
 
     [Fact]
     public async Task ARecipientWithOnlyDeadPhones_IsNothingToRetry_AndTheyAreForgotten()
     {
         _sender.DeadTokens.Add("luis");
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
-        Assert.Equal(ReminderOutcome.NoRecipients, await SendAsync(task));
-        Assert.Null(task.ReminderSentFor);
+        Assert.Equal(ReminderOutcome.NoRecipients, await SendAsync(errand));
+        Assert.Null(errand.ReminderSentFor);
         Assert.DoesNotContain(_store.Devices, d => d.UserId == _luis);
     }
 
@@ -360,7 +347,7 @@ public class SendReminderTests
         _sender.DeadTokens.Add("dead");
         _store.FailRemovingDevices = new InvalidOperationException();
 
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(AddTask(_luis)));
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(AddErrand(_luis)));
     }
 
     // Delivering it again would send it again to the ones who have it
@@ -370,7 +357,7 @@ public class SendReminderTests
     public async Task AHostThatStops_OrTheTimeOut_InTheMiddle_MarksWhatWasSent_AndSendsNoMore(bool stops)
     {
         using var stopping = new CancellationTokenSource();
-        var task = AddTask(assignee: null);
+        var errand = AddErrand(assignee: null);
         var handler = NewHandler(messageTimeout: stops ? null : TimeSpan.FromMilliseconds(200));
         _sender.WhileSending = () =>
         {
@@ -386,10 +373,10 @@ public class SendReminderTests
 
         Assert.Equal(
             ReminderOutcome.Sent,
-            await handler.HandleAsync(MessageOf(task), stopping.Token).WaitAsync(TimeSpan.FromSeconds(10)));
+            await handler.HandleAsync(MessageOf(errand), stopping.Token).WaitAsync(TimeSpan.FromSeconds(10)));
 
         Assert.Single(_sender.Sent);
-        Assert.Equal(DueAt, task.ReminderSentFor);
+        Assert.Equal(DueAt, errand.ReminderSentFor);
         Assert.False(_reminders.MarkSentToken.IsCancellationRequested);
         Assert.True(_reminders.MarkSentToken.CanBeCanceled);
     }
@@ -400,7 +387,7 @@ public class SendReminderTests
     public async Task AHostThatStops_OrTheTimeOut_BeforeAnyoneGotIt_IsRetried(bool stops)
     {
         using var stopping = new CancellationTokenSource();
-        var task = AddTask(assignee: null);
+        var errand = AddErrand(assignee: null);
         var handler = NewHandler(messageTimeout: stops ? null : TimeSpan.FromMilliseconds(200));
         // The first one has no phone anymore; the others aren't tried
         _sender.DeadTokens.Add("ana");
@@ -416,10 +403,10 @@ public class SendReminderTests
             }
         };
 
-        await Assert.ThrowsAsync<ReminderNotSentException>(() => handler.HandleAsync(MessageOf(task), stopping.Token));
+        await Assert.ThrowsAsync<ReminderNotSentException>(() => handler.HandleAsync(MessageOf(errand), stopping.Token));
 
         Assert.Single(_sender.Sent);
-        Assert.Null(task.ReminderSentFor);
+        Assert.Null(errand.ReminderSentFor);
     }
 
     [Fact]
@@ -427,7 +414,7 @@ public class SendReminderTests
     {
         _reminders.HangMarkSent = true;
         var handler = new SendReminderHandler(
-            _store, _store, _store, _reminders, _time, _logger,
+            _store, _store, _reminders, _time, _logger,
             new UserPush(_store, _sender, NullLogger<UserPush>.Instance))
         {
             MarkTimeout = TimeSpan.FromMilliseconds(100),
@@ -435,7 +422,7 @@ public class SendReminderTests
 
         Assert.Equal(
             ReminderOutcome.Sent,
-            await handler.HandleAsync(MessageOf(AddTask(_luis)), default).WaitAsync(TimeSpan.FromSeconds(10)));
+            await handler.HandleAsync(MessageOf(AddErrand(_luis)), default).WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
@@ -450,40 +437,34 @@ public class SendReminderTests
     [Fact]
     public async Task WithoutAPushService_NothingIsSentNorMarked()
     {
-        var task = AddTask(_luis);
+        var errand = AddErrand(_luis);
 
-        var outcome = await new SendReminderHandler(_store, _store, _store, _reminders, _time, _logger)
-            .HandleAsync(MessageOf(task), CancellationToken.None);
+        var outcome = await new SendReminderHandler(_store, _store, _reminders, _time, _logger)
+            .HandleAsync(MessageOf(errand), CancellationToken.None);
 
         Assert.Equal(ReminderOutcome.PushIsOff, outcome);
-        Assert.Null(task.ReminderSentFor);
+        Assert.Null(errand.ReminderSentFor);
     }
 
     // Review of ADR 0007: reminders already in the queue when someone deleted their account
     [Fact]
     public async Task RemindersScheduledBeforeAnAccountWasDeleted_GoToWhoIsLeft_WithoutErrors()
     {
-        var task = AddTask(_luis);
-        var calendarEvent = AddEvent(_luis, _eva);
+        var errand = AddErrand(_luis);
         var luis = new FakeCurrentUser { ObjectId = _luis };
-        await new DeleteAccountHandler(luis, _store, _store, _store, _store, _store, _time)
+        await new DeleteAccountHandler(luis, _store, _store, _store, _store, _time)
             .HandleAsync(CancellationToken.None);
 
-        // Unassigned, like when leaving: the task is for everyone left
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(task));
+        // Unassigned, like when leaving: the errand is for everyone left
+        Assert.Equal(ReminderOutcome.Sent, await SendAsync(errand));
         Assert.Equal(["ana", "eva"], Tokens());
-        _sender.Sent.Clear();
-        Assert.Equal(ReminderOutcome.Sent, await SendAsync(calendarEvent));
-        Assert.Equal(["eva"], Tokens());
         Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
     }
 
     private IEnumerable<string> Tokens() => _sender.Sent.SelectMany(s => s.Tokens).Order();
 
-    private Task<ReminderOutcome> SendAsync(TaskItem task, TimeSpan? timeout = null) =>
-        SendAsync(MessageOf(task), timeout);
-
-    private Task<ReminderOutcome> SendAsync(CalendarEvent calendarEvent) => SendAsync(MessageOf(calendarEvent));
+    private Task<ReminderOutcome> SendAsync(Errand errand, TimeSpan? timeout = null) =>
+        SendAsync(MessageOf(errand), timeout);
 
     private Task<ReminderOutcome> SendAsync(Reminder reminder, TimeSpan? timeout = null) =>
         NewHandler(timeout).HandleAsync(reminder, CancellationToken.None);
@@ -491,45 +472,30 @@ public class SendReminderTests
     private SendReminderHandler NewHandler(TimeSpan? timeout = null, TimeSpan? messageTimeout = null)
     {
         var push = new UserPush(_store, _sender, NullLogger<UserPush>.Instance);
-        var defaults = new SendReminderHandler(_store, _store, _store, _reminders, _time, _logger, push);
-        return new SendReminderHandler(_store, _store, _store, _reminders, _time, _logger, push)
+        var defaults = new SendReminderHandler(_store, _store, _reminders, _time, _logger, push);
+        return new SendReminderHandler(_store, _store, _reminders, _time, _logger, push)
         {
             RecipientTimeout = timeout ?? defaults.RecipientTimeout,
             MessageTimeout = messageTimeout ?? defaults.MessageTimeout,
         };
     }
 
-    private static Reminder MessageOf(TaskItem task) =>
-        new(ReminderKind.Task, task.GroupId, task.Id, task.ReminderAt!.Value);
-
-    private static Reminder MessageOf(CalendarEvent calendarEvent) =>
-        new(ReminderKind.Event, calendarEvent.GroupId, calendarEvent.Id, calendarEvent.ReminderAt!.Value);
+    private static Reminder MessageOf(Errand errand) => new(errand.GroupId, errand.Id, errand.ReminderAt!.Value);
 
     private void AddPhone(Guid userId, string token) =>
         _store.Devices.Add(Device.Register(Guid.NewGuid(), userId, DevicePlatform.Android, token, Saved));
 
-    private TaskItem AddTask(Guid? assignee)
+    private Errand AddErrand(Guid? assignee)
     {
-        var task = TaskItem.Create(
+        var errand = Errand.Create(
             _group.Id,
-            new TaskDetails("Dentista de Pablo", null, assignee, Friday, HalfPastFive, TaskRecurrence.None, 60),
+            new ErrandDetails(
+                "Dentista de Pablo", ErrandCategory.Health, null, assignee, Friday, HalfPastFive, null, null,
+                ErrandRecurrence.None, ErrandReminder.Hour1),
             _ana,
             Saved,
             Madrid);
-        _store.Tasks.Add(task);
-        return task;
-    }
-
-    private CalendarEvent AddEvent(params Guid[] participants)
-    {
-        var calendarEvent = CalendarEvent.Create(
-            _group.Id,
-            new CalendarEventDetails(
-                "Tutoría", null, null, Friday, HalfPastFive, Friday, new TimeOnly(18, 0), participants, 60),
-            _ana,
-            Saved,
-            Madrid);
-        _store.Events.Add(calendarEvent);
-        return calendarEvent;
+        _store.Errands.Add(errand);
+        return errand;
     }
 }

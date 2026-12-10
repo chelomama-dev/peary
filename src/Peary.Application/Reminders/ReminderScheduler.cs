@@ -53,8 +53,8 @@ public sealed class ReminderScheduler(
                 repair.Request();
                 // Only the type: the message isn't ours
                 logger.LogWarning(
-                    "Scheduling the reminder of {Kind} {ItemId} of group {GroupId} failed: {ErrorType}.",
-                    reminder.Kind, reminder.ItemId, reminder.GroupId, exception.GetType().Name);
+                    "Scheduling the reminder of errand {ErrandId} of group {GroupId} failed: {ErrorType}.",
+                    reminder.ErrandId, reminder.GroupId, exception.GetType().Name);
                 if (timeout.IsCancellationRequested)
                 {
                     return;

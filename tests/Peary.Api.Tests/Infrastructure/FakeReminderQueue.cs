@@ -21,5 +21,5 @@ public sealed class FakeReminderQueue : IReminderQueue
         _scheduled.Enqueue(reminder);
     }
 
-    public IReadOnlyList<Reminder> ScheduledFor(Guid itemId) => [.. _scheduled.Where(r => r.ItemId == itemId)];
+    public IReadOnlyList<Reminder> ScheduledFor(Guid itemId) => [.. _scheduled.Where(r => r.ErrandId == itemId)];
 }

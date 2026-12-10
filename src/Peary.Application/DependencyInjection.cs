@@ -3,13 +3,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Peary.Application.Attachments;
 using Peary.Application.Common;
 using Peary.Application.Devices;
-using Peary.Application.Events;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
 using Peary.Application.Notifications;
 using Peary.Application.Reminders;
 using Peary.Application.Shifts;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Application.Users;
 
 namespace Peary.Application;
@@ -49,14 +48,14 @@ public static class DependencyInjection
         services.AddScoped<DeclineInvitationHandler>();
         services.AddScoped<PurgeExpiredInvitationsHandler>();
 
-        services.AddScoped<TaskResponseBuilder>();
-        services.AddScoped<ListTasksHandler>();
-        services.AddScoped<CreateTaskHandler>();
-        services.AddScoped<GetTaskHandler>();
-        services.AddScoped<ChangeTaskHandler>();
-        services.AddScoped<DeleteTaskHandler>();
-        services.AddScoped<CompleteTaskHandler>();
-        services.AddScoped<ReopenTaskHandler>();
+        services.AddScoped<ErrandResponseBuilder>();
+        services.AddScoped<ListErrandsHandler>();
+        services.AddScoped<CreateErrandHandler>();
+        services.AddScoped<GetErrandHandler>();
+        services.AddScoped<ChangeErrandHandler>();
+        services.AddScoped<DeleteErrandHandler>();
+        services.AddScoped<CompleteErrandHandler>();
+        services.AddScoped<ReopenErrandHandler>();
 
         services.AddScoped<ListAttachmentsHandler>();
         services.AddScoped<UploadAttachmentHandler>();
@@ -72,15 +71,8 @@ public static class DependencyInjection
         services.AddScoped<PaintShiftsHandler>();
         services.AddScoped<ListGroupShiftsHandler>();
 
-        services.AddScoped<EventResponseBuilder>();
-        services.AddScoped<ListEventsHandler>();
-        services.AddScoped<CreateEventHandler>();
-        services.AddScoped<GetEventHandler>();
-        services.AddScoped<ChangeEventHandler>();
-        services.AddScoped<DeleteEventHandler>();
-
         // Sends nothing unless the host has a push service (AddPushNotifications), registered before this
-        services.TryAddScoped<ITaskNotifier, NoTaskNotifications>();
+        services.TryAddScoped<IErrandNotifier, NoErrandNotifications>();
 
         // Schedules nothing unless the host has a queue (AddReminders), registered before this
         services.TryAddScoped<IReminderScheduler, NoReminders>();
@@ -94,7 +86,7 @@ public static class DependencyInjection
     public static IServiceCollection AddPushNotifications(this IServiceCollection services)
     {
         services.AddScoped<UserPush>();
-        services.AddScoped<ITaskNotifier, TaskPushNotifier>();
+        services.AddScoped<IErrandNotifier, ErrandPushNotifier>();
         return services;
     }
 

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Peary.Application;
 using Peary.Application.Notifications;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Infrastructure;
 using Peary.Infrastructure.Notifications;
 
@@ -39,7 +39,7 @@ public sealed class PushNotificationsSetupTests : IDisposable
         }
 
         using var scope = host.Services.CreateScope();
-        Assert.Equal("NoTaskNotifications", scope.ServiceProvider.GetRequiredService<ITaskNotifier>().GetType().Name);
+        Assert.Equal("NoErrandNotifications", scope.ServiceProvider.GetRequiredService<IErrandNotifier>().GetType().Name);
         Assert.Single(_logs, line => line.Contains("Firebase:CredentialsPath"));
     }
 
@@ -49,7 +49,7 @@ public sealed class PushNotificationsSetupTests : IDisposable
         using var host = BuildHost(WriteFile(ServiceAccountJson("peary-tests")));
 
         using var scope = host.Services.CreateScope();
-        Assert.IsType<TaskPushNotifier>(scope.ServiceProvider.GetRequiredService<ITaskNotifier>());
+        Assert.IsType<ErrandPushNotifier>(scope.ServiceProvider.GetRequiredService<IErrandNotifier>());
         Assert.IsType<FcmPushSender>(scope.ServiceProvider.GetRequiredService<IPushSender>());
     }
 

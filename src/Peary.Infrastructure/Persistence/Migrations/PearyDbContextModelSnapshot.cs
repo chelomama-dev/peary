@@ -17,7 +17,7 @@ namespace Peary.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -52,9 +52,24 @@ namespace Peary.Infrastructure.Persistence.Migrations
                     b.ToTable("Devices", (string)null);
                 });
 
-            modelBuilder.Entity("Peary.Domain.Events.CalendarEvent", b =>
+            modelBuilder.Entity("Peary.Domain.Errands.Errand", b =>
                 {
                     b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AssigneeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CompletedById")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedAt")
@@ -63,8 +78,11 @@ namespace Peary.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("CreatedById")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateOnly>("EndDate")
+                    b.Property<DateOnly>("Date")
                         .HasColumnType("date");
+
+                    b.Property<int>("DayOfMonth")
+                        .HasColumnType("int");
 
                     b.Property<TimeOnly?>("EndTime")
                         .HasPrecision(0)
@@ -77,15 +95,27 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<Guid?>("NextErrandId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("Recurrence")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<string>("Reminder")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
                     b.Property<DateTime?>("ReminderAt")
                         .HasColumnType("datetime2");
-
-                    b.Property<int?>("ReminderMinutesBefore")
-                        .HasColumnType("int");
 
                     b.Property<DateTime?>("ReminderScheduledFor")
                         .HasColumnType("datetime2");
@@ -93,12 +123,15 @@ namespace Peary.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ReminderSentFor")
                         .HasColumnType("datetime2");
 
-                    b.Property<DateOnly>("StartDate")
-                        .HasColumnType("date");
-
                     b.Property<TimeOnly?>("StartTime")
                         .HasPrecision(0)
                         .HasColumnType("time(0)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -114,37 +147,69 @@ namespace Peary.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AssigneeId");
+
+                    b.HasIndex("CompletedById");
+
                     b.HasIndex("CreatedById");
+
+                    b.HasIndex("GroupId", "AssigneeId");
+
+                    b.HasIndex("GroupId", "Date");
 
                     b.HasIndex("ReminderAt", "Id")
                         .HasFilter("[ReminderAt] IS NOT NULL");
 
-                    b.HasIndex("GroupId", "StartDate", "EndDate");
+                    b.HasIndex("GroupId", "Status", "CompletedAt");
 
-                    b.HasIndex(new[] { "Id" }, "IX_Events_UncomputedReminder")
-                        .HasFilter("[ReminderMinutesBefore] IS NOT NULL AND [ReminderAt] IS NULL");
+                    b.HasIndex("GroupId", "Status", "Date", "StartTime", "CreatedAt");
 
-                    b.ToTable("Events", (string)null);
+                    b.HasIndex(new[] { "Id" }, "IX_Errands_UncomputedReminder")
+                        .HasFilter("[Reminder] <> 'None' AND [ReminderAt] IS NULL AND [Status] = 'Open'");
+
+                    b.ToTable("Errands", (string)null);
                 });
 
-            modelBuilder.Entity("Peary.Domain.Events.EventParticipant", b =>
+            modelBuilder.Entity("Peary.Domain.Errands.ErrandAttachment", b =>
                 {
-                    b.Property<Guid>("EventId")
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("ErrandId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<Guid>("GroupId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.HasKey("EventId", "UserId");
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
 
-                    b.HasIndex("UserId");
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("datetime2");
 
-                    b.HasIndex("GroupId", "UserId");
+                    b.Property<Guid?>("UploadedById")
+                        .HasColumnType("uniqueidentifier");
 
-                    b.ToTable("EventParticipants", (string)null);
+                    b.HasKey("Id");
+
+                    b.HasIndex("ErrandId");
+
+                    b.HasIndex("UploadedById");
+
+                    b.HasIndex("GroupId", "ErrandId", "UploadedAt", "Id");
+
+                    b.ToTable("ErrandAttachments", (string)null);
                 });
 
             modelBuilder.Entity("Peary.Domain.Groups.Group", b =>
@@ -300,149 +365,6 @@ namespace Peary.Infrastructure.Persistence.Migrations
                     b.ToTable("ShiftTypes", (string)null);
                 });
 
-            modelBuilder.Entity("Peary.Domain.Tasks.TaskAttachment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("ContentType")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("FileName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<Guid>("GroupId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<long>("SizeBytes")
-                        .HasColumnType("bigint");
-
-                    b.Property<Guid>("TaskId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("UploadedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("UploadedById")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TaskId");
-
-                    b.HasIndex("UploadedById");
-
-                    b.HasIndex("GroupId", "TaskId", "UploadedAt", "Id");
-
-                    b.ToTable("TaskAttachments", (string)null);
-                });
-
-            modelBuilder.Entity("Peary.Domain.Tasks.TaskItem", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid?>("AssigneeId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("CompletedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("CompletedById")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("CreatedById")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int?>("DayOfMonth")
-                        .HasColumnType("int");
-
-                    b.Property<DateOnly?>("DueDate")
-                        .HasColumnType("date");
-
-                    b.Property<TimeOnly?>("DueTime")
-                        .HasPrecision(0)
-                        .HasColumnType("time(0)");
-
-                    b.Property<Guid>("GroupId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid?>("NextTaskId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
-                    b.Property<string>("Recurrence")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(16)");
-
-                    b.Property<DateTime?>("ReminderAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int?>("ReminderMinutesBefore")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime?>("ReminderScheduledFor")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("ReminderSentFor")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(16)");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid>("Version")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AssigneeId");
-
-                    b.HasIndex("CompletedById");
-
-                    b.HasIndex("CreatedById");
-
-                    b.HasIndex("GroupId", "AssigneeId");
-
-                    b.HasIndex("GroupId", "DueDate");
-
-                    b.HasIndex("ReminderAt", "Id")
-                        .HasFilter("[ReminderAt] IS NOT NULL");
-
-                    b.HasIndex("GroupId", "Status", "CompletedAt");
-
-                    b.HasIndex("GroupId", "Status", "DueDate", "DueTime", "CreatedAt");
-
-                    b.HasIndex(new[] { "Id" }, "IX_Tasks_UncomputedReminder")
-                        .HasFilter("[ReminderMinutesBefore] IS NOT NULL AND [ReminderAt] IS NULL AND [Status] = 'Open'");
-
-                    b.ToTable("Tasks", (string)null);
-                });
-
             modelBuilder.Entity("Peary.Domain.Users.PendingIdentityDeletion", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -495,8 +417,18 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Peary.Domain.Events.CalendarEvent", b =>
+            modelBuilder.Entity("Peary.Domain.Errands.Errand", b =>
                 {
+                    b.HasOne("Peary.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("AssigneeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Peary.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CompletedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Peary.Domain.Users.User", null)
                         .WithMany()
                         .HasForeignKey("CreatedById")
@@ -509,19 +441,19 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Peary.Domain.Events.EventParticipant", b =>
+            modelBuilder.Entity("Peary.Domain.Errands.ErrandAttachment", b =>
                 {
-                    b.HasOne("Peary.Domain.Events.CalendarEvent", null)
-                        .WithMany("Participants")
-                        .HasForeignKey("EventId")
+                    b.HasOne("Peary.Domain.Errands.Errand", null)
+                        .WithMany()
+                        .HasForeignKey("ErrandId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .IsRequired()
+                        .HasConstraintName("FK_ErrandAttachments_Errands_ErrandId");
 
                     b.HasOne("Peary.Domain.Users.User", null)
                         .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .HasForeignKey("UploadedById")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Peary.Domain.Groups.GroupMember", b =>
@@ -570,50 +502,6 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("Peary.Domain.Tasks.TaskAttachment", b =>
-                {
-                    b.HasOne("Peary.Domain.Tasks.TaskItem", null)
-                        .WithMany()
-                        .HasForeignKey("TaskId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("FK_TaskAttachments_Tasks_TaskId");
-
-                    b.HasOne("Peary.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("UploadedById")
-                        .OnDelete(DeleteBehavior.Restrict);
-                });
-
-            modelBuilder.Entity("Peary.Domain.Tasks.TaskItem", b =>
-                {
-                    b.HasOne("Peary.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("AssigneeId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Peary.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("CompletedById")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Peary.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("CreatedById")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Peary.Domain.Groups.Group", null)
-                        .WithMany()
-                        .HasForeignKey("GroupId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Peary.Domain.Events.CalendarEvent", b =>
-                {
-                    b.Navigation("Participants");
                 });
 
             modelBuilder.Entity("Peary.Domain.Groups.Group", b =>

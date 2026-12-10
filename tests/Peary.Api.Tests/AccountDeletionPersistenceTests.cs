@@ -3,9 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Peary.Api.Tests.Infrastructure;
 using Peary.Application.Common;
 using Peary.Domain.Devices;
-using Peary.Domain.Events;
 using Peary.Domain.Shifts;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 
 namespace Peary.Api.Tests;
@@ -21,19 +20,18 @@ public sealed class AccountDeletionPersistenceTests(PearyApiFactory factory)
         var luis = factory.CreateUser("Luis");
         var group = await ana.CreateGroupAsync("Casa");
         await luis.JoinAsync(ana, group.GroupId);
-        var anasTask = await ana.CreateTaskAsync(group, new { title = "Recibos" });
-        await ana.CompleteTaskAsync(group, anasTask.TaskId);
-        var luisTask = await luis.CreateTaskAsync(group, new { title = "Compra" });
-        await luis.CompleteTaskAsync(group, luisTask.TaskId);
+        var anasTask = await ana.CreateErrandAsync(group, new { title = "Recibos" });
+        await ana.CompleteErrandAsync(group, anasTask.ErrandId);
+        var luisTask = await luis.CreateErrandAsync(group, new { title = "Compra" });
+        await luis.CompleteErrandAsync(group, luisTask.ErrandId);
         var invitation = await ana.InviteAsync(group.GroupId, "eva@example.com");
-        var anasEvent = NewEvent(group.GroupId, ana.Id);
-        var luisEvent = NewEvent(group.GroupId, luis.Id);
-        var anasFile = NewAttachment(group.GroupId, anasTask.TaskId, ana.Id);
-        var luisFile = NewAttachment(group.GroupId, luisTask.TaskId, luis.Id);
+        var forAna = await luis.CreateErrandAsync(group, new { title = "Tutoría", assigneeId = ana.Id });
+        var forLuis = await ana.CreateErrandAsync(group, new { title = "Taller", assigneeId = luis.Id });
+        var anasFile = NewAttachment(group.GroupId, anasTask.ErrandId, ana.Id);
+        var luisFile = NewAttachment(group.GroupId, luisTask.ErrandId, luis.Id);
         await factory.WithDbAsync(async db =>
         {
-            db.Events.AddRange(anasEvent, luisEvent);
-            db.TaskAttachments.AddRange(anasFile, luisFile);
+            db.ErrandAttachments.AddRange(anasFile, luisFile);
             await db.SaveChangesAsync();
         });
 
@@ -41,17 +39,19 @@ public sealed class AccountDeletionPersistenceTests(PearyApiFactory factory)
 
         await factory.WithDbAsync(async db =>
         {
-            var task = await db.Tasks.AsNoTracking().SingleAsync(t => t.Id == anasTask.TaskId);
+            var task = await db.Errands.AsNoTracking().SingleAsync(t => t.Id == anasTask.ErrandId);
             Assert.Equal((null, null), (task.CreatedById, task.CompletedById));
-            Assert.Null((await db.Events.AsNoTracking().SingleAsync(e => e.Id == anasEvent.Id)).CreatedById);
-            Assert.Null((await db.TaskAttachments.AsNoTracking().SingleAsync(a => a.Id == anasFile.Id)).UploadedById);
+            var assigned = await db.Errands.AsNoTracking().SingleAsync(t => t.Id == forAna.ErrandId);
+            Assert.Equal((luis.Id, null), (assigned.CreatedById, assigned.AssigneeId));
+            Assert.Null((await db.ErrandAttachments.AsNoTracking().SingleAsync(a => a.Id == anasFile.Id)).UploadedById);
             Assert.Null((await db.Invitations.AsNoTracking().SingleAsync(i => i.Id == invitation.InvitationId)).InvitedById);
 
             // Nobody else's
-            var other = await db.Tasks.AsNoTracking().SingleAsync(t => t.Id == luisTask.TaskId);
+            var other = await db.Errands.AsNoTracking().SingleAsync(t => t.Id == luisTask.ErrandId);
             Assert.Equal((luis.Id, luis.Id), (other.CreatedById, other.CompletedById));
-            Assert.Equal(luis.Id, (await db.Events.AsNoTracking().SingleAsync(e => e.Id == luisEvent.Id)).CreatedById);
-            Assert.Equal(luis.Id, (await db.TaskAttachments.AsNoTracking().SingleAsync(a => a.Id == luisFile.Id)).UploadedById);
+            var luisOwn = await db.Errands.AsNoTracking().SingleAsync(t => t.Id == forLuis.ErrandId);
+            Assert.Equal((null, luis.Id), (luisOwn.CreatedById, luisOwn.AssigneeId));
+            Assert.Equal(luis.Id, (await db.ErrandAttachments.AsNoTracking().SingleAsync(a => a.Id == luisFile.Id)).UploadedById);
         });
     }
 
@@ -98,7 +98,7 @@ public sealed class AccountDeletionPersistenceTests(PearyApiFactory factory)
     {
         var ana = factory.CreateUser("Ana");
         var group = await ana.CreateGroupAsync("Casa");
-        var task = await ana.CreateTaskAsync(group, new { title = "Recibos" });
+        var task = await ana.CreateErrandAsync(group, new { title = "Recibos" });
 
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -118,7 +118,7 @@ public sealed class AccountDeletionPersistenceTests(PearyApiFactory factory)
 
         await factory.WithDbAsync(async db =>
         {
-            Assert.Equal(ana.Id, (await db.Tasks.AsNoTracking().SingleAsync(t => t.Id == task.TaskId)).CreatedById);
+            Assert.Equal(ana.Id, (await db.Errands.AsNoTracking().SingleAsync(t => t.Id == task.ErrandId)).CreatedById);
             Assert.False(await db.PendingIdentityDeletions.AnyAsync(p => p.UserId == ana.Id));
         });
     }
@@ -177,14 +177,7 @@ public sealed class AccountDeletionPersistenceTests(PearyApiFactory factory)
             scope.ServiceProvider.GetRequiredService<IUnitOfWork>());
     }
 
-    private static CalendarEvent NewEvent(Guid groupId, Guid createdById) =>
-        CalendarEvent.Create(
-            groupId,
-            new CalendarEventDetails("Tutoría", null, null, new DateOnly(2026, 12, 3), null, new DateOnly(2026, 12, 3), null, [], null),
-            createdById,
-            DateTime.UtcNow);
-
-    private static TaskAttachment NewAttachment(Guid groupId, Guid taskId, Guid uploadedById) =>
-        TaskAttachment.Create(
-            Guid.NewGuid(), groupId, taskId, "a.pdf", "application/pdf", 1, uploadedById, DateTime.UtcNow);
+    private static ErrandAttachment NewAttachment(Guid groupId, Guid errandId, Guid uploadedById) =>
+        ErrandAttachment.Create(
+            Guid.NewGuid(), groupId, errandId, "a.pdf", "application/pdf", 1, uploadedById, DateTime.UtcNow);
 }

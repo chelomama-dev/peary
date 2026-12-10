@@ -1,11 +1,9 @@
-using Peary.Application.Events;
 using Peary.Domain.Devices;
-using Peary.Domain.Events;
 using Peary.Domain.Shifts;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
-using Peary.Application.Tasks;
-using Peary.Domain.Tasks;
+using Peary.Application.Errands;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 
 namespace Peary.Application.Common;
@@ -95,28 +93,28 @@ public interface IDeviceRepository
     void Remove(Device device);
 }
 
-/// <summary>Every query takes the group: tasks are group-scoped (ADR 0002).</summary>
-public interface ITaskRepository
+/// <summary>Every query takes the group: errands are group-scoped (ADR 0002).</summary>
+public interface IErrandRepository
 {
-    /// <summary>A task of this group, to change it.</summary>
-    Task<TaskItem?> GetAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken);
+    /// <summary>An errand of this group, to change it.</summary>
+    Task<Errand?> GetAsync(Guid groupId, Guid errandId, CancellationToken cancellationToken);
 
-    /// <summary>A task of this group, read-only (changes to it aren't saved).</summary>
-    Task<TaskItem?> ReadAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken);
+    /// <summary>An errand of this group, read-only (changes to it aren't saved).</summary>
+    Task<Errand?> ReadAsync(Guid groupId, Guid errandId, CancellationToken cancellationToken);
 
-    /// <summary>One page of the group's tasks, read-only, in the order of <see cref="TaskListQuery"/>.</summary>
-    Task<IReadOnlyList<TaskItem>> ListAsync(TaskListQuery query, CancellationToken cancellationToken);
+    /// <summary>One page of the group's errands, read-only, in the order of <see cref="ErrandListQuery"/>.</summary>
+    Task<IReadOnlyList<Errand>> ListAsync(ErrandListQuery query, CancellationToken cancellationToken);
 
-    /// <summary>Every task of the group assigned to this user, open or done, to change them.</summary>
-    Task<IReadOnlyList<TaskItem>> ListAssignedToAsync(Guid groupId, Guid userId, CancellationToken cancellationToken);
+    /// <summary>Every errand of the group assigned to this user, open or done, to change them.</summary>
+    Task<IReadOnlyList<Errand>> ListAssignedToAsync(Guid groupId, Guid userId, CancellationToken cancellationToken);
 
-    /// <summary>The group's open tasks with a reminder, due on <paramref name="from"/> or later, to change them.</summary>
-    Task<IReadOnlyList<TaskItem>> ListOpenWithReminderAsync(
+    /// <summary>The group's open errands with a reminder, on <paramref name="from"/> or later, to change them.</summary>
+    Task<IReadOnlyList<Errand>> ListOpenWithReminderAsync(
         Guid groupId, DateOnly from, CancellationToken cancellationToken);
 
-    void Add(TaskItem task);
+    void Add(Errand errand);
 
-    void Remove(TaskItem task);
+    void Remove(Errand errand);
 }
 
 /// <summary>
@@ -159,33 +157,6 @@ public interface IShiftRepository
     void Remove(Shift shift);
 }
 
-/// <summary>Every query takes the group: events are group-scoped (ADR 0002).</summary>
-public interface IEventRepository
-{
-    /// <summary>An event of this group, to change it.</summary>
-    Task<CalendarEvent?> GetAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken);
-
-    /// <summary>An event of this group, read-only.</summary>
-    Task<CalendarEvent?> ReadAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken);
-
-    /// <summary>The group's events that overlap the days <paramref name="from"/> to <paramref name="to"/>, read-only,
-    /// in the order of <see cref="EventOrder"/>.</summary>
-    Task<IReadOnlyList<CalendarEvent>> ListAsync(
-        Guid groupId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
-
-    /// <summary>Every event of the group this user takes part in, to change them.</summary>
-    Task<IReadOnlyList<CalendarEvent>> ListWithParticipantAsync(
-        Guid groupId, Guid userId, CancellationToken cancellationToken);
-
-    /// <summary>The group's events with a reminder that start on <paramref name="from"/> or later, to change them.</summary>
-    Task<IReadOnlyList<CalendarEvent>> ListWithReminderAsync(
-        Guid groupId, DateOnly from, CancellationToken cancellationToken);
-
-    void Add(CalendarEvent calendarEvent);
-
-    void Remove(CalendarEvent calendarEvent);
-}
-
 /// <summary>
 /// What deleting an account (ADR 0007) does beyond the domain's rules: statements over every group at once, run
 /// right away inside the current transaction (<see cref="IUnitOfWork.ExecuteInTransactionAsync"/>), and the pending
@@ -194,16 +165,14 @@ public interface IEventRepository
 public interface IAccountRepository
 {
     /// <summary>
-    /// Nulls the user as author everywhere: tasks (<c>CreatedById</c>, <c>CompletedById</c>), events
-    /// (<c>CreatedById</c>), attachments (<c>UploadedById</c>) and invitations (<c>InvitedById</c>). Also any task
-    /// still assigned to them, which leaving their groups should already have unassigned. A new reference to the user
-    /// must be added here.
+    /// Nulls the user as author everywhere: errands (<c>CreatedById</c>, <c>CompletedById</c>), attachments
+    /// (<c>UploadedById</c>) and invitations (<c>InvitedById</c>). Also any errand still assigned to them, which leaving
+    /// their groups should already have made for everyone. A new reference to the user must be added here.
     /// </summary>
     Task AnonymiseAuthorshipAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Deletes what is only theirs: shifts, shift types, devices and the user row, and any place among the participants
-    /// of an event that leaving their groups should already have removed. Their memberships must be gone first.
+    /// Deletes what is only theirs: shifts, shift types, devices and the user row. Their memberships must be gone first.
     /// </summary>
     Task DeletePersonalDataAsync(Guid userId, CancellationToken cancellationToken);
 

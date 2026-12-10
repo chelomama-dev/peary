@@ -10,8 +10,7 @@ namespace Peary.Application.Groups;
 public sealed class RemoveMemberHandler(
     GroupContext context,
     IGroupRepository groups,
-    ITaskRepository tasks,
-    IEventRepository events,
+    IErrandRepository errands,
     IUnitOfWork unitOfWork,
     TimeProvider time)
 {
@@ -32,14 +31,13 @@ public sealed class RemoveMemberHandler(
         var nobodyLeft = group.RemoveMember(userId);
         if (nobodyLeft)
         {
-            // Its invitations, tasks, events (and later documents...) go with it: cascade delete in the database
+            // Its invitations, errands (and later documents...) go with it: cascade delete in the database
             groups.Remove(group);
         }
         else
         {
             // Their name stays on createdBy and completedBy
-            await GroupDeparture.LeaveAsync(
-                context.GroupId, userId, tasks, events, time.UtcNow(), cancellationToken);
+            await GroupDeparture.LeaveAsync(context.GroupId, userId, errands, time.UtcNow(), cancellationToken);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -50,27 +48,17 @@ public sealed class RemoveMemberHandler(
 internal static class GroupDeparture
 {
     /// <summary>
-    /// Unassigns their tasks and takes them out of the participants of events. To save in the same save as the
-    /// membership's removal: the group's version is saved too (a membership changed), so this can't race with someone
-    /// assigning them a task meanwhile.
+    /// The errands assigned to them become for everyone. To save in the same save as the membership's removal: the
+    /// group's version is saved too (a membership changed), so this can't race with someone assigning them an errand
+    /// meanwhile. Their shifts stop being shared with it on their own: the membership that shared them is gone
+    /// (ADR 0004).
     /// </summary>
     public static async Task LeaveAsync(
-        Guid groupId,
-        Guid userId,
-        ITaskRepository tasks,
-        IEventRepository events,
-        DateTime now,
-        CancellationToken cancellationToken)
+        Guid groupId, Guid userId, IErrandRepository errands, DateTime now, CancellationToken cancellationToken)
     {
-        foreach (var task in await tasks.ListAssignedToAsync(groupId, userId, cancellationToken))
+        foreach (var errand in await errands.ListAssignedToAsync(groupId, userId, cancellationToken))
         {
-            task.Unassign(now);
-        }
-
-        // Their shifts stop being shared with it on their own: the membership that shared them is gone (ADR 0004)
-        foreach (var calendarEvent in await events.ListWithParticipantAsync(groupId, userId, cancellationToken))
-        {
-            calendarEvent.RemoveParticipant(userId, now);
+            errand.Unassign(now);
         }
     }
 }

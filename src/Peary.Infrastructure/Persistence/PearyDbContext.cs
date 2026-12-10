@@ -3,11 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Peary.Application.Common;
 using Peary.Domain.Devices;
-using Peary.Domain.Events;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
 using Peary.Domain.Shifts;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 using Peary.Infrastructure.Persistence.Configurations;
 
@@ -25,17 +24,13 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
 
     public DbSet<Device> Devices => Set<Device>();
 
-    public DbSet<TaskItem> Tasks => Set<TaskItem>();
+    public DbSet<Errand> Errands => Set<Errand>();
 
-    public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
+    public DbSet<ErrandAttachment> ErrandAttachments => Set<ErrandAttachment>();
 
     public DbSet<ShiftType> ShiftTypes => Set<ShiftType>();
 
     public DbSet<Shift> Shifts => Set<Shift>();
-
-    public DbSet<CalendarEvent> Events => Set<CalendarEvent>();
-
-    public DbSet<EventParticipant> EventParticipants => Set<EventParticipant>();
 
     public DbSet<PendingIdentityDeletion> PendingIdentityDeletions => Set<PendingIdentityDeletion>();
 
@@ -53,9 +48,9 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
         {
             throw new SaveConflictException("Another request inserted the same key first.", exception);
         }
-        catch (DbUpdateException exception) when (IsAttachmentToAMissingTask(exception))
+        catch (DbUpdateException exception) when (IsAttachmentToAMissingErrand(exception))
         {
-            throw new SaveConflictException("The task was deleted since it was read.", exception);
+            throw new SaveConflictException("The errand was deleted since it was read.", exception);
         }
     }
 
@@ -97,24 +92,24 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
 
     private void RenewVersions()
     {
-        var tasksWithNewAttachments = ChangeTracker.Entries<TaskAttachment>()
+        var errandsWithNewAttachments = ChangeTracker.Entries<ErrandAttachment>()
             .Where(e => e.State == EntityState.Added)
-            .Select(e => e.Entity.TaskId)
+            .Select(e => e.Entity.ErrandId)
             .ToHashSet();
 
         foreach (var entry in ChangeTracker.Entries())
         {
-            if (entry.Entity is TaskItem task
+            if (entry.Entity is Errand errand
                 && entry.State == EntityState.Unchanged
-                && tasksWithNewAttachments.Contains(task.Id))
+                && errandsWithNewAttachments.Contains(errand.Id))
             {
-                // Serialize concurrent attachment uploads against the 10-per-task limit without changing UpdatedAt.
+                // Serialize concurrent attachment uploads against the 10-per-errand limit without changing UpdatedAt.
                 entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
                 entry.Property(RowVersion.PropertyName).IsModified = true;
                 continue;
             }
 
-            if (entry.Entity is TaskItem or CalendarEvent
+            if (entry.Entity is Errand
                 && entry.State is EntityState.Added or EntityState.Modified)
             {
                 entry.Property(RowVersion.PropertyName).CurrentValue = Guid.NewGuid();
@@ -128,34 +123,25 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     /// too makes SQL Server change its row version, and EF checks the version it read in the same statement.
     /// </summary>
     /// <remarks>
-    /// Assigning a task to someone depends on them being a member, so it counts as well: it can't save after they
-    /// left, and their leaving (which unassigns their tasks) can't save after a task was assigned to them. Adding
-    /// someone to an event's participants counts the same way. So does setting the instant of a reminder, which depends
-    /// on the group's time zone. Only groups the request loaded with tracking are saved this way, which is what the
-    /// handlers that assign, add participants or set reminders do.
+    /// Assigning an errand to someone depends on them being a member, so it counts as well: it can't save after they
+    /// left, and their leaving (which makes their errands for everyone) can't save after an errand was assigned to them.
+    /// So does setting the instant of a reminder, which depends on the group's time zone. Only groups the request
+    /// loaded with tracking are saved this way, which is what the handlers that assign or set reminders do.
     /// </remarks>
     private void TouchGroups()
     {
         var changedGroupIds = ChangeTracker.Entries<GroupMember>()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             .Select(e => e.Entity.GroupId)
-            .Concat(ChangeTracker.Entries<TaskItem>()
+            .Concat(ChangeTracker.Entries<Errand>()
                 .Where(e => e.Entity.AssigneeId is not null
                     && (e.State == EntityState.Added
                         || (e.State == EntityState.Modified && e.Property(t => t.AssigneeId).IsModified)))
                 .Select(e => e.Entity.GroupId))
-            .Concat(ChangeTracker.Entries<EventParticipant>()
-                .Where(e => e.State == EntityState.Added)
-                .Select(e => e.Entity.GroupId))
-            .Concat(ChangeTracker.Entries<TaskItem>()
+            .Concat(ChangeTracker.Entries<Errand>()
                 .Where(e => e.Entity.ReminderAt is not null
                     && (e.State == EntityState.Added
                         || (e.State == EntityState.Modified && e.Property(t => t.ReminderAt).IsModified)))
-                .Select(e => e.Entity.GroupId))
-            .Concat(ChangeTracker.Entries<CalendarEvent>()
-                .Where(e => e.Entity.ReminderAt is not null
-                    && (e.State == EntityState.Added
-                        || (e.State == EntityState.Modified && e.Property(c => c.ReminderAt).IsModified)))
                 .Select(e => e.Entity.GroupId))
             .ToHashSet();
         if (changedGroupIds.Count == 0)
@@ -176,11 +162,11 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     private static bool IsDuplicateKey(DbUpdateException exception) =>
         exception.InnerException is SqlException { Number: 2601 or 2627 };
 
-    // 547: a constraint violation. Only the attachment's task, which another request can delete while a file uploads;
-    // any other broken reference is a bug, and running the request again wouldn't mend it
-    private static bool IsAttachmentToAMissingTask(DbUpdateException exception) =>
+    // 547: a constraint violation. Only the attachment's errand, which another request can delete while a file
+    // uploads; any other broken reference is a bug, and running the request again wouldn't mend it
+    private static bool IsAttachmentToAMissingErrand(DbUpdateException exception) =>
         exception.InnerException is SqlException { Number: 547 } error
-        && error.Message.Contains(TaskAttachmentConfiguration.TaskForeignKey, StringComparison.Ordinal);
+        && error.Message.Contains(ErrandAttachmentConfiguration.ErrandForeignKey, StringComparison.Ordinal);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PearyDbContext).Assembly);

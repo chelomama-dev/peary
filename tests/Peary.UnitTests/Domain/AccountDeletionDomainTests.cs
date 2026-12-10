@@ -1,5 +1,5 @@
 using Peary.Domain.Groups;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 
 namespace Peary.UnitTests.Domain;
@@ -80,17 +80,19 @@ public class AccountDeletionDomainTests
     }
 
     [Fact]
-    public void Complete_RecurringTaskWithDeletedCreator_NextHasNullCreator()
+    public void Complete_RecurringErrandWithDeletedCreator_NextHasNullCreator()
     {
-        var task = TaskItem.Create(
+        var errand = Errand.Create(
             Guid.NewGuid(),
-            new TaskDetails("Sacar la basura", null, null, new DateOnly(2026, 12, 3), null, TaskRecurrence.Weekly, null),
+            new ErrandDetails(
+                "Sacar la basura", ErrandCategory.Home, null, null, new DateOnly(2026, 12, 3), null, null, null,
+                ErrandRecurrence.Weekly, ErrandReminder.None),
             Guid.NewGuid(),
             Now);
         // What the database leaves after the creator's account was deleted
-        typeof(TaskItem).GetProperty(nameof(TaskItem.CreatedById))!.SetValue(task, null);
+        typeof(Errand).GetProperty(nameof(Errand.CreatedById))!.SetValue(errand, null);
 
-        var next = task.Complete(Guid.NewGuid(), Now, new DateOnly(2026, 12, 3));
+        var next = errand.Complete(Guid.NewGuid(), Now, new DateOnly(2026, 12, 3));
 
         Assert.NotNull(next);
         Assert.Null(next.CreatedById);

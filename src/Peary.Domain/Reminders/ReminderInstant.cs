@@ -23,19 +23,6 @@ public static class ReminderInstant
         return ToUtc(local, zone).AddMinutes(-minutesBefore);
     }
 
-    /// <summary>As <see cref="Of"/>, or null without a reminder (which needs a date and a time).</summary>
-    /// <exception cref="ArgumentNullException">There is a reminder and no time zone.</exception>
-    internal static DateTime? OfOptional(DateOnly? date, TimeOnly? time, int? minutesBefore, string? timeZone)
-    {
-        if (date is not { } day || time is not { } timeOfDay || minutesBefore is not { } minutes)
-        {
-            return null;
-        }
-
-        ArgumentNullException.ThrowIfNull(timeZone);
-        return Of(day, timeOfDay, minutes, timeZone);
-    }
-
     /// <remarks>
     /// Asked from the UTC side, where every instant has one offset. <see cref="TimeZoneInfo.IsInvalidTime"/> misses the
     /// gap of zones whose daylight saving is negative, like Europe/Dublin.

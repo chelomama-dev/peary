@@ -7,7 +7,7 @@ using Peary.Application.Abstractions;
 using Peary.Application.Common;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Application.Users;
 using Peary.Domain.Groups;
 using Peary.Domain.Users;
@@ -63,23 +63,23 @@ public class ConcurrencyTests(PearyApiFactory factory)
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AssigningATaskToSomeoneWhileTheyLeave_TheSecondSaveConflicts(bool assignSavesFirst)
+    public async Task AssigningAnErrandToSomeoneWhileTheyLeave_TheSecondSaveConflicts(bool assignSavesFirst)
     {
         var (ana, luis, groupId) = await GroupWithTwoAdminsAsync();
-        var created = await ana.Client.PostAsJsonAsync($"/api/groups/{groupId}/tasks", new { title = "Regar" });
-        var taskId = (await created.Content.ReadFromJsonAsync<TaskResponse>())!.TaskId;
+        var created = await ana.Client.PostAsJsonAsync($"/api/groups/{groupId}/errands", new { title = "Regar", date = TestUserExtensions.AnyDate });
+        var errandId = (await created.Content.ReadFromJsonAsync<ErrandResponse>())!.ErrandId;
         await using var assign = new Request(factory);
         await using var leave = new Request(factory);
 
-        // As ChangeTaskHandler does: the group tracked (it checked Luis is a member), then the task assigned
+        // As ChangeErrandHandler does: the group tracked (it checked Luis is a member), then the task assigned
         var seenByAssign = await assign.LoadGroupAsync(groupId);
         Assert.True(seenByAssign.IsMember(luis.Id));
-        var task = await assign.Db.Tasks.SingleAsync(t => t.Id == taskId);
+        var task = await assign.Db.Errands.SingleAsync(t => t.Id == errandId);
         task.Change(task.Details with { AssigneeId = luis.Id }, DateTime.UtcNow);
         // As RemoveMemberHandler does: Luis has no tasks yet, so there's nothing of his to unassign
         var seenByLeave = await leave.LoadGroupAsync(groupId);
         Assert.False(seenByLeave.RemoveMember(luis.Id));
-        Assert.Empty(await leave.Db.Tasks.Where(t => t.AssigneeId == luis.Id).ToListAsync());
+        Assert.Empty(await leave.Db.Errands.Where(t => t.AssigneeId == luis.Id).ToListAsync());
 
         var (first, second) = assignSavesFirst ? (assign, leave) : (leave, assign);
         await first.SaveAsync();
@@ -145,13 +145,13 @@ public class ConcurrencyTests(PearyApiFactory factory)
 
         var responses = await Task.WhenAll(Enumerable.Range(0, ConflictRetry.Attempts).Select(_ =>
             ana.Client.PostAsJsonAsync(
-                $"/api/groups/{group.GroupId}/tasks",
-                new { title = "Dentista", dueDate = "2090-06-01", dueTime = "17:30", reminderMinutesBefore = 60 })));
+                $"/api/groups/{group.GroupId}/errands",
+                new { title = "Dentista", date = "2090-06-01", startTime = "17:30", reminder = "hour1" })));
 
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
-        var tasks = (await ana.ListTasksAsync(group)).Items;
+        var tasks = (await ana.ListErrandsAsync(group)).Items;
         Assert.Equal(ConflictRetry.Attempts, tasks.Count);
-        Assert.All(tasks, t => Assert.Single(factory.Reminders.ScheduledFor(t.TaskId)));
+        Assert.All(tasks, t => Assert.Single(factory.Reminders.ScheduledFor(t.ErrandId)));
     }
 
     [Fact]
@@ -246,8 +246,7 @@ public class ConcurrencyTests(PearyApiFactory factory)
             var handler = new DeleteAccountHandler(
                 new Caller(userId),
                 services.GetRequiredService<IGroupRepository>(),
-                services.GetRequiredService<ITaskRepository>(),
-                services.GetRequiredService<IEventRepository>(),
+                services.GetRequiredService<IErrandRepository>(),
                 services.GetRequiredService<IAccountRepository>(),
                 services.GetRequiredService<IUnitOfWork>(),
                 TimeProvider.System);

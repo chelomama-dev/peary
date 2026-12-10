@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Peary.Application.Common;
 using Peary.Application.Notifications;
+using Peary.Domain.Errands;
 using Peary.Domain.Groups;
 
 namespace Peary.Application.Reminders;
@@ -14,10 +15,10 @@ public enum ReminderOutcome
     /// <summary>More than <see cref="SendReminderHandler.MaxDelay"/> late.</summary>
     Late,
 
-    /// <summary>The task, the event or the group isn't there, or isn't of that group.</summary>
+    /// <summary>The errand or the group isn't there, or the errand isn't of that group.</summary>
     Gone,
 
-    /// <summary>The reminder was moved or removed, or the task is done.</summary>
+    /// <summary>The reminder was moved or removed, or the errand is done.</summary>
     Stale,
 
     /// <summary>The message came again.</summary>
@@ -41,8 +42,7 @@ public sealed class ReminderNotSentException() : Exception("No recipient could b
 /// <param name="push">Null when the host has no push service.</param>
 public sealed class SendReminderHandler(
     IGroupRepository groups,
-    ITaskRepository tasks,
-    IEventRepository events,
+    IErrandRepository errands,
     IReminderRepository reminders,
     TimeProvider time,
     ILogger<SendReminderHandler> logger,
@@ -73,23 +73,21 @@ public sealed class SendReminderHandler(
             return ReminderOutcome.Late;
         }
 
-        // Group-scoped (ADR 0002): an item of another group isn't found
-        var item = reminder.Kind == ReminderKind.Task
-            ? await ReadTaskAsync(reminder, cancellationToken)
-            : await ReadEventAsync(reminder, cancellationToken);
-        var group = item is null ? null : await groups.ReadAsync(reminder.GroupId, cancellationToken);
-        if (item is null || group is null)
+        // Group-scoped (ADR 0002): an errand of another group isn't found
+        var errand = await errands.ReadAsync(reminder.GroupId, reminder.ErrandId, cancellationToken);
+        var group = errand is null ? null : await groups.ReadAsync(reminder.GroupId, cancellationToken);
+        if (errand is null || group is null)
         {
             return ReminderOutcome.Gone;
         }
 
-        // A done task has no instant
-        if (item.ReminderAt != reminder.At || item.Date is not { } date || item.Time is not { } timeOfDay)
+        // A done errand has no instant
+        if (errand.IsDone || errand.ReminderAt != reminder.At)
         {
             return ReminderOutcome.Stale;
         }
 
-        if (item.SentFor == reminder.At)
+        if (errand.ReminderSentFor == reminder.At)
         {
             return ReminderOutcome.AlreadySent;
         }
@@ -101,16 +99,16 @@ public sealed class SendReminderHandler(
 
         var message = new PushMessage(
             group.Name,
-            ReminderText.Body(item.Title, date, timeOfDay, group.TimeZone, now),
+            ReminderText.Body(errand.Title, errand.Date, errand.StartTime, group.TimeZone, now),
             new Dictionary<string, string>
             {
-                ["type"] = reminder.Kind == ReminderKind.Task ? "taskReminder" : "eventReminder",
+                ["type"] = "errandReminder",
                 ["groupId"] = reminder.GroupId.ToString(),
-                [reminder.Kind == ReminderKind.Task ? "taskId" : "eventId"] = reminder.ItemId.ToString(),
+                ["errandId"] = reminder.ErrandId.ToString(),
             });
 
         var (sent, failed) = (false, false);
-        foreach (var userId in Recipients(item, group))
+        foreach (var userId in Recipients(errand, group))
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -134,37 +132,11 @@ public sealed class SendReminderHandler(
         return ReminderOutcome.Sent;
     }
 
-    private async Task<Item?> ReadTaskAsync(Reminder reminder, CancellationToken cancellationToken)
-    {
-        var task = await tasks.ReadAsync(reminder.GroupId, reminder.ItemId, cancellationToken);
-        return task is null
-            ? null
-            : new Item(
-                task.Title,
-                task.DueDate,
-                task.DueTime,
-                task.IsDone ? null : task.ReminderAt,
-                task.ReminderSentFor,
-                task.AssigneeId is { } assigneeId ? [assigneeId] : []);
-    }
-
-    private async Task<Item?> ReadEventAsync(Reminder reminder, CancellationToken cancellationToken)
-    {
-        var calendarEvent = await events.ReadAsync(reminder.GroupId, reminder.ItemId, cancellationToken);
-        return calendarEvent is null
-            ? null
-            : new Item(
-                calendarEvent.Title,
-                calendarEvent.StartDate,
-                calendarEvent.StartTime,
-                calendarEvent.ReminderAt,
-                calendarEvent.ReminderSentFor,
-                [.. calendarEvent.Participants.Select(p => p.UserId)]);
-    }
-
     // Members of now. If it was for someone, and they left, it's for nobody: not for everyone
-    private static IEnumerable<Guid> Recipients(Item item, Group group) =>
-        item.For.Count == 0 ? group.Members.Select(m => m.UserId) : item.For.Where(group.IsMember);
+    private static IEnumerable<Guid> Recipients(Errand errand, Group group) =>
+        errand.AssigneeId is { } assigneeId
+            ? group.IsMember(assigneeId) ? [assigneeId] : []
+            : group.Members.Select(m => m.UserId);
 
     private async Task<UserPushResult> SendAsync(
         UserPush push, Guid userId, PushMessage message, Reminder reminder, CancellationToken cancellationToken)
@@ -179,8 +151,8 @@ public sealed class SendReminderHandler(
         {
             // Only the type: a message could echo a push token, a title or a name
             logger.LogWarning(
-                "Sending the reminder of {Kind} {ItemId} of group {GroupId} to user {UserId} failed: {ErrorType}.",
-                reminder.Kind, reminder.ItemId, reminder.GroupId, userId, exception.GetType().Name);
+                "Sending the reminder of errand {ErrandId} of group {GroupId} to user {UserId} failed: {ErrorType}.",
+                reminder.ErrandId, reminder.GroupId, userId, exception.GetType().Name);
             return new UserPushResult([PushOutcome.Failed]);
         }
     }
@@ -196,18 +168,8 @@ public sealed class SendReminderHandler(
         catch (Exception exception)
         {
             logger.LogWarning(
-                "Marking the reminder of {Kind} {ItemId} of group {GroupId} as sent failed: {ErrorType}.",
-                reminder.Kind, reminder.ItemId, reminder.GroupId, exception.GetType().Name);
+                "Marking the reminder of errand {ErrandId} of group {GroupId} as sent failed: {ErrorType}.",
+                reminder.ErrandId, reminder.GroupId, exception.GetType().Name);
         }
     }
-
-    /// <summary>A task or an event, as far as its reminder goes.</summary>
-    /// <param name="For">Empty: everyone in the group.</param>
-    private sealed record Item(
-        string Title,
-        DateOnly? Date,
-        TimeOnly? Time,
-        DateTime? ReminderAt,
-        DateTime? SentFor,
-        IReadOnlyList<Guid> For);
 }

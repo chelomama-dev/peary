@@ -22,8 +22,8 @@ public sealed class AttachmentRequestLimitTests(PearyApiFactory factory)
     {
         var ana = factory.CreateUser("Ana");
         var group = await ana.CreateGroupAsync("Casa");
-        var task = await ana.CreateTaskAsync(group, new { title = "Recibos" });
-        var path = $"/api/groups/{group.GroupId}/tasks/{task.TaskId}/attachments";
+        var task = await ana.CreateErrandAsync(group, new { title = "Recibos" });
+        var path = $"/api/groups/{group.GroupId}/errands/{task.ErrandId}/attachments";
         await using var api = factory.WithWebHostBuilder(_ => { });
         api.UseKestrel(0);
         using var client = api.CreateClient();

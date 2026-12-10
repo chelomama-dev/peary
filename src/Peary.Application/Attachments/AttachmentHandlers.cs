@@ -1,24 +1,24 @@
 using Microsoft.Extensions.Logging;
 using Peary.Application.Common;
 using Peary.Application.Groups;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Domain.Common;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.Application.Attachments;
 
 public sealed class ListAttachmentsHandler(
     GroupContext context,
-    ITaskRepository tasks,
+    IErrandRepository errands,
     IAttachmentRepository attachments,
     IUserRepository users)
 {
-    public async Task<AttachmentListResponse> HandleAsync(Guid taskId, CancellationToken cancellationToken)
+    public async Task<AttachmentListResponse> HandleAsync(Guid errandId, CancellationToken cancellationToken)
     {
-        var task = await tasks.ReadAsync(context.GroupId, taskId, cancellationToken)
-            ?? throw new NotFoundException("Task not found.");
+        var errand = await errands.ReadAsync(context.GroupId, errandId, cancellationToken)
+            ?? throw new NotFoundException("Errand not found.");
 
-        var items = await attachments.ListForTaskAsync(task.GroupId, task.Id, cancellationToken);
+        var items = await attachments.ListForErrandAsync(errand.GroupId, errand.Id, cancellationToken);
         var uploaderIds = items.Select(a => a.UploadedById).OfType<Guid>().ToHashSet();
         var names = await users.GetNamesAsync(uploaderIds, cancellationToken);
 
@@ -30,7 +30,7 @@ public sealed class ListAttachmentsHandler(
                 a.ContentType,
                 a.SizeBytes,
                 a.UploadedById is { } uploadedBy
-                    ? new TaskPersonResponse(uploadedBy, names.GetValueOrDefault(uploadedBy))
+                    ? new ErrandPersonResponse(uploadedBy, names.GetValueOrDefault(uploadedBy))
                     : null,
                 a.UploadedAt)),
         ]);
@@ -39,7 +39,7 @@ public sealed class ListAttachmentsHandler(
 
 public sealed class UploadAttachmentHandler(
     GroupContext context,
-    ITaskRepository tasks,
+    IErrandRepository errands,
     IAttachmentRepository attachments,
     IAttachmentStorage storage,
     IUserRepository users,
@@ -50,18 +50,18 @@ public sealed class UploadAttachmentHandler(
     private const int SniffLength = 12;
 
     public async Task<AttachmentResponse> HandleAsync(
-        Guid taskId,
+        Guid errandId,
         string? rawFileName,
         Stream content,
         CancellationToken cancellationToken)
     {
-        var task = await tasks.GetAsync(context.GroupId, taskId, cancellationToken)
-            ?? throw new NotFoundException("Task not found.");
+        var errand = await errands.GetAsync(context.GroupId, errandId, cancellationToken)
+            ?? throw new NotFoundException("Errand not found.");
 
-        var existingCount = await attachments.CountForTaskAsync(task.GroupId, task.Id, cancellationToken);
-        if (existingCount >= TaskAttachment.MaxPerTask)
+        var existingCount = await attachments.CountForErrandAsync(errand.GroupId, errand.Id, cancellationToken);
+        if (existingCount >= ErrandAttachment.MaxPerErrand)
         {
-            throw new DomainException($"La tarea ya tiene el máximo de {TaskAttachment.MaxPerTask} adjuntos.");
+            throw new DomainException($"El recado ya tiene el máximo de {ErrandAttachment.MaxPerErrand} adjuntos.");
         }
 
         var header = new byte[SniffLength];
@@ -71,12 +71,12 @@ public sealed class UploadAttachmentHandler(
             throw new ValidationException("file", "The file is empty.");
         }
 
-        var contentType = TaskAttachment.DetectContentType(header.AsSpan(0, headerRead))
+        var contentType = ErrandAttachment.DetectContentType(header.AsSpan(0, headerRead))
             ?? throw new ValidationException("file", "Only JPEG, PNG, WebP and PDF files are allowed.");
 
         var attachmentId = Guid.NewGuid();
-        var blobName = TaskAttachment.FormatBlobName(task.GroupId, attachmentId);
-        await using var bounded = new PrefixedBoundedStream(header, headerRead, content, TaskAttachment.MaxSizeBytes);
+        var blobName = ErrandAttachment.FormatBlobName(errand.GroupId, attachmentId);
+        await using var bounded = new PrefixedBoundedStream(header, headerRead, content, ErrandAttachment.MaxSizeBytes);
 
         try
         {
@@ -89,10 +89,10 @@ public sealed class UploadAttachmentHandler(
         }
 
         var uploadedAt = time.UtcNow();
-        var attachment = TaskAttachment.Create(
+        var attachment = ErrandAttachment.Create(
             attachmentId,
-            task.GroupId,
-            task.Id,
+            errand.GroupId,
+            errand.Id,
             rawFileName,
             contentType,
             bounded.TotalBytesRead,
@@ -100,10 +100,10 @@ public sealed class UploadAttachmentHandler(
             uploadedAt);
 
         // Retry the save here: ConflictRetry would run the whole request again, and its body can't be read twice.
-        // Uploads to the same task take turns on its version, one winner at a time, and each lost attempt means another
+        // Uploads to the same errand take turns on its version, one winner at a time, and each lost attempt means another
         // save got in first. So losing once per attachment that fits, plus one try, always ends in a saved row or in
-        // a full task, however many upload at once: no waiting needed.
-        const int maxSaveAttempts = TaskAttachment.MaxPerTask + 1;
+        // a full errand, however many upload at once: no waiting needed.
+        const int maxSaveAttempts = ErrandAttachment.MaxPerErrand + 1;
         for (var attempt = 1; ; attempt++)
         {
             attachments.Add(attachment);
@@ -115,18 +115,18 @@ public sealed class UploadAttachmentHandler(
             catch (SaveConflictException exception)
             {
                 unitOfWork.DiscardChanges();
-                var reloadedTask = await tasks.GetAsync(context.GroupId, taskId, cancellationToken);
-                if (reloadedTask is null)
+                var reloadedErrand = await errands.GetAsync(context.GroupId, errandId, cancellationToken);
+                if (reloadedErrand is null)
                 {
                     await BestEffortDeleteBlobAsync(blobName);
-                    throw new NotFoundException("Task not found.");
+                    throw new NotFoundException("Errand not found.");
                 }
 
-                var currentCount = await attachments.CountForTaskAsync(reloadedTask.GroupId, reloadedTask.Id, cancellationToken);
-                if (currentCount >= TaskAttachment.MaxPerTask)
+                var currentCount = await attachments.CountForErrandAsync(reloadedErrand.GroupId, reloadedErrand.Id, cancellationToken);
+                if (currentCount >= ErrandAttachment.MaxPerErrand)
                 {
                     await BestEffortDeleteBlobAsync(blobName);
-                    throw new DomainException($"La tarea ya tiene el máximo de {TaskAttachment.MaxPerTask} adjuntos.");
+                    throw new DomainException($"El recado ya tiene el máximo de {ErrandAttachment.MaxPerErrand} adjuntos.");
                 }
 
                 if (attempt >= maxSaveAttempts)
@@ -148,7 +148,7 @@ public sealed class UploadAttachmentHandler(
             attachment.FileName,
             attachment.ContentType,
             attachment.SizeBytes,
-            new TaskPersonResponse(context.UserId, names.GetValueOrDefault(context.UserId)),
+            new ErrandPersonResponse(context.UserId, names.GetValueOrDefault(context.UserId)),
             attachment.UploadedAt);
     }
 
@@ -190,9 +190,9 @@ public sealed class DownloadAttachmentHandler(
     IAttachmentStorage storage)
 {
     public async Task<AttachmentDownload> HandleAsync(
-        Guid taskId, Guid attachmentId, CancellationToken cancellationToken)
+        Guid errandId, Guid attachmentId, CancellationToken cancellationToken)
     {
-        var attachment = await attachments.FindAsync(context.GroupId, taskId, attachmentId, cancellationToken)
+        var attachment = await attachments.FindAsync(context.GroupId, errandId, attachmentId, cancellationToken)
             ?? throw new NotFoundException("Attachment not found.");
 
         var stream = await storage.OpenReadAsync(attachment.BlobName, cancellationToken)
@@ -209,9 +209,9 @@ public sealed class DeleteAttachmentHandler(
     IUnitOfWork unitOfWork,
     ILogger<DeleteAttachmentHandler> logger)
 {
-    public async Task HandleAsync(Guid taskId, Guid attachmentId, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid errandId, Guid attachmentId, CancellationToken cancellationToken)
     {
-        var attachment = await attachments.FindAsync(context.GroupId, taskId, attachmentId, cancellationToken)
+        var attachment = await attachments.FindAsync(context.GroupId, errandId, attachmentId, cancellationToken)
             ?? throw new NotFoundException("Attachment not found.");
 
         attachments.Remove(attachment);
@@ -248,7 +248,7 @@ public sealed class SweepOrphanBlobsHandler(
 
         await foreach (var blobName in storage.ListBlobsOlderThanAsync(cutoff, cancellationToken))
         {
-            if (!TaskAttachment.TryParseBlobName(blobName, out _, out var attachmentId))
+            if (!ErrandAttachment.TryParseBlobName(blobName, out _, out var attachmentId))
             {
                 continue;
             }

@@ -197,7 +197,7 @@ public class ReminderWorkerTests(PearyApiFactory factory)
     }
 
     private static Reminder SomeReminder() =>
-        new(ReminderKind.Task, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow);
+        new(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow);
 
     private static async Task UntilAsync(Func<bool> condition)
     {
@@ -218,16 +218,16 @@ public class ReminderWorkerTests(PearyApiFactory factory)
         (await ana.Client.PutAsJsonAsync(
             $"/api/me/devices/{Guid.NewGuid()}", new { platform = "android", pushToken = token }))
             .EnsureSuccessStatusCode();
-        var task = await ana.CreateTaskAsync(
-            group, new { title = "Dentista", dueDate = "2090-06-01", dueTime = "17:30", reminderMinutesBefore = 60 });
+        var task = await ana.CreateErrandAsync(
+            group, new { title = "Dentista", date = "2090-06-01", startTime = "17:30", reminder = "hour1" });
         var at = DateTime.UtcNow.AddSeconds(-20);
-        await factory.WithDbAsync(db => db.Tasks.Where(t => t.Id == task.TaskId)
+        await factory.WithDbAsync(db => db.Errands.Where(t => t.Id == task.ErrandId)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.ReminderAt, at)));
-        return (token, new Reminder(ReminderKind.Task, group.GroupId, task.TaskId, at));
+        return (token, new Reminder(group.GroupId, task.ErrandId, at));
     }
 
     private Task<DateTime?> SentForAsync(Reminder reminder) => factory.WithDbAsync(db =>
-        db.Tasks.Where(t => t.Id == reminder.ItemId).Select(t => t.ReminderSentFor).SingleAsync());
+        db.Errands.Where(t => t.Id == reminder.ErrandId).Select(t => t.ReminderSentFor).SingleAsync());
 
     private sealed class FakeClient : ServiceBusClient
     {

@@ -19,8 +19,7 @@ namespace Peary.Application.Users;
 public sealed class DeleteAccountHandler(
     ICurrentUser currentUser,
     IGroupRepository groups,
-    ITaskRepository tasks,
-    IEventRepository events,
+    IErrandRepository errands,
     IAccountRepository accounts,
     IUnitOfWork unitOfWork,
     TimeProvider time)
@@ -43,12 +42,12 @@ public sealed class DeleteAccountHandler(
 
             if (group.RemoveDeletedAccount(userId))
             {
-                // Its tasks, events, invitations and attachment rows go with it (cascade); the blobs, with the sweeper
+                // Its errands, invitations and attachment rows go with it (cascade); the blobs, with the sweeper
                 groups.Remove(group);
             }
             else
             {
-                await GroupDeparture.LeaveAsync(group.Id, userId, tasks, events, now, cancellationToken);
+                await GroupDeparture.LeaveAsync(group.Id, userId, errands, now, cancellationToken);
             }
         }
 

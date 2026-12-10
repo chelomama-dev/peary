@@ -2,26 +2,26 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Peary.Application.Common;
 using Peary.Application.Notifications;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Domain.Devices;
 using Peary.Domain.Groups;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 
 namespace Peary.UnitTests.Application;
 
-public class TaskPushNotifierTests
+public class ErrandPushNotifierTests
 {
     private static readonly DateTime Now = new(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);
 
     private readonly FakeStore _store = new();
     private readonly FakePushSender _sender = new();
-    private readonly RecordingLogger<TaskPushNotifier> _logger = new();
+    private readonly RecordingLogger<ErrandPushNotifier> _logger = new();
     private readonly Guid _lucia = Guid.NewGuid();
     private readonly Guid _pablo = Guid.NewGuid();
     private readonly Group _group;
 
-    public TaskPushNotifierTests()
+    public ErrandPushNotifierTests()
     {
         _group = Group.Create("Casa", "Europe/Madrid", _lucia, Now);
         _group.AddMember(_pablo, Now);
@@ -47,9 +47,9 @@ public class TaskPushNotifierTests
         Assert.Equal(
             new Dictionary<string, string>
             {
-                ["type"] = "taskAssigned",
+                ["type"] = "errandAssigned",
                 ["groupId"] = _group.Id.ToString(),
-                ["taskId"] = task.Id.ToString(),
+                ["errandId"] = task.Id.ToString(),
             },
             sent.Message.Data);
     }
@@ -82,7 +82,7 @@ public class TaskPushNotifierTests
     }
 
     [Fact]
-    public async Task NothingIsSent_ForATaskNobodyElseGotAssigned()
+    public async Task NothingIsSent_ForAnErrandNobodyElseGotAssigned()
     {
         AddDevice(_lucia, "lucia-phone");
 
@@ -179,7 +179,7 @@ public class TaskPushNotifierTests
     {
         AddDevice(_pablo, "pablo-phone");
 
-        await NewNotifier().TaskAssignedAsync(TaskFor(_pablo), _lucia, new CancellationToken(canceled: true));
+        await NewNotifier().ErrandAssignedAsync(TaskFor(_pablo), _lucia, new CancellationToken(canceled: true));
 
         Assert.Single(_sender.Sent);
         Assert.False(_sender.ReceivedToken.IsCancellationRequested);
@@ -192,23 +192,25 @@ public class TaskPushNotifierTests
         return device;
     }
 
-    private TaskItem TaskFor(Guid? assignee) => TaskItem.Create(
+    private Errand TaskFor(Guid? assignee) => Errand.Create(
         _group.Id,
-        new TaskDetails("Recoger la secadora", null, assignee, null, null, TaskRecurrence.None, null),
+        new ErrandDetails(
+            "Recoger la secadora", ErrandCategory.Home, null, assignee, new DateOnly(2026, 12, 1), null, null, null,
+            ErrandRecurrence.None, ErrandReminder.None),
         _lucia,
         Now);
 
-    private TaskPushNotifier NewNotifier(TimeSpan? timeout = null)
+    private ErrandPushNotifier NewNotifier(TimeSpan? timeout = null)
     {
         var push = new UserPush(_store, _sender, NullLogger<UserPush>.Instance);
         return timeout is { } value
-            ? new TaskPushNotifier(_store, _store, push, _logger) { Timeout = value }
-            : new TaskPushNotifier(_store, _store, push, _logger);
+            ? new ErrandPushNotifier(_store, _store, push, _logger) { Timeout = value }
+            : new ErrandPushNotifier(_store, _store, push, _logger);
     }
 
     /// <summary>Lucía assigns it.</summary>
-    private Task NotifyAsync(TaskItem task, TimeSpan? timeout = null) =>
-        NewNotifier(timeout).TaskAssignedAsync(task, _lucia, CancellationToken.None);
+    private Task NotifyAsync(Errand task, TimeSpan? timeout = null) =>
+        NewNotifier(timeout).ErrandAssignedAsync(task, _lucia, CancellationToken.None);
 }
 
 internal sealed class FakePushSender : IPushSender

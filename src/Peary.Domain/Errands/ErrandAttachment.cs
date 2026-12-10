@@ -1,15 +1,15 @@
 using Peary.Domain.Common;
 
-namespace Peary.Domain.Tasks;
+namespace Peary.Domain.Errands;
 
 /// <summary>
-/// A photo or PDF attached to a task (ADR 0006). Its bytes live in private Blob Storage under
+/// A photo or PDF attached to an errand (ADR 0006). Its bytes live in private Blob Storage under
 /// <see cref="BlobName"/>, never under the original file name.
 /// </summary>
-public sealed class TaskAttachment
+public sealed class ErrandAttachment
 {
     public const int MaxSizeBytes = 10 * 1024 * 1024;
-    public const int MaxPerTask = 10;
+    public const int MaxPerErrand = 10;
     public const int MaxFileNameLength = 200;
 
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -18,7 +18,7 @@ public sealed class TaskAttachment
 
     public Guid GroupId { get; private set; }
 
-    public Guid TaskId { get; private set; }
+    public Guid ErrandId { get; private set; }
 
     public string FileName { get; private set; } = string.Empty;
 
@@ -33,14 +33,14 @@ public sealed class TaskAttachment
 
     public string BlobName => FormatBlobName(GroupId, Id);
 
-    private TaskAttachment()
+    private ErrandAttachment()
     {
     }
 
-    public static TaskAttachment Create(
+    public static ErrandAttachment Create(
         Guid id,
         Guid groupId,
-        Guid taskId,
+        Guid errandId,
         string? rawFileName,
         string contentType,
         long sizeBytes,
@@ -57,11 +57,11 @@ public sealed class TaskAttachment
             throw new DomainException("Tipo de archivo no permitido.");
         }
 
-        return new TaskAttachment
+        return new ErrandAttachment
         {
             Id = id,
             GroupId = groupId,
-            TaskId = taskId,
+            ErrandId = errandId,
             FileName = SanitizeFileName(rawFileName, contentType),
             ContentType = contentType,
             SizeBytes = sizeBytes,
