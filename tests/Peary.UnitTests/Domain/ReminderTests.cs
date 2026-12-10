@@ -1,10 +1,9 @@
-using Peary.Domain.Events;
 using Peary.Domain.Reminders;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.UnitTests.Domain;
 
-/// <summary>When a reminder rings (ADR 0005): the instant, and what keeps or changes it on tasks and events.</summary>
+/// <summary>When a reminder rings (ADR 0005): the instant, and what keeps or changes it on errands.</summary>
 public class ReminderTests
 {
     private const string Madrid = "Europe/Madrid";
@@ -56,97 +55,138 @@ public class ReminderTests
         Assert.Throws<ArgumentException>(() => ReminderInstant.Of(Friday, HalfPastFive, 0, "Romance Standard Time"));
 
     [Fact]
-    public void Task_HasAnInstant_OnlyWithAReminder()
+    public void Errand_HasAnInstant_OnlyWithAReminder()
     {
-        Assert.Equal(Utc(27, 15, 30), NewTask(reminder: 60).ReminderAt);
-        Assert.Null(TaskItem.Create(GroupId, TaskDetails(null), Ana, Now).ReminderAt);
+        Assert.Equal(Utc(27, 15, 30), NewErrand(ErrandReminder.Hour1).ReminderAt);
+        Assert.Null(Errand.Create(GroupId, Details(ErrandReminder.None), Ana, Now).ReminderAt);
     }
 
-    // Loud: forgetting the zone must not save a task whose reminder never rings
+    [Theory]
+    [InlineData(ErrandReminder.AtStart, "2026-11-27T16:30:00Z")]
+    [InlineData(ErrandReminder.Minutes30, "2026-11-27T16:00:00Z")]
+    [InlineData(ErrandReminder.Hour1, "2026-11-27T15:30:00Z")]
+    [InlineData(ErrandReminder.Hours2, "2026-11-27T14:30:00Z")]
+    [InlineData(ErrandReminder.DayBefore, "2026-11-26T16:30:00Z")]
+    public void Errand_WithATime_RingsThatLongBeforeIt(ErrandReminder reminder, string expected) =>
+        Assert.Equal(DateTimeOffset.Parse(expected).UtcDateTime, NewErrand(reminder).ReminderAt);
+
+    // The minutes are real ones: 24 hours before 17:30 on the day the clocks go back is 18:30 local the day before
     [Fact]
-    public void AReminderWithoutTheZone_Throws()
+    public void Errand_ADayBefore_Is24Hours_AcrossTheChangeOfHour()
     {
-        Assert.Throws<ArgumentNullException>(() => TaskItem.Create(GroupId, TaskDetails(60), Ana, Now));
-        Assert.Throws<ArgumentNullException>(() => CalendarEvent.Create(GroupId, EventDetails(60), Ana, Now));
-
-        var task = NewTask(60);
-        Assert.Throws<ArgumentNullException>(() => task.Change(TaskDetails(30), Now));
-    }
-
-    [Fact]
-    public void Task_ChangingTheDateTheTimeOrTheReminder_MovesIt_AndRemovingAnyClearsIt()
-    {
-        var task = NewTask(60);
-
-        task.Change(task.Details with { DueDate = Friday.AddDays(1) }, Now, Madrid);
-        Assert.Equal(Utc(28, 15, 30), task.ReminderAt);
-        task.Change(task.Details with { DueTime = new TimeOnly(18, 0) }, Now, Madrid);
-        Assert.Equal(Utc(28, 16, 0), task.ReminderAt);
-        task.Change(task.Details with { ReminderMinutesBefore = 0 }, Now, Madrid);
-        Assert.Equal(Utc(28, 17, 0), task.ReminderAt);
-        task.Change(task.Details with { ReminderMinutesBefore = null }, Now, Madrid);
-        Assert.Null(task.ReminderAt);
-
-        task.Change(TaskDetails(60), Now, Madrid);
-        task.Change(task.Details with { DueTime = null, ReminderMinutesBefore = null }, Now);
-        Assert.Null(task.ReminderAt);
-        task.Change(TaskDetails(60), Now, Madrid);
-        task.Change(task.Details with { DueDate = null, DueTime = null, ReminderMinutesBefore = null }, Now);
-        Assert.Null(task.ReminderAt);
-    }
-
-    [Fact]
-    public void Task_Completed_HasNone_AndReopeningBringsItBack_InTheZoneOfThen()
-    {
-        var task = NewTask(60);
-
-        task.Complete(Ana, Now, Today);
-        Assert.Null(task.ReminderAt);
-
-        // The zone changed while it was done
-        task.Reopen(Now, "Atlantic/Canary");
-        Assert.Equal(Utc(27, 16, 30), task.ReminderAt);
-
-        task.Complete(Ana, Now, Today);
-        Assert.Throws<ArgumentNullException>(() => task.Reopen(Now));
-        Assert.True(task.IsDone);
-    }
-
-    [Fact]
-    public void Task_TheNextOfASeries_HasItsOwn_AcrossTheChangeOfHour()
-    {
-        var task = TaskItem.Create(
+        var errand = Errand.Create(
             GroupId,
-            new TaskDetails("Regar", null, null, new DateOnly(2026, 10, 24), HalfPastFive, TaskRecurrence.Daily, 30),
+            Details(ErrandReminder.DayBefore) with { Date = new DateOnly(2026, 10, 25) },
             Ana,
             Now,
             Madrid);
-        Assert.Equal(new DateTime(2026, 10, 24, 15, 0, 0, DateTimeKind.Utc), task.ReminderAt);
 
-        var next = task.Complete(Ana, Now, new DateOnly(2026, 10, 24), Madrid)!;
+        Assert.Equal(new DateTime(2026, 10, 24, 16, 30, 0, DateTimeKind.Utc), errand.ReminderAt);
+    }
+
+    [Theory]
+    [InlineData(Madrid, "2026-11-26T19:00:00Z")] // winter, +1
+    [InlineData("Atlantic/Canary", "2026-11-26T20:00:00Z")]
+    [InlineData("America/New_York", "2026-11-27T01:00:00Z")]
+    public void Errand_ForTheWholeDay_RingsAt20TheDayBefore_InTheGroupsZone(string timeZone, string expected)
+    {
+        var errand = Errand.Create(
+            GroupId, Details(ErrandReminder.DayBefore) with { StartTime = null }, Ana, Now, timeZone);
+
+        Assert.Equal(DateTimeOffset.Parse(expected).UtcDateTime, errand.ReminderAt);
+    }
+
+    // Loud: forgetting the zone must not save an errand whose reminder never rings
+    [Fact]
+    public void AReminderWithoutTheZone_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => Errand.Create(GroupId, Details(ErrandReminder.Hour1), Ana, Now));
+        Assert.Throws<ArgumentNullException>(
+            () => Errand.Create(GroupId, Details(ErrandReminder.DayBefore) with { StartTime = null }, Ana, Now));
+
+        var errand = NewErrand(ErrandReminder.Hour1);
+        Assert.Throws<ArgumentNullException>(() => errand.Change(Details(ErrandReminder.Minutes30), Now));
+    }
+
+    [Fact]
+    public void Errand_ChangingTheDateTheTimeOrTheReminder_MovesIt_AndRemovingItClearsIt()
+    {
+        var errand = NewErrand(ErrandReminder.Hour1);
+
+        errand.Change(errand.Details with { Date = Friday.AddDays(1) }, Now, Madrid);
+        Assert.Equal(Utc(28, 15, 30), errand.ReminderAt);
+        errand.Change(errand.Details with { StartTime = new TimeOnly(18, 0) }, Now, Madrid);
+        Assert.Equal(Utc(28, 16, 0), errand.ReminderAt);
+        errand.Change(errand.Details with { Reminder = ErrandReminder.AtStart }, Now, Madrid);
+        Assert.Equal(Utc(28, 17, 0), errand.ReminderAt);
+        errand.Change(errand.Details with { Reminder = ErrandReminder.DayBefore, StartTime = null }, Now, Madrid);
+        Assert.Equal(Utc(27, 19, 0), errand.ReminderAt);
+        errand.Change(errand.Details with { Reminder = ErrandReminder.None }, Now, Madrid);
+        Assert.Null(errand.ReminderAt);
+
+        errand.Change(Details(ErrandReminder.Hour1), Now, Madrid);
+        errand.Change(errand.Details with { StartTime = null, Reminder = ErrandReminder.None }, Now);
+        Assert.Null(errand.ReminderAt);
+    }
+
+    [Fact]
+    public void Errand_Completed_HasNone_AndReopeningBringsItBack_InTheZoneOfThen()
+    {
+        var errand = NewErrand(ErrandReminder.Hour1);
+
+        errand.Complete(Ana, Now, Today);
+        Assert.Null(errand.ReminderAt);
+
+        // The zone changed while it was done
+        errand.Reopen(Now, "Atlantic/Canary");
+        Assert.Equal(Utc(27, 16, 30), errand.ReminderAt);
+
+        errand.Complete(Ana, Now, Today);
+        Assert.Throws<ArgumentNullException>(() => errand.Reopen(Now));
+        Assert.True(errand.IsDone);
+    }
+
+    [Fact]
+    public void Errand_TheNextOfASeries_HasItsOwn_AcrossTheChangeOfHour()
+    {
+        var errand = Errand.Create(
+            GroupId,
+            Details(ErrandReminder.Minutes30) with
+            {
+                Date = new DateOnly(2026, 10, 24), Recurrence = ErrandRecurrence.Daily,
+            },
+            Ana,
+            Now,
+            Madrid);
+        Assert.Equal(new DateTime(2026, 10, 24, 15, 0, 0, DateTimeKind.Utc), errand.ReminderAt);
+
+        var next = errand.Complete(Ana, Now, new DateOnly(2026, 10, 24), Madrid)!;
 
         Assert.Equal(new DateTime(2026, 10, 25, 16, 0, 0, DateTimeKind.Utc), next.ReminderAt);
-        Assert.Null(task.ReminderAt);
+        Assert.Null(errand.ReminderAt);
     }
 
     [Fact]
-    public void Task_TheNextOfASeries_NeedsTheZone_AndNothingChangesWithoutIt()
+    public void Errand_TheNextOfASeries_NeedsTheZone_AndNothingChangesWithoutIt()
     {
-        var task = TaskItem.Create(
+        var errand = Errand.Create(
             GroupId,
-            new TaskDetails("Regar", null, null, Friday, HalfPastFive, TaskRecurrence.Daily, 30), Ana, Now, Madrid);
+            Details(ErrandReminder.Minutes30) with { Recurrence = ErrandRecurrence.Daily },
+            Ana,
+            Now,
+            Madrid);
 
-        Assert.Throws<ArgumentNullException>(() => task.Complete(Ana, Now, Today));
+        Assert.Throws<ArgumentNullException>(() => errand.Complete(Ana, Now, Today));
 
-        Assert.False(task.IsDone);
-        Assert.Null(task.NextTaskId);
+        Assert.False(errand.IsDone);
+        Assert.Null(errand.NextErrandId);
     }
 
     [Fact]
-    public void Task_AChangeOfTheGroupsZone_MovesIt_UnlessItIsDone_AndIsNotAnEdit()
+    public void Errand_AChangeOfTheGroupsZone_MovesIt_UnlessItIsDone_AndIsNotAnEdit()
     {
-        var open = NewTask(60);
-        var done = NewTask(60);
+        var open = NewErrand(ErrandReminder.Hour1);
+        var done = NewErrand(ErrandReminder.Hour1);
         done.Complete(Ana, Now, Today);
 
         open.RecomputeReminder("Atlantic/Canary");
@@ -157,33 +197,13 @@ public class ReminderTests
         Assert.Null(done.ReminderAt);
     }
 
-    [Fact]
-    public void Event_HasAnInstantFromItsStart_ThatMovesAndClears()
-    {
-        var calendarEvent = CalendarEvent.Create(GroupId, EventDetails(60), Ana, Now, Madrid);
-        Assert.Equal(Utc(27, 15, 30), calendarEvent.ReminderAt);
-
-        calendarEvent.Change(calendarEvent.Details with { StartTime = new TimeOnly(17, 0) }, Now, Madrid);
-        Assert.Equal(Utc(27, 15, 0), calendarEvent.ReminderAt);
-
-        calendarEvent.RecomputeReminder("Atlantic/Canary");
-        Assert.Equal(Utc(27, 16, 0), calendarEvent.ReminderAt);
-
-        calendarEvent.Change(
-            calendarEvent.Details with { StartTime = null, EndTime = null, ReminderMinutesBefore = null }, Now);
-        Assert.Null(calendarEvent.ReminderAt);
-        calendarEvent.RecomputeReminder(Madrid);
-        Assert.Null(calendarEvent.ReminderAt);
-    }
-
     private static DateTime Utc(int day, int hour, int minute) =>
         new(2026, 11, day, hour, minute, 0, DateTimeKind.Utc);
 
-    private static TaskItem NewTask(int reminder) => TaskItem.Create(GroupId, TaskDetails(reminder), Ana, Now, Madrid);
+    private static Errand NewErrand(ErrandReminder reminder) =>
+        Errand.Create(GroupId, Details(reminder), Ana, Now, Madrid);
 
-    private static TaskDetails TaskDetails(int? reminder) =>
-        new("Dentista", null, null, Friday, HalfPastFive, TaskRecurrence.None, reminder);
-
-    private static CalendarEventDetails EventDetails(int? reminder) =>
-        new("Tutoría", null, null, Friday, HalfPastFive, Friday, new TimeOnly(18, 0), [], reminder);
+    private static ErrandDetails Details(ErrandReminder reminder) =>
+        new("Dentista", ErrandCategory.Health, null, null, Friday, HalfPastFive, null, null, ErrandRecurrence.None,
+            reminder);
 }
