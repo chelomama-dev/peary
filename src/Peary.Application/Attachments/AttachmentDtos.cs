@@ -1,4 +1,4 @@
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 
 namespace Peary.Application.Attachments;
 
@@ -9,7 +9,7 @@ public sealed record AttachmentResponse(
     string ContentType,
     long SizeBytes,
     /// <summary>Null once the uploader's account was deleted (ADR 0007).</summary>
-    TaskPersonResponse? UploadedBy,
+    ErrandPersonResponse? UploadedBy,
     DateTime UploadedAt);
 
 public sealed record AttachmentListResponse(IReadOnlyList<AttachmentResponse> Items);

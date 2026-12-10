@@ -1,64 +1,76 @@
 using Peary.Application.Common;
+using Peary.Domain.Errands;
 using Peary.Domain.Groups;
-using Peary.Domain.Tasks;
 
-namespace Peary.Application.Tasks;
+namespace Peary.Application.Errands;
 
 /// <summary>
 /// The fields of a create or PATCH body, as sent. Values are strings so a malformed one is a 400 with an
 /// <c>errors</c> entry for its field instead of a body that doesn't bind.
 /// </summary>
-internal sealed record TaskFields(
+internal sealed record ErrandFields(
     Optional<string?> Title,
+    Optional<string?> Category,
     Optional<string?> Notes,
     Optional<string?> AssigneeId,
-    Optional<string?> DueDate,
-    Optional<string?> DueTime,
+    Optional<string?> Date,
+    Optional<string?> StartTime,
+    Optional<string?> EndTime,
+    Optional<string?> Location,
     Optional<string?> Recurrence,
-    Optional<int?> ReminderMinutesBefore)
+    Optional<string?> Reminder)
 {
-    private static readonly TaskDetails Empty = new(string.Empty, null, null, null, null, TaskRecurrence.None, null);
-
     /// <summary>It sets an assignee (not only clears it): checking them needs the group's members.</summary>
     public bool AssignsSomeone => AssigneeId is { IsSet: true, Value: not null };
 
-    /// <summary>It sets a reminder (not only clears it): its instant needs the group's time zone.</summary>
-    public bool SetsReminder => ReminderMinutesBefore is { IsSet: true, Value: not null };
+    /// <summary>It sets a reminder (not only leaves or removes it): its instant needs the group's time zone.</summary>
+    public bool SetsReminder => Reminder.Value is not null && Reminder.Value != ErrandContract.ToContract(ErrandReminder.None);
 
     /// <summary>
-    /// The task's details once these fields are applied on top of <paramref name="current"/> (null for a new task),
-    /// checked as a whole: e.g. clearing the date of a task with a time is an error on <c>dueTime</c>.
+    /// The errand's details once these fields are applied on top of <paramref name="current"/> (null for a new
+    /// errand), checked as a whole: e.g. clearing the start time of an errand with an end time is an error on
+    /// <c>endTime</c>. Nothing is cleared for the caller.
     /// </summary>
     /// <param name="group">
-    /// The task's group: a new assignee must be one of its members. Only needed when <see cref="AssignsSomeone"/>.
+    /// The errand's group: a new assignee must be one of its members. Only needed when <see cref="AssignsSomeone"/>.
     /// </param>
     /// <exception cref="ValidationException">With every error at once, by contract field name.</exception>
-    public TaskDetails Resolve(TaskDetails? current, Group? group)
+    public ErrandDetails Resolve(ErrandDetails? current, Group? group)
     {
         var validation = new Validation();
-        var details = current ?? Empty;
+        var creating = current is null;
 
-        // Title and recurrence aren't nullable: null means "not sent" in a PATCH, as in the group's PATCH
-        var title = Title.Value ?? details.Title;
-        if (current is null && Title.Value is null)
-        {
-            validation.Check(false, "title", "The title is required.");
-        }
-        else
+        // Title, category, date, recurrence and reminder aren't nullable: null means "not sent" in a PATCH
+        var title = Title.Value ?? current?.Title ?? string.Empty;
+        if (validation.Required(creating, Title.Value, "title"))
         {
             validation.Check(
-                title.Trim().Length is > 0 and <= TaskItem.TitleMaxLength,
+                title.Trim().Length is > 0 and <= Errand.TitleMaxLength,
                 "title",
-                $"The title has 1 to {TaskItem.TitleMaxLength} characters.");
+                $"The title has 1 to {Errand.TitleMaxLength} characters.");
         }
 
-        var notes = Notes.Or(details.Notes);
-        validation.Check(
-            notes is null || notes.Trim().Length <= TaskItem.NotesMaxLength,
-            "notes",
-            $"The notes have up to {TaskItem.NotesMaxLength} characters.");
+        var category = current?.Category ?? ErrandCategory.Other;
+        if (Category.Value is not null)
+        {
+            var parsed = ErrandContract.ParseCategory(Category.Value);
+            validation.Check(parsed is not null, "category", $"The category must be {ErrandContract.CategoryList}.");
+            category = parsed ?? category;
+        }
 
-        var assigneeId = details.AssigneeId;
+        var notes = Notes.Or(current?.Notes);
+        validation.Check(
+            notes is null || notes.Trim().Length <= Errand.NotesMaxLength,
+            "notes",
+            $"The notes have up to {Errand.NotesMaxLength} characters.");
+
+        var location = Location.Or(current?.Location);
+        validation.Check(
+            location is null || location.Trim().Length <= Errand.LocationMaxLength,
+            "location",
+            $"The location has up to {Errand.LocationMaxLength} characters.");
+
+        var assigneeId = current?.AssigneeId;
         if (AssigneeId.IsSet)
         {
             assigneeId = null;
@@ -75,76 +87,61 @@ internal sealed record TaskFields(
             }
         }
 
-        var dueDate = details.DueDate;
-        var dueDateValid = true;
-        if (DueDate.IsSet)
+        var date = current?.Date ?? default;
+        if (validation.Required(creating, Date.Value, "date") && Date.Value is not null)
         {
-            dueDate = null;
-            if (DueDate.Value is not null)
+            var parsedValid = ErrandContract.TryParseDate(Date.Value, out var parsed);
+            validation.Check(parsedValid, "date", "The date must be a date such as '2026-11-28'.");
+            if (parsedValid)
             {
-                var parsedValid = TaskContract.TryParseDate(DueDate.Value, out var parsed);
-                validation.Check(parsedValid, "dueDate", "The due date must be a date such as '2026-11-28'.");
-                dueDateValid = parsedValid && parsed >= TaskItem.MinDueDate && parsed <= TaskItem.MaxDueDate;
-                if (parsedValid)
-                {
-                    validation.Check(
-                        dueDateValid,
-                        "dueDate",
-                        $"The due date must be between {TaskContract.Format(TaskItem.MinDueDate)} and "
-                        + $"{TaskContract.Format(TaskItem.MaxDueDate)}.");
-                }
-
-                dueDate = dueDateValid ? parsed : null;
+                validation.Check(
+                    parsed >= Errand.MinDate && parsed <= Errand.MaxDate,
+                    "date",
+                    $"The date must be between {ErrandContract.Format(Errand.MinDate)} and "
+                    + $"{ErrandContract.Format(Errand.MaxDate)}.");
+                date = parsed;
             }
         }
 
-        var dueTime = details.DueTime;
-        var dueTimeValid = true;
-        if (DueTime.IsSet)
-        {
-            dueTime = null;
-            if (DueTime.Value is not null)
-            {
-                dueTimeValid = TaskContract.TryParseTime(DueTime.Value, out var parsed);
-                validation.Check(dueTimeValid, "dueTime", "The due time must be a time of day such as '17:30'.");
-                dueTime = dueTimeValid ? parsed : null;
-            }
-        }
+        var (startTime, startTimeValid) = validation.CheckTime(StartTime, current?.StartTime, "startTime");
+        var (endTime, endTimeValid) = validation.CheckTime(EndTime, current?.EndTime, "endTime");
 
-        var recurrence = details.Recurrence;
-        var recurrenceValid = true;
+        var recurrence = current?.Recurrence ?? ErrandRecurrence.None;
         if (Recurrence.Value is not null)
         {
-            var parsed = TaskContract.ParseRecurrence(Recurrence.Value);
-            recurrenceValid = parsed is not null;
+            var parsed = ErrandContract.ParseRecurrence(Recurrence.Value);
             validation.Check(
-                recurrenceValid, "recurrence", "The recurrence must be 'none', 'daily', 'weekly' or 'monthly'.");
+                parsed is not null, "recurrence", $"The recurrence must be {ErrandContract.RecurrenceList}.");
             recurrence = parsed ?? recurrence;
         }
 
-        var reminder = ReminderMinutesBefore.Or(details.ReminderMinutesBefore);
-        validation.Check(
-            reminder is null or (>= 0 and <= TaskItem.ReminderMaxMinutes),
-            "reminderMinutesBefore",
-            $"The reminder is 0 to {TaskItem.ReminderMaxMinutes} minutes before the due time.");
+        var reminder = current?.Reminder ?? ErrandReminder.None;
+        var reminderValid = true;
+        if (Reminder.Value is not null)
+        {
+            var parsed = ErrandContract.ParseReminder(Reminder.Value);
+            reminderValid = validation.Passes(
+                parsed is not null, "reminder", $"The reminder must be {ErrandContract.ReminderList}.");
+            reminder = parsed ?? reminder;
+        }
 
         // Rules between fields, only when the fields themselves are fine (one error per mistake)
-        if (dueDateValid && dueTimeValid)
+        if (startTimeValid && endTimeValid && endTime is { } end)
         {
-            validation.Check(dueTime is null || dueDate is not null, "dueTime", "A due time needs a due date.");
+            validation.Check(startTime is not null, "endTime", "An end time needs a start time.");
+            validation.Check(startTime is not { } start || end > start, "endTime", "The end time comes after the start time.");
         }
-        if (dueDateValid && recurrenceValid)
+
+        if (startTimeValid && reminderValid)
         {
             validation.Check(
-                recurrence == TaskRecurrence.None || dueDate is not null, "recurrence", "A repeating task needs a due date.");
-        }
-        if (dueTimeValid)
-        {
-            validation.Check(
-                reminder is null || dueTime is not null, "reminderMinutesBefore", "A reminder needs a due time.");
+                ErrandReminders.IsAllowed(reminder, startTime is not null),
+                "reminder",
+                "A whole-day errand (with no start time) can only be reminded 'dayBefore', or not at all.");
         }
 
         validation.ThrowIfInvalid();
-        return new TaskDetails(title, notes, assigneeId, dueDate, dueTime, recurrence, reminder);
+        return new ErrandDetails(
+            title, category, notes, assigneeId, date, startTime, endTime, location, recurrence, reminder);
     }
 }

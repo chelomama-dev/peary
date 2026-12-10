@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Peary.Application.Common;
 using Peary.Application.Reminders;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.UnitTests.Application;
 
@@ -23,7 +23,7 @@ public class ReminderSchedulerTests
         await NewScheduler().ScheduleAsync([Reminder.ToSchedule(task)]);
 
         var at = new DateTime(2026, 11, 27, 16, 30, 0, DateTimeKind.Utc);
-        Assert.Equal([new Reminder(ReminderKind.Task, GroupId, task.Id, at)], _queue.Scheduled);
+        Assert.Equal([new Reminder(GroupId, task.Id, at)], _queue.Scheduled);
         Assert.Equal(at, task.ReminderScheduledFor);
         Assert.Null(Reminder.ToSchedule(task));
         Assert.False(RepairIsRequested());
@@ -51,7 +51,7 @@ public class ReminderSchedulerTests
     {
         var failing = AddTask(new TimeOnly(17, 30));
         var other = AddTask(new TimeOnly(18, 0));
-        _queue.FailFor = r => r.ItemId != failing.Id
+        _queue.FailFor = r => r.ErrandId != failing.Id
             ? null
             : type == typeof(SaveConflictException)
                 ? new SaveConflictException("Dentista", new InvalidOperationException())
@@ -89,15 +89,17 @@ public class ReminderSchedulerTests
 
     private bool RepairIsRequested() => _repair.WaitAsync(default).IsCompleted;
 
-    private TaskItem AddTask(TimeOnly time)
+    private Errand AddTask(TimeOnly time)
     {
-        var task = TaskItem.Create(
+        var task = Errand.Create(
             GroupId,
-            new TaskDetails("Dentista", null, null, new DateOnly(2026, 11, 27), time, TaskRecurrence.None, 0),
+            new ErrandDetails(
+                "Dentista", ErrandCategory.Health, null, null, new DateOnly(2026, 11, 27), time, null, null,
+                ErrandRecurrence.None, ErrandReminder.AtStart),
             Guid.NewGuid(),
             Now,
             "Europe/Madrid");
-        _store.Tasks.Add(task);
+        _store.Errands.Add(task);
         return task;
     }
 

@@ -1,7 +1,6 @@
 using Peary.Application.Common;
 using Peary.Application.Reminders;
-using Peary.Domain.Events;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.UnitTests.Application;
 
@@ -43,7 +42,7 @@ internal sealed class FakeReminders(FakeStore store) : IReminderRepository
 
     public Task MarkScheduledAsync(Reminder reminder, CancellationToken cancellationToken)
     {
-        Mark(reminder, nameof(TaskItem.ReminderScheduledFor));
+        Mark(reminder, nameof(Errand.ReminderScheduledFor));
         return Task.CompletedTask;
     }
 
@@ -60,37 +59,32 @@ internal sealed class FakeReminders(FakeStore store) : IReminderRepository
             await Task.Delay(Timeout.Infinite, CancellationToken.None);
         }
 
-        Mark(reminder, nameof(TaskItem.ReminderSentFor));
+        Mark(reminder, nameof(Errand.ReminderSentFor));
     }
 
     public Task<IReadOnlyList<Reminder>> ListUnscheduledAsync(
-        ReminderKind kind, DateTime now, Reminder? after, int take, CancellationToken cancellationToken)
-    {
-        var all = kind == ReminderKind.Task
-            ? store.Tasks.Select(Reminder.ToSchedule)
-            : store.Events.Select(Reminder.ToSchedule);
-        return Task.FromResult<IReadOnlyList<Reminder>>(
+        DateTime now, Reminder? after, int take, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Reminder>>(
         [
-            .. all.OfType<Reminder>()
+            .. store.Errands.Select(Reminder.ToSchedule).OfType<Reminder>()
                 .Where(r => r.At > now)
-                .OrderBy(r => r.At).ThenBy(r => r.ItemId)
+                .OrderBy(r => r.At).ThenBy(r => r.ErrandId)
                 .Where(r => after is null
                     || r.At > after.At
-                    || (r.At == after.At && r.ItemId.CompareTo(after.ItemId) > 0))
+                    || (r.At == after.At && r.ErrandId.CompareTo(after.ErrandId) > 0))
                 .Take(take),
         ]);
-    }
 
     public Task<IReadOnlyList<UncomputedReminder>> ListUncomputedAsync(
-        ReminderKind kind, DateOnly from, Guid? afterId, int take, CancellationToken cancellationToken)
+        DateOnly from, Guid? afterId, int take, CancellationToken cancellationToken)
     {
         // A run that goes around in circles
         Assert.True(++_uncomputedPages < 100);
         return Task.FromResult<IReadOnlyList<UncomputedReminder>>(
         [
-            .. Uncomputed.Where(r => r.Kind == kind && r.Date >= from)
-                .OrderBy(r => r.ItemId)
-                .Where(r => afterId is not { } id || r.ItemId.CompareTo(id) > 0)
+            .. Uncomputed.Where(r => r.Date >= from)
+                .OrderBy(r => r.ErrandId)
+                .Where(r => afterId is not { } id || r.ErrandId.CompareTo(id) > 0)
                 .Take(take),
         ]);
     }
@@ -103,10 +97,8 @@ internal sealed class FakeReminders(FakeStore store) : IReminderRepository
 
     private void Mark(Reminder reminder, string property)
     {
-        object? item = reminder.Kind == ReminderKind.Task
-            ? store.Tasks.Find(t => t.Id == reminder.ItemId && t.ReminderAt == reminder.At)
-            : store.Events.Find(e => e.Id == reminder.ItemId && e.ReminderAt == reminder.At);
-        item?.GetType().GetProperty(property)!.SetValue(item, reminder.At);
+        var errand = store.Errands.Find(e => e.Id == reminder.ErrandId && e.ReminderAt == reminder.At);
+        errand?.GetType().GetProperty(property)!.SetValue(errand, reminder.At);
     }
 }
 

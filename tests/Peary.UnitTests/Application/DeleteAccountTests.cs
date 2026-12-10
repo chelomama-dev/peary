@@ -1,7 +1,6 @@
 using Peary.Application.Users;
-using Peary.Domain.Events;
 using Peary.Domain.Groups;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 
 namespace Peary.UnitTests.Application;
@@ -15,45 +14,36 @@ public class DeleteAccountTests
     private readonly FakeCurrentUser _caller = new();
     private readonly FixedTime _time = new(Now);
 
-    private DeleteAccountHandler Handler => new(_caller, _store, _store, _store, _store, _store, _time);
+    private DeleteAccountHandler Handler => new(_caller, _store, _store, _store, _store, _time);
 
     [Fact]
     public async Task DeleteAccount_AloneInGroup_RemovesGroup()
     {
         var group = Group.Create("Casa", "Europe/Madrid", _caller.ObjectId, Now);
         _store.Groups.Add(group);
-        _store.Tasks.Add(TaskItem.Create(group.Id, Details(), _caller.ObjectId, Now));
+        _store.Errands.Add(Errand.Create(group.Id, Details(), _caller.ObjectId, Now));
 
         await Handler.HandleAsync(CancellationToken.None);
 
         Assert.Empty(_store.Groups);
-        Assert.Empty(_store.Tasks);
+        Assert.Empty(_store.Errands);
     }
 
     [Fact]
-    public async Task DeleteAccount_SharedGroup_UnassignsTasksAndLeavesEvents()
+    public async Task DeleteAccount_SharedGroup_MakesTheirErrandsForEveryone()
     {
         var luis = Guid.NewGuid();
         var group = Group.Create("Casa", "Europe/Madrid", luis, Now);
         group.AddMember(_caller.ObjectId, Now);
         _store.Groups.Add(group);
-        var task = TaskItem.Create(group.Id, Details(assigneeId: _caller.ObjectId), luis, Now);
-        _store.Tasks.Add(task);
-        var calendarEvent = CalendarEvent.Create(
-            group.Id,
-            new CalendarEventDetails(
-                "Tutoría", null, null, new DateOnly(2026, 12, 3), null, new DateOnly(2026, 12, 3), null,
-                [_caller.ObjectId, luis], null),
-            luis,
-            Now);
-        _store.Events.Add(calendarEvent);
+        var errand = Errand.Create(group.Id, Details(assigneeId: _caller.ObjectId), luis, Now);
+        _store.Errands.Add(errand);
 
         await Handler.HandleAsync(CancellationToken.None);
 
         Assert.Same(group, Assert.Single(_store.Groups));
         Assert.False(group.IsMember(_caller.ObjectId));
-        Assert.Null(task.AssigneeId);
-        Assert.Equal([luis], calendarEvent.Participants.Select(p => p.UserId));
+        Assert.Null(errand.AssigneeId);
     }
 
     [Fact]
@@ -103,6 +93,8 @@ public class DeleteAccountTests
         Assert.Empty(_store.Users);
     }
 
-    private static TaskDetails Details(Guid? assigneeId = null) =>
-        new("Recibos", null, assigneeId, null, null, TaskRecurrence.None, null);
+    private static ErrandDetails Details(Guid? assigneeId = null) =>
+        new(
+            "Recibos", ErrandCategory.Paperwork, null, assigneeId, new DateOnly(2026, 12, 1), null, null, null,
+            ErrandRecurrence.None, ErrandReminder.None);
 }

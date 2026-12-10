@@ -11,8 +11,7 @@ public sealed record ChangeGroupRequest(string? Name, string? TimeZone);
 public sealed class ChangeGroupHandler(
     GroupContext context,
     IGroupRepository groups,
-    ITaskRepository tasks,
-    IEventRepository events,
+    IErrandRepository errands,
     GroupResponseBuilder responses,
     IReminderScheduler reminders,
     IUnitOfWork unitOfWork,
@@ -52,24 +51,18 @@ public sealed class ChangeGroupHandler(
 
     /// <summary>
     /// Dates and times are in the group's time zone, so its reminders ring at another instant now. In the same save:
-    /// a task or event that gets a reminder meanwhile conflicts with the group (PearyDbContext).
+    /// an errand that gets a reminder meanwhile conflicts with the group (PearyDbContext).
     /// </summary>
     private async Task<IReadOnlyList<Reminder?>> MoveRemindersAsync(Group group, CancellationToken cancellationToken)
     {
         // Nothing can ring for a date before yesterday, whatever the zones
         var from = DateOnly.FromDateTime(time.UtcNow()).AddDays(-1);
-        var openTasks = await tasks.ListOpenWithReminderAsync(group.Id, from, cancellationToken);
-        foreach (var task in openTasks)
+        var open = await errands.ListOpenWithReminderAsync(group.Id, from, cancellationToken);
+        foreach (var errand in open)
         {
-            task.RecomputeReminder(group.TimeZone);
+            errand.RecomputeReminder(group.TimeZone);
         }
 
-        var upcoming = await events.ListWithReminderAsync(group.Id, from, cancellationToken);
-        foreach (var calendarEvent in upcoming)
-        {
-            calendarEvent.RecomputeReminder(group.TimeZone);
-        }
-
-        return [.. openTasks.Select(Reminder.ToSchedule), .. upcoming.Select(Reminder.ToSchedule)];
+        return [.. open.Select(Reminder.ToSchedule)];
     }
 }

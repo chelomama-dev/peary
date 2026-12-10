@@ -1,29 +1,26 @@
 using Peary.Application.Abstractions;
 using Peary.Application.Attachments;
 using Peary.Application.Common;
-using Peary.Application.Events;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Domain.Devices;
-using Peary.Domain.Events;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 
 namespace Peary.UnitTests.Application;
 
 /// <summary>In-memory stand-ins for the repositories: the handlers' rules, without a database.</summary>
 internal sealed class FakeStore
-    : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, ITaskRepository, IEventRepository,
+    : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, IErrandRepository,
         IAttachmentRepository, IAccountRepository, IUnitOfWork
 {
     public List<User> Users { get; } = [];
     public List<Group> Groups { get; } = [];
     public List<Invitation> Invitations { get; } = [];
     public List<Device> Devices { get; } = [];
-    public List<TaskItem> Tasks { get; } = [];
-    public List<CalendarEvent> Events { get; } = [];
-    public List<TaskAttachment> Attachments { get; } = [];
+    public List<Errand> Errands { get; } = [];
+    public List<ErrandAttachment> Attachments { get; } = [];
     public int Saves { get; private set; }
 
     Task<User?> IUserRepository.GetAsync(Guid userId, CancellationToken cancellationToken) =>
@@ -61,10 +58,9 @@ internal sealed class FakeStore
     public void Remove(Group group)
     {
         Groups.Remove(group);
-        // The database cascades the delete to the group's invitations and tasks
+        // The database cascades the delete to the group's invitations and errands
         Invitations.RemoveAll(i => i.GroupId == group.Id);
-        Tasks.RemoveAll(t => t.GroupId == group.Id);
-        Events.RemoveAll(e => e.GroupId == group.Id);
+        Errands.RemoveAll(t => t.GroupId == group.Id);
     }
 
     Task<Invitation?> IInvitationRepository.GetAsync(Guid invitationId, CancellationToken cancellationToken) =>
@@ -115,87 +111,64 @@ internal sealed class FakeStore
 
     public void Remove(Device device) => Devices.Remove(device);
 
-    Task<TaskItem?> ITaskRepository.GetAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-        Task.FromResult(Tasks.Find(t => t.GroupId == groupId && t.Id == taskId));
+    Task<Errand?> IErrandRepository.GetAsync(Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+        Task.FromResult(Errands.Find(t => t.GroupId == groupId && t.Id == errandId));
 
-    Task<TaskItem?> ITaskRepository.ReadAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-        Task.FromResult(Tasks.Find(t => t.GroupId == groupId && t.Id == taskId));
+    Task<Errand?> IErrandRepository.ReadAsync(Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+        Task.FromResult(Errands.Find(t => t.GroupId == groupId && t.Id == errandId));
 
     /// <summary>Filters only: the order and the pages are the database's, covered by the API tests.</summary>
-    public Task<IReadOnlyList<TaskItem>> ListAsync(TaskListQuery query, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<TaskItem>>(
+    public Task<IReadOnlyList<Errand>> ListAsync(ErrandListQuery query, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Errand>>(
         [
-            .. Tasks.Where(t => t.GroupId == query.GroupId
+            .. Errands.Where(t => t.GroupId == query.GroupId
                 && (query.Status is null || t.Status == query.Status)
-                && (query.From is null || t.DueDate >= query.From)
-                && (query.To is null || t.DueDate <= query.To)
+                && (query.From is null || t.Date >= query.From)
+                && (query.To is null || t.Date <= query.To)
+                && (query.Category is null || t.Category == query.Category)
                 && query.Assignee switch
                 {
-                    TaskAssigneeFilter.Unassigned => t.AssigneeId == null,
-                    TaskAssigneeFilter.User => t.AssigneeId == query.AssigneeId,
+                    ErrandAssigneeFilter.Everyone => t.AssigneeId == null,
+                    ErrandAssigneeFilter.User => t.AssigneeId == query.AssigneeId,
+                    ErrandAssigneeFilter.UserOrEveryone => t.AssigneeId == query.AssigneeId || t.AssigneeId == null,
                     _ => true,
                 })
                 .Take(query.Take),
         ]);
 
-    public Task<IReadOnlyList<TaskItem>> ListAssignedToAsync(
+    public Task<IReadOnlyList<Errand>> ListAssignedToAsync(
         Guid groupId, Guid userId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<TaskItem>>([.. Tasks.Where(t => t.GroupId == groupId && t.AssigneeId == userId)]);
+        Task.FromResult<IReadOnlyList<Errand>>([.. Errands.Where(t => t.GroupId == groupId && t.AssigneeId == userId)]);
 
-    public Task<IReadOnlyList<TaskItem>> ListOpenWithReminderAsync(
+    public Task<IReadOnlyList<Errand>> ListOpenWithReminderAsync(
         Guid groupId, DateOnly from, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<TaskItem>>(
+        Task.FromResult<IReadOnlyList<Errand>>(
         [
-            .. Tasks.Where(t => t.GroupId == groupId && !t.IsDone && t.ReminderMinutesBefore != null && t.DueDate >= from),
+            .. Errands.Where(t => t.GroupId == groupId && !t.IsDone && t.Reminder != ErrandReminder.None && t.Date >= from),
         ]);
 
-    public void Add(TaskItem task) => Tasks.Add(task);
+    public void Add(Errand errand) => Errands.Add(errand);
 
-    public void Remove(TaskItem task) => Tasks.Remove(task);
+    public void Remove(Errand errand) => Errands.Remove(errand);
 
-    Task<CalendarEvent?> IEventRepository.GetAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken) =>
-        Task.FromResult(Events.Find(e => e.GroupId == groupId && e.Id == eventId));
+    Task<IReadOnlyList<ErrandAttachment>> IAttachmentRepository.ListForErrandAsync(
+        Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ErrandAttachment>>(
+            [.. Attachments.Where(a => a.GroupId == groupId && a.ErrandId == errandId)]);
 
-    Task<CalendarEvent?> IEventRepository.ReadAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken) =>
-        Task.FromResult(Events.Find(e => e.GroupId == groupId && e.Id == eventId));
+    Task<ErrandAttachment?> IAttachmentRepository.FindAsync(
+        Guid groupId, Guid errandId, Guid attachmentId, CancellationToken cancellationToken) =>
+        Task.FromResult(Attachments.Find(a => a.GroupId == groupId && a.ErrandId == errandId && a.Id == attachmentId));
 
-    Task<IReadOnlyList<CalendarEvent>> IEventRepository.ListAsync(
-        Guid groupId, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<CalendarEvent>>(
-            [.. EventOrder.Apply(Events.Where(e => e.GroupId == groupId && e.Overlaps(from, to)))]);
+    Task<int> IAttachmentRepository.CountForErrandAsync(
+        Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+        Task.FromResult(Attachments.Count(a => a.GroupId == groupId && a.ErrandId == errandId));
 
-    public Task<IReadOnlyList<CalendarEvent>> ListWithParticipantAsync(
-        Guid groupId, Guid userId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<CalendarEvent>>(
-            [.. Events.Where(e => e.GroupId == groupId && e.Participants.Any(p => p.UserId == userId))]);
-
-    public Task<IReadOnlyList<CalendarEvent>> ListWithReminderAsync(
-        Guid groupId, DateOnly from, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<CalendarEvent>>(
-            [.. Events.Where(e => e.GroupId == groupId && e.ReminderMinutesBefore != null && e.StartDate >= from)]);
-
-    public void Add(CalendarEvent calendarEvent) => Events.Add(calendarEvent);
-
-    public void Remove(CalendarEvent calendarEvent) => Events.Remove(calendarEvent);
-
-    Task<IReadOnlyList<TaskAttachment>> IAttachmentRepository.ListForTaskAsync(
-        Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<TaskAttachment>>(
-            [.. Attachments.Where(a => a.GroupId == groupId && a.TaskId == taskId)]);
-
-    Task<TaskAttachment?> IAttachmentRepository.FindAsync(
-        Guid groupId, Guid taskId, Guid attachmentId, CancellationToken cancellationToken) =>
-        Task.FromResult(Attachments.Find(a => a.GroupId == groupId && a.TaskId == taskId && a.Id == attachmentId));
-
-    Task<int> IAttachmentRepository.CountForTaskAsync(
-        Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-        Task.FromResult(Attachments.Count(a => a.GroupId == groupId && a.TaskId == taskId));
-
-    Task<IReadOnlyDictionary<Guid, int>> IAttachmentRepository.CountByTaskIdsAsync(
-        Guid groupId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken) =>
+    Task<IReadOnlyDictionary<Guid, int>> IAttachmentRepository.CountByErrandIdsAsync(
+        Guid groupId, IReadOnlyCollection<Guid> errandIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, int>>(Attachments
-            .Where(a => a.GroupId == groupId && taskIds.Contains(a.TaskId))
-            .GroupBy(a => a.TaskId)
+            .Where(a => a.GroupId == groupId && errandIds.Contains(a.ErrandId))
+            .GroupBy(a => a.ErrandId)
             .ToDictionary(g => g.Key, g => g.Count()));
 
     Task<IReadOnlySet<Guid>> IAttachmentRepository.FindExistingIdsAsync(
@@ -203,9 +176,9 @@ internal sealed class FakeStore
         Task.FromResult<IReadOnlySet<Guid>>(
             Attachments.Select(a => a.Id).Where(attachmentIds.Contains).ToHashSet());
 
-    public void Add(TaskAttachment attachment) => Attachments.Add(attachment);
+    public void Add(ErrandAttachment attachment) => Attachments.Add(attachment);
 
-    public void Remove(TaskAttachment attachment) => Attachments.Remove(attachment);
+    public void Remove(ErrandAttachment attachment) => Attachments.Remove(attachment);
 
     public List<PendingIdentityDeletion> PendingIdentityDeletions { get; } = [];
 

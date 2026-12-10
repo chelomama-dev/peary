@@ -4,7 +4,7 @@ using Peary.Application.Common;
 using Peary.Application.Groups;
 using Peary.Domain.Common;
 using Peary.Domain.Groups;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.UnitTests.Application;
 
@@ -26,11 +26,11 @@ public class UploadAttachmentTests
     public async Task LosingToEveryOtherUploadThatFits_StillSaves()
     {
         var task = await TaskOfANewGroupAsync();
-        _attachments.RivalsToSaveFirst = TaskAttachment.MaxPerTask - 1;
+        _attachments.RivalsToSaveFirst = ErrandAttachment.MaxPerErrand - 1;
 
         await UploadAsync(task);
 
-        Assert.Equal(TaskAttachment.MaxPerTask, _attachments.Saved.Count);
+        Assert.Equal(ErrandAttachment.MaxPerErrand, _attachments.Saved.Count);
         Assert.Single(_attachments.Blobs);
     }
 
@@ -38,11 +38,11 @@ public class UploadAttachmentTests
     public async Task LosingUntilTheTaskIsFull_SaysSo_AndRemovesTheFile()
     {
         var task = await TaskOfANewGroupAsync();
-        _attachments.RivalsToSaveFirst = TaskAttachment.MaxPerTask;
+        _attachments.RivalsToSaveFirst = ErrandAttachment.MaxPerErrand;
 
         var error = await Assert.ThrowsAsync<DomainException>(() => UploadAsync(task));
 
-        Assert.Equal("La tarea ya tiene el máximo de 10 adjuntos.", error.Message);
+        Assert.Equal("El recado ya tiene el máximo de 10 adjuntos.", error.Message);
         Assert.Empty(_attachments.Blobs);
     }
 
@@ -83,21 +83,23 @@ public class UploadAttachmentTests
         Assert.Empty(_attachments.Blobs);
     }
 
-    private async Task<TaskItem> TaskOfANewGroupAsync()
+    private async Task<Errand> TaskOfANewGroupAsync()
     {
         var group = Group.Create("Casa", "Europe/Madrid", _caller.ObjectId, Now);
         _store.Groups.Add(group);
         await new GroupAccess(_caller, _store, _context).EnterAsync(group.Id, adminOnly: false, default);
-        var task = TaskItem.Create(
+        var task = Errand.Create(
             group.Id,
-            new TaskDetails("Recibos", null, null, null, null, TaskRecurrence.None, null),
+            new ErrandDetails(
+                "Recibos", ErrandCategory.Paperwork, null, null, new DateOnly(2026, 12, 1), null, null, null,
+                ErrandRecurrence.None, ErrandReminder.None),
             _caller.ObjectId,
             Now);
-        _store.Tasks.Add(task);
+        _store.Errands.Add(task);
         return task;
     }
 
-    private Task<AttachmentResponse> UploadAsync(TaskItem task) =>
+    private Task<AttachmentResponse> UploadAsync(Errand task) =>
         new UploadAttachmentHandler(
                 _context,
                 _store,
@@ -112,9 +114,9 @@ public class UploadAttachmentTests
     /// <summary>The attachments' rows and files, with other requests that save theirs just before this one does.</summary>
     private sealed class FakeAttachments : IAttachmentRepository, IAttachmentStorage, IUnitOfWork
     {
-        private readonly List<TaskAttachment> _pending = [];
+        private readonly List<ErrandAttachment> _pending = [];
 
-        public List<TaskAttachment> Saved { get; } = [];
+        public List<ErrandAttachment> Saved { get; } = [];
 
         public HashSet<string> Blobs { get; } = [];
 
@@ -135,8 +137,8 @@ public class UploadAttachmentTests
             {
                 RivalsToSaveFirst--;
                 var mine = _pending[0];
-                Saved.Add(TaskAttachment.Create(
-                    Guid.NewGuid(), mine.GroupId, mine.TaskId, "otro.pdf", "application/pdf", 1, mine.UploadedById!.Value, Now));
+                Saved.Add(ErrandAttachment.Create(
+                    Guid.NewGuid(), mine.GroupId, mine.ErrandId, "otro.pdf", "application/pdf", 1, mine.UploadedById!.Value, Now));
                 throw new SaveConflictException("The task changed.", new InvalidOperationException());
             }
 
@@ -150,22 +152,22 @@ public class UploadAttachmentTests
         public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken) =>
             work(cancellationToken);
 
-        public void Add(TaskAttachment attachment) => _pending.Add(attachment);
+        public void Add(ErrandAttachment attachment) => _pending.Add(attachment);
 
-        public void Remove(TaskAttachment attachment) => Saved.Remove(attachment);
+        public void Remove(ErrandAttachment attachment) => Saved.Remove(attachment);
 
-        public Task<int> CountForTaskAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-            Task.FromResult(Saved.Count(a => a.GroupId == groupId && a.TaskId == taskId));
+        public Task<int> CountForErrandAsync(Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+            Task.FromResult(Saved.Count(a => a.GroupId == groupId && a.ErrandId == errandId));
 
-        public Task<IReadOnlyList<TaskAttachment>> ListForTaskAsync(
-            Guid groupId, Guid taskId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ErrandAttachment>> ListForErrandAsync(
+            Guid groupId, Guid errandId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<TaskAttachment?> FindAsync(
-            Guid groupId, Guid taskId, Guid attachmentId, CancellationToken cancellationToken) =>
+        public Task<ErrandAttachment?> FindAsync(
+            Guid groupId, Guid errandId, Guid attachmentId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<IReadOnlyDictionary<Guid, int>> CountByTaskIdsAsync(
-            Guid groupId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyDictionary<Guid, int>> CountByErrandIdsAsync(
+            Guid groupId, IReadOnlyCollection<Guid> errandIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlySet<Guid>> FindExistingIdsAsync(

@@ -1,23 +1,23 @@
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
-namespace Peary.Application.Tasks;
+namespace Peary.Application.Errands;
 
 /// <summary>
-/// Tells people about tasks (docs/api.md, "Push notifications"): <see cref="TaskPushNotifier"/>, or
-/// <see cref="NoTaskNotifications"/> when the host has no push service.
+/// Tells people about errands (docs/api.md, "Push notifications"): <see cref="ErrandPushNotifier"/>, or
+/// <see cref="NoErrandNotifications"/> when the host has no push service.
 /// </summary>
-public interface ITaskNotifier
+public interface IErrandNotifier
 {
     /// <summary>
-    /// <paramref name="task"/> was just assigned (created assigned, or its assignee changed) to someone other than
+    /// <paramref name="errand"/> was just assigned (created assigned, or its assignee changed) to someone other than
     /// <paramref name="assignedById"/>. Called after the change is saved, so it must not throw.
     /// </summary>
-    Task TaskAssignedAsync(TaskItem task, Guid assignedById, CancellationToken cancellationToken);
+    Task ErrandAssignedAsync(Errand errand, Guid assignedById, CancellationToken cancellationToken);
 }
 
 /// <summary>Sends nothing: Firebase isn't configured.</summary>
-internal sealed class NoTaskNotifications : ITaskNotifier
+internal sealed class NoErrandNotifications : IErrandNotifier
 {
-    public Task TaskAssignedAsync(TaskItem task, Guid assignedById, CancellationToken cancellationToken) =>
+    public Task ErrandAssignedAsync(Errand errand, Guid assignedById, CancellationToken cancellationToken) =>
         Task.CompletedTask;
 }

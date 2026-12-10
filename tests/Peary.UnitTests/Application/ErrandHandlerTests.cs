@@ -1,15 +1,14 @@
 using Peary.Application.Common;
 using Peary.Application.Groups;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Domain.Common;
-using Peary.Domain.Events;
 using Peary.Domain.Groups;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 
 namespace Peary.UnitTests.Application;
 
-public class TaskHandlerTests
+public class ErrandHandlerTests
 {
     // 23:30 UTC on Nov 28 is already Nov 29 in Madrid
     private static readonly DateTime Now = new(2026, 11, 28, 23, 30, 0, DateTimeKind.Utc);
@@ -21,20 +20,21 @@ public class TaskHandlerTests
     private readonly RecordingNotifier _notifier = new();
     private readonly Guid _luis = Guid.NewGuid();
 
-    private TaskResponseBuilder Responses => new(_store, _store);
+    private ErrandResponseBuilder Responses => new(_store, _store);
 
     [Fact]
-    public async Task Create_WithOnlyATitle_DefaultsTheRest()
+    public async Task Create_WithOnlyATitleAndADate_DefaultsTheRest()
     {
         await EnterGroupAsync();
 
-        var task = await NewCreateHandler().HandleAsync(
-            new CreateTaskRequest(" Comprar pan ", null, null, null, null, null, null), CancellationToken.None);
+        var errand = await NewCreateHandler().HandleAsync(
+            Create(" Comprar pan ", date: "2026-12-01"), CancellationToken.None);
 
-        Assert.Equal("Comprar pan", task.Title);
-        Assert.Equal(("none", "open"), (task.Recurrence, task.Status));
-        Assert.Null(task.Assignee);
-        Assert.Equal(new TaskPersonResponse(_caller.ObjectId, "Ana"), task.CreatedBy);
+        Assert.Equal("Comprar pan", errand.Title);
+        Assert.Equal(("other", "none", "none", "open"), (errand.Category, errand.Recurrence, errand.Reminder, errand.Status));
+        Assert.Equal(("2026-12-01", null, null, null), (errand.Date, errand.StartTime, errand.EndTime, errand.Location));
+        Assert.Null(errand.Assignee);
+        Assert.Equal(new ErrandPersonResponse(_caller.ObjectId, "Ana"), errand.CreatedBy);
         Assert.Equal(1, _store.Saves);
     }
 
@@ -44,28 +44,69 @@ public class TaskHandlerTests
         await EnterGroupAsync();
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => NewCreateHandler().HandleAsync(
-            new CreateTaskRequest(null, null, Guid.NewGuid().ToString(), "28/11/2026", "5pm", "yearly", 20000),
+            new CreateErrandRequest(
+                null, "food", new string('n', 2001), Guid.NewGuid().ToString(), "28/11/2026", "5pm", "6pm",
+                new string('l', 201), "hourly", "hours8"),
             CancellationToken.None));
 
         Assert.Equal(
-            ["assigneeId", "dueDate", "dueTime", "recurrence", "reminderMinutesBefore", "title"],
+            [
+                "assigneeId", "category", "date", "endTime", "location", "notes", "recurrence", "reminder",
+                "startTime", "title",
+            ],
             error.Errors.Keys.Order());
-        Assert.Empty(_store.Tasks);
+        Assert.Empty(_store.Errands);
     }
 
     [Theory]
-    [InlineData(null, "17:30", null, null, "dueTime")]
-    [InlineData(null, null, "daily", null, "recurrence")]
-    [InlineData("2026-12-01", null, null, 10, "reminderMinutesBefore")]
+    [InlineData(null, null, null, null, "date")]
+    [InlineData("2026-12-01", null, "18:00", null, "endTime")]
+    [InlineData("2026-12-01", "17:30", "17:30", null, "endTime")]
+    [InlineData("2026-12-01", "17:30", "09:00", null, "endTime")]
+    [InlineData("2026-12-01", null, null, "atStart", "reminder")]
+    [InlineData("2026-12-01", null, null, "minutes30", "reminder")]
+    [InlineData("2026-12-01", null, null, "hour1", "reminder")]
+    [InlineData("2026-12-01", null, null, "hours2", "reminder")]
     public async Task Create_BreakingARuleBetweenFields_IsAValidationError(
-        string? dueDate, string? dueTime, string? recurrence, int? reminder, string field)
+        string? date, string? startTime, string? endTime, string? reminder, string field)
     {
         await EnterGroupAsync();
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => NewCreateHandler().HandleAsync(
-            new CreateTaskRequest("Tarea", null, null, dueDate, dueTime, recurrence, reminder), CancellationToken.None));
+            Create("Tarea", date: date, startTime: startTime, endTime: endTime, reminder: reminder),
+            CancellationToken.None));
 
         Assert.Equal([field], error.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Create_WithEverything_KeepsIt()
+    {
+        await EnterGroupAsync();
+
+        var errand = await NewCreateHandler().HandleAsync(
+            new CreateErrandRequest(
+                "Pasar la ITV", "vehicle", "Llevar la ficha", _luis.ToString(), "2026-12-15", "09:00", "10:30",
+                " ITV Getafe ", "yearly", "dayBefore"),
+            CancellationToken.None);
+
+        Assert.Equal(
+            ("vehicle", "2026-12-15", "09:00", "10:30", "ITV Getafe", "yearly", "dayBefore"),
+            (errand.Category, errand.Date, errand.StartTime, errand.EndTime, errand.Location, errand.Recurrence,
+                errand.Reminder));
+        Assert.Equal(new ErrandPersonResponse(_luis, "Luis"), errand.Assignee);
+    }
+
+    [Fact]
+    public async Task Create_AWholeDayErrand_CanBeRemindedTheDayBefore()
+    {
+        await EnterGroupAsync();
+
+        var errand = await NewCreateHandler().HandleAsync(
+            Create("Cumpleaños de la abuela", date: "2026-12-15", reminder: "dayBefore", category: "event"),
+            CancellationToken.None);
+
+        Assert.Equal(("event", null, "dayBefore"), (errand.Category, errand.StartTime, errand.Reminder));
     }
 
     [Fact]
@@ -74,169 +115,206 @@ public class TaskHandlerTests
         await EnterGroupAsync();
 
         var forLuis = await NewCreateHandler().HandleAsync(
-            new CreateTaskRequest("Tarea", null, _luis.ToString(), null, null, null, null), CancellationToken.None);
+            Create("Tarea", assigneeId: _luis.ToString()), CancellationToken.None);
         await NewCreateHandler().HandleAsync(
-            new CreateTaskRequest("Tarea", null, _caller.ObjectId.ToString(), null, null, null, null),
-            CancellationToken.None);
+            Create("Tarea", assigneeId: _caller.ObjectId.ToString()), CancellationToken.None);
 
         var notified = Assert.Single(_notifier.Assigned);
-        Assert.Equal((forLuis.TaskId, _caller.ObjectId), (notified.Task.Id, notified.By));
+        Assert.Equal((forLuis.ErrandId, _caller.ObjectId), (notified.Errand.Id, notified.By));
     }
 
     [Fact]
     public async Task Change_OnlyTheFieldsSent_AndNullClearsANullableOne()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails(
-            "Dentista", "Tarjeta", _luis, new DateOnly(2026, 12, 4), new TimeOnly(17, 30), TaskRecurrence.None, 60));
+        var errand = AddErrand(D(
+            "Dentista", "Tarjeta", _luis, new DateOnly(2026, 12, 4), new TimeOnly(17, 30), ErrandRecurrence.None,
+            ErrandReminder.Hour1) with { Location = "Clínica", EndTime = new TimeOnly(18, 0) });
 
         var changed = await NewChangeHandler().HandleAsync(
-            task.Id,
-            new ChangeTaskRequest(default, new Optional<string?>(null), default, default, default, default, default),
+            errand.Id,
+            Change(notes: new Optional<string?>(null), location: new Optional<string?>(null)),
             CancellationToken.None);
 
         Assert.Null(changed.Notes);
-        Assert.Equal(("Dentista", "2026-12-04", "17:30", 60), (changed.Title, changed.DueDate, changed.DueTime, changed.ReminderMinutesBefore));
+        Assert.Null(changed.Location);
+        Assert.Equal(
+            ("Dentista", "2026-12-04", "17:30", "18:00", "hour1"),
+            (changed.Title, changed.Date, changed.StartTime, changed.EndTime, changed.Reminder));
         Assert.Equal(_luis, changed.Assignee?.UserId);
         Assert.Empty(_notifier.Assigned);
     }
 
     [Fact]
-    public async Task Change_ClearingTheDateOfATimedTask_IsAValidationErrorOnTheTime()
+    public async Task Change_NullForAFieldThatIsNotNullable_MeansNotSent()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails(
-            "Dentista", null, null, new DateOnly(2026, 12, 4), new TimeOnly(17, 30), TaskRecurrence.None, null));
+        var errand = AddErrand(D(
+            "Dentista", null, null, new DateOnly(2026, 12, 4), new TimeOnly(17, 30), ErrandRecurrence.Weekly,
+            ErrandReminder.Hour1) with { Category = ErrandCategory.Health });
+
+        var changed = await NewChangeHandler().HandleAsync(
+            errand.Id,
+            new ChangeErrandRequest(
+                new Optional<string?>(null), new Optional<string?>(null), default, default, new Optional<string?>(null),
+                default, default, default, new Optional<string?>(null), new Optional<string?>(null)),
+            CancellationToken.None);
+
+        Assert.Equal(
+            ("Dentista", "health", "2026-12-04", "weekly", "hour1"),
+            (changed.Title, changed.Category, changed.Date, changed.Recurrence, changed.Reminder));
+    }
+
+    [Fact]
+    public async Task Change_ClearingTheStartTime_OfAnErrandWithAnEndTime_IsAValidationErrorOnTheEndTime()
+    {
+        await EnterGroupAsync();
+        var errand = AddErrand(D(
+            "Dentista", null, null, new DateOnly(2026, 12, 4), new TimeOnly(17, 30), ErrandRecurrence.None,
+            ErrandReminder.None) with { EndTime = new TimeOnly(18, 0) });
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => NewChangeHandler().HandleAsync(
-            task.Id,
-            new ChangeTaskRequest(default, default, default, new Optional<string?>(null), default, default, default),
-            CancellationToken.None));
+            errand.Id, Change(startTime: new Optional<string?>(null)), CancellationToken.None));
 
-        Assert.Equal(["dueTime"], error.Errors.Keys);
+        Assert.Equal(["endTime"], error.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Change_ClearingTheStartTime_LeavingATimedReminder_IsAValidationErrorOnTheReminder()
+    {
+        await EnterGroupAsync();
+        var errand = AddErrand(D(
+            "Dentista", null, null, new DateOnly(2026, 12, 4), new TimeOnly(17, 30), ErrandRecurrence.None,
+            ErrandReminder.Hour1));
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => NewChangeHandler().HandleAsync(
+            errand.Id, Change(startTime: new Optional<string?>(null)), CancellationToken.None));
+
+        Assert.Equal(["reminder"], error.Errors.Keys);
+        Assert.Equal(new TimeOnly(17, 30), errand.StartTime);
     }
 
     [Fact]
     public async Task Change_TheAssignee_NotifiesTheNewOneOnly()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Tarea", null, null, null, null, TaskRecurrence.None, null));
-        var assignLuis = new ChangeTaskRequest(default, default, _luis.ToString(), default, default, default, default);
+        var errand = AddErrand(D("Tarea", null, null, null, null, ErrandRecurrence.None, null));
+        var assignLuis = Change(assigneeId: _luis.ToString());
 
-        await NewChangeHandler().HandleAsync(task.Id, assignLuis, CancellationToken.None);
-        await NewChangeHandler().HandleAsync(task.Id, assignLuis, CancellationToken.None);
+        await NewChangeHandler().HandleAsync(errand.Id, assignLuis, CancellationToken.None);
+        await NewChangeHandler().HandleAsync(errand.Id, assignLuis, CancellationToken.None);
 
         Assert.Single(_notifier.Assigned);
     }
 
     [Fact]
-    public async Task Change_ADoneTask_IsAConflict_WhateverWasSent()
+    public async Task Change_ADoneErrand_IsAConflict_WhateverWasSent()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Tarea", null, null, null, null, TaskRecurrence.None, null));
-        task.Complete(_caller.ObjectId, Now, DateOnly.FromDateTime(Now));
+        var errand = AddErrand(D("Tarea", null, null, null, null, ErrandRecurrence.None, null));
+        errand.Complete(_caller.ObjectId, Now, DateOnly.FromDateTime(Now));
 
         await Assert.ThrowsAsync<DomainException>(() => NewChangeHandler().HandleAsync(
-            task.Id,
-            new ChangeTaskRequest(new Optional<string?>(""), default, default, default, default, default, default),
+            errand.Id,
+            Change(title: new Optional<string?>("")),
             CancellationToken.None));
     }
 
     [Fact]
-    public async Task Complete_ARepeatingOverdueTask_SchedulesTheNextFromTodayInTheGroupsTimeZone()
+    public async Task Complete_ARepeatingOverdueErrand_SchedulesTheNextFromTodayInTheGroupsTimeZone()
     {
         await EnterGroupAsync("Europe/Madrid");
-        var task = AddTask(new TaskDetails("Tirar la basura", null, null, new DateOnly(2026, 11, 20), null, TaskRecurrence.Daily, null));
+        var errand = AddErrand(D("Tirar la basura", null, null, new DateOnly(2026, 11, 20), null, ErrandRecurrence.Daily, null));
 
-        var result = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        var result = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
 
         Assert.Equal("done", result.Completed.Status);
         Assert.Equal(_caller.ObjectId, result.Completed.CompletedBy?.UserId);
         // Already Nov 29 in Madrid, although it's still Nov 28 in UTC
-        Assert.Equal("2026-11-29", result.Next?.DueDate);
-        Assert.Equal(2, _store.Tasks.Count);
+        Assert.Equal("2026-11-29", result.Next?.Date);
+        Assert.Equal(2, _store.Errands.Count);
     }
 
     [Fact]
     public async Task Complete_InAGroupBehindUtc_UsesItsOwnToday()
     {
         await EnterGroupAsync("America/New_York");
-        var task = AddTask(new TaskDetails("Tirar la basura", null, null, new DateOnly(2026, 11, 20), null, TaskRecurrence.Daily, null));
+        var errand = AddErrand(D("Tirar la basura", null, null, new DateOnly(2026, 11, 20), null, ErrandRecurrence.Daily, null));
 
-        var result = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        var result = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
 
-        Assert.Equal("2026-11-28", result.Next?.DueDate);
+        Assert.Equal("2026-11-28", result.Next?.Date);
     }
 
     [Fact]
     public async Task Complete_AgainAfterReopening_ReturnsTheSameNext()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
+        var errand = AddErrand(D("Regar", null, null, new DateOnly(2026, 12, 1), null, ErrandRecurrence.Weekly, null));
 
-        var first = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
-        await new ReopenTaskHandler(_context, _store, _store, Responses, new RecordingScheduler(), _store, _time).HandleAsync(task.Id, CancellationToken.None);
-        var second = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        var first = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
+        await new ReopenErrandHandler(_context, _store, _store, Responses, new RecordingScheduler(), _store, _time).HandleAsync(errand.Id, CancellationToken.None);
+        var second = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
 
-        Assert.Equal(first.Next!.TaskId, second.Next!.TaskId);
-        Assert.Equal(2, _store.Tasks.Count);
+        Assert.Equal(first.Next!.ErrandId, second.Next!.ErrandId);
+        Assert.Equal(2, _store.Errands.Count);
     }
 
     [Fact]
     public async Task Complete_AgainAfterReopeningAndStoppingTheRepeat_HasNoNext()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
-        await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
-        await NewReopenHandler().HandleAsync(task.Id, CancellationToken.None);
+        var errand = AddErrand(D("Regar", null, null, new DateOnly(2026, 12, 1), null, ErrandRecurrence.Weekly, null));
+        await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
+        await NewReopenHandler().HandleAsync(errand.Id, CancellationToken.None);
         await NewChangeHandler().HandleAsync(
-            task.Id,
-            new ChangeTaskRequest(default, default, default, default, default, "none", default),
+            errand.Id,
+            Change(recurrence: "none"),
             CancellationToken.None);
 
-        var again = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        var again = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
 
         Assert.Null(again.Next);
-        Assert.Equal(2, _store.Tasks.Count);
+        Assert.Equal(2, _store.Errands.Count);
     }
 
     [Fact]
     public async Task Complete_AgainAfterTheNextWasDeleted_HasNoNext_AndCreatesNone()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
-        var first = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
-        await NewReopenHandler().HandleAsync(task.Id, CancellationToken.None);
-        await new DeleteTaskHandler(_context, _store, _store).HandleAsync(first.Next!.TaskId, CancellationToken.None);
+        var errand = AddErrand(D("Regar", null, null, new DateOnly(2026, 12, 1), null, ErrandRecurrence.Weekly, null));
+        var first = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
+        await NewReopenHandler().HandleAsync(errand.Id, CancellationToken.None);
+        await new DeleteErrandHandler(_context, _store, _store).HandleAsync(first.Next!.ErrandId, CancellationToken.None);
 
-        var again = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        var again = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
 
         Assert.Null(again.Next);
-        Assert.Equal([task.Id], _store.Tasks.Select(t => t.Id));
+        Assert.Equal([errand.Id], _store.Errands.Select(t => t.Id));
     }
 
     [Theory]
-    [InlineData("dueDate", "2026-12-08")]
+    [InlineData("date", "2026-12-08")]
     [InlineData("recurrence", "daily")]
     public async Task Complete_AgainAfterReopeningAndChangingTheSeries_CreatesAFreshNext(string field, string value)
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
-        var first = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
-        await NewReopenHandler().HandleAsync(task.Id, CancellationToken.None);
+        var errand = AddErrand(D("Regar", null, null, new DateOnly(2026, 12, 1), null, ErrandRecurrence.Weekly, null));
+        var first = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
+        await NewReopenHandler().HandleAsync(errand.Id, CancellationToken.None);
         await NewChangeHandler().HandleAsync(
-            task.Id,
-            field == "dueDate"
-                ? new ChangeTaskRequest(default, default, default, value, default, default, default)
-                : new ChangeTaskRequest(default, default, default, default, default, value, default),
+            errand.Id,
+            field == "date"
+                ? Change(date: value)
+                : Change(recurrence: value),
             CancellationToken.None);
 
-        var again = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        var again = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
 
         Assert.NotNull(again.Next);
-        Assert.NotEqual(first.Next!.TaskId, again.Next.TaskId);
-        Assert.Equal(field == "dueDate" ? "2026-12-15" : "2026-12-02", again.Next.DueDate);
-        Assert.Equal(3, _store.Tasks.Count);
+        Assert.NotEqual(first.Next!.ErrandId, again.Next.ErrandId);
+        Assert.Equal(field == "date" ? "2026-12-15" : "2026-12-02", again.Next.Date);
+        Assert.Equal(3, _store.Errands.Count);
     }
 
     [Theory]
@@ -244,47 +322,46 @@ public class TaskHandlerTests
     [InlineData("2101-01-01")]
     [InlineData("0001-01-01")]
     [InlineData("9999-12-31")]
-    public async Task Create_OrChange_WithADueDateOutOfRange_IsAValidationErrorOnTheDate(string dueDate)
+    public async Task Create_OrChange_WithADateOutOfRange_IsAValidationErrorOnTheDate(string date)
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Regar", null, null, new DateOnly(2026, 12, 1), null, TaskRecurrence.Weekly, null));
+        var errand = AddErrand(D("Regar", null, null, new DateOnly(2026, 12, 1), null, ErrandRecurrence.Weekly, null));
 
         var create = await Assert.ThrowsAsync<ValidationException>(() => NewCreateHandler().HandleAsync(
-            new CreateTaskRequest("Tarea", null, null, dueDate, "10:00", "daily", 5), CancellationToken.None));
-        var change = await Assert.ThrowsAsync<ValidationException>(() => NewChangeHandler().HandleAsync(
-            task.Id,
-            new ChangeTaskRequest(default, default, default, dueDate, default, default, default),
+            Create("Tarea", date: date, startTime: "10:00", recurrence: "daily", reminder: "atStart"),
             CancellationToken.None));
+        var change = await Assert.ThrowsAsync<ValidationException>(() => NewChangeHandler().HandleAsync(
+            errand.Id, Change(date: date), CancellationToken.None));
 
-        Assert.Equal(["dueDate"], create.Errors.Keys);
-        Assert.Equal(["dueDate"], change.Errors.Keys);
+        Assert.Equal(["date"], create.Errors.Keys);
+        Assert.Equal(["date"], change.Errors.Keys);
     }
 
     [Fact]
-    public async Task Create_AtTheEdgesOfTheDueDateRange_Works()
+    public async Task Create_AtTheEdgesOfTheDateRange_Works()
     {
         await EnterGroupAsync();
 
         var first = await NewCreateHandler().HandleAsync(
-            new CreateTaskRequest("Tarea", null, null, "2000-01-01", null, null, null), CancellationToken.None);
+            Create("Tarea", date: "2000-01-01"), CancellationToken.None);
         var last = await NewCreateHandler().HandleAsync(
-            new CreateTaskRequest("Tarea", null, null, "2100-12-31", null, null, null), CancellationToken.None);
+            Create("Tarea", date: "2100-12-31"), CancellationToken.None);
 
-        Assert.Equal(("2000-01-01", "2100-12-31"), (first.DueDate, last.DueDate));
+        Assert.Equal(("2000-01-01", "2100-12-31"), (first.Date, last.Date));
     }
 
     [Fact]
-    public async Task Change_AndComplete_WithoutAssigningOrANextTask_DoNotNeedTheGroup()
+    public async Task Change_AndComplete_WithoutAssigningOrANextErrand_DoNotNeedTheGroup()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Tarea", null, _luis, null, null, TaskRecurrence.None, null));
+        var errand = AddErrand(D("Tarea", null, _luis, null, null, ErrandRecurrence.None, null));
         _store.Groups.Clear();
 
         var changed = await NewChangeHandler().HandleAsync(
-            task.Id,
-            new ChangeTaskRequest("Otra", default, new Optional<string?>(null), default, default, default, default),
+            errand.Id,
+            Change(title: "Otra", assigneeId: new Optional<string?>(null)),
             CancellationToken.None);
-        var completed = await NewCompleteHandler().HandleAsync(task.Id, CancellationToken.None);
+        var completed = await NewCompleteHandler().HandleAsync(errand.Id, CancellationToken.None);
 
         Assert.Equal(("Otra", null), (changed.Title, changed.Assignee));
         Assert.Equal("done", completed.Completed.Status);
@@ -295,21 +372,23 @@ public class TaskHandlerTests
     {
         await EnterGroupAsync();
 
-        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListTasksHandler(_context, _store, Responses)
-            .HandleAsync(new ListTasksRequest("closed", "someone", "not-a-cursor", "0"), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListErrandsHandler(_context, _store, Responses)
+            .HandleAsync(
+                new ListErrandsRequest("closed", "someone", "not-a-cursor", "0", Category: "food"),
+                CancellationToken.None));
 
-        Assert.Equal(["assignee", "cursor", "limit", "status"], error.Errors.Keys.Order());
+        Assert.Equal(["assignee", "category", "cursor", "limit", "status"], error.Errors.Keys.Order());
     }
 
     [Fact]
     public async Task List_ACursorOfTheOtherStatus_IsRejected()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Tarea", null, null, null, null, TaskRecurrence.None, null));
-        var openCursor = TaskListPosition.Of(task).ToCursor();
+        var errand = AddErrand(D("Tarea", null, null, null, null, ErrandRecurrence.None, null));
+        var openCursor = ErrandListPosition.Of(errand).ToCursor();
 
-        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListTasksHandler(_context, _store, Responses)
-            .HandleAsync(new ListTasksRequest("done", null, openCursor, null), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListErrandsHandler(_context, _store, Responses)
+            .HandleAsync(new ListErrandsRequest("done", null, openCursor, null), CancellationToken.None));
 
         Assert.Equal(["cursor"], error.Errors.Keys);
     }
@@ -318,11 +397,11 @@ public class TaskHandlerTests
     public async Task List_WithABadStatus_DoesNotAlsoBlameTheCursor()
     {
         await EnterGroupAsync();
-        var task = AddTask(new TaskDetails("Tarea", null, null, null, null, TaskRecurrence.None, null));
-        var openCursor = TaskListPosition.Of(task).ToCursor();
+        var errand = AddErrand(D("Tarea", null, null, null, null, ErrandRecurrence.None, null));
+        var openCursor = ErrandListPosition.Of(errand).ToCursor();
 
-        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListTasksHandler(_context, _store, Responses)
-            .HandleAsync(new ListTasksRequest("closed", null, openCursor, null), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListErrandsHandler(_context, _store, Responses)
+            .HandleAsync(new ListErrandsRequest("closed", null, openCursor, null), CancellationToken.None));
 
         Assert.Equal(["status"], error.Errors.Keys);
     }
@@ -336,44 +415,44 @@ public class TaskHandlerTests
     {
         await EnterGroupAsync();
 
-        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListTasksHandler(_context, _store, Responses)
-            .HandleAsync(new ListTasksRequest("all", null, null, null, from, to), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListErrandsHandler(_context, _store, Responses)
+            .HandleAsync(new ListErrandsRequest("all", null, null, null, from, to), CancellationToken.None));
 
         Assert.Equal([field], error.Errors.Keys);
     }
 
     [Fact]
-    public async Task List_All_InARange_HasOpenAndDoneTasksDueInIt()
+    public async Task List_All_InARange_HasOpenAndDoneErrandsInIt()
     {
         await EnterGroupAsync();
-        var open = AddTask(new TaskDetails("Abierta", null, null, new DateOnly(2026, 12, 2), null, TaskRecurrence.None, null));
-        var done = AddTask(new TaskDetails("Hecha", null, null, new DateOnly(2026, 12, 3), null, TaskRecurrence.None, null));
+        var open = AddErrand(D("Abierta", null, null, new DateOnly(2026, 12, 2), null, ErrandRecurrence.None, null));
+        var done = AddErrand(D("Hecha", null, null, new DateOnly(2026, 12, 3), null, ErrandRecurrence.None, null));
         done.Complete(_luis, Now, null);
-        AddTask(new TaskDetails("Sin fecha", null, null, null, null, TaskRecurrence.None, null));
-        AddTask(new TaskDetails("Enero", null, null, new DateOnly(2027, 1, 1), null, TaskRecurrence.None, null));
+        AddErrand(D("Noviembre", null, null, new DateOnly(2026, 11, 30), null, ErrandRecurrence.None, null));
+        AddErrand(D("Enero", null, null, new DateOnly(2027, 1, 1), null, ErrandRecurrence.None, null));
 
-        var list = await new ListTasksHandler(_context, _store, Responses)
-            .HandleAsync(new ListTasksRequest("all", null, null, null, "2026-12-01", "2026-12-31"), CancellationToken.None);
+        var list = await new ListErrandsHandler(_context, _store, Responses)
+            .HandleAsync(new ListErrandsRequest("all", null, null, null, "2026-12-01", "2026-12-31"), CancellationToken.None);
 
-        Assert.Equal(new[] { open.Id, done.Id }.Order(), list.Items.Select(t => t.TaskId).Order());
+        Assert.Equal(new[] { open.Id, done.Id }.Order(), list.Items.Select(t => t.ErrandId).Order());
     }
 
     [Fact]
-    public void Cursor_OfTheListOfAllTasks_KeepsTheDueDateOfADoneTask()
+    public void Cursor_OfTheListOfAllErrands_KeepsTheDateOfADoneErrand()
     {
-        var task = TaskItem.Create(
+        var errand = Errand.Create(
             Guid.NewGuid(),
-            new TaskDetails("Hecha", null, null, new DateOnly(2026, 12, 3), null, TaskRecurrence.None, null),
+            D("Hecha", null, null, new DateOnly(2026, 12, 3), null, ErrandRecurrence.None, null),
             _luis,
             Now);
-        task.Complete(_luis, Now, null);
+        errand.Complete(_luis, Now, null);
 
-        var position = TaskListPosition.Of(task, status: null);
+        var position = ErrandListPosition.Of(errand, status: null);
 
-        Assert.True(TaskListPosition.TryParse(position.ToCursor(), out var parsed));
+        Assert.True(ErrandListPosition.TryParse(position.ToCursor(), out var parsed));
         Assert.Equal(position, parsed);
         Assert.Null(parsed.Status);
-        Assert.Equal(new DateOnly(2026, 12, 3), parsed.DueDate);
+        Assert.Equal(new DateOnly(2026, 12, 3), parsed.Date);
     }
 
     [Theory]
@@ -385,46 +464,46 @@ public class TaskHandlerTests
     {
         await EnterGroupAsync();
 
-        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListTasksHandler(_context, _store, Responses)
-            .HandleAsync(new ListTasksRequest(null, null, null, limit), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<ValidationException>(() => new ListErrandsHandler(_context, _store, Responses)
+            .HandleAsync(new ListErrandsRequest(null, null, null, limit), CancellationToken.None));
 
         Assert.Equal(["limit"], error.Errors.Keys);
     }
 
     [Fact]
-    public void Cursor_OfAnOpenTaskWithATimeButNoDate_IsRejected()
+    public void Cursor_OfAnOpenErrandWithoutADate_IsRejected()
     {
-        // Tampered: TaskListPosition.Of never makes one, since a due time needs a due date
-        var tampered = new TaskListPosition(TaskItemStatus.Open, null, new TimeOnly(17, 30), Now, Guid.NewGuid());
-        var done = new TaskListPosition(TaskItemStatus.Done, new DateOnly(2026, 11, 28), null, Now, Guid.NewGuid());
+        // Tampered: ErrandListPosition.Of never makes one, since every errand has a date
+        var tampered = new ErrandListPosition(ErrandStatus.Open, null, new TimeOnly(17, 30), Now, Guid.NewGuid());
+        var done = new ErrandListPosition(ErrandStatus.Done, new DateOnly(2026, 11, 28), null, Now, Guid.NewGuid());
 
-        Assert.False(TaskListPosition.TryParse(tampered.ToCursor(), out _));
-        Assert.False(TaskListPosition.TryParse(done.ToCursor(), out _));
+        Assert.False(ErrandListPosition.TryParse(tampered.ToCursor(), out _));
+        Assert.False(ErrandListPosition.TryParse(done.ToCursor(), out _));
     }
 
     [Fact]
     public void Cursor_RoundTrips()
     {
-        var position = new TaskListPosition(
-            TaskItemStatus.Open, new DateOnly(2026, 11, 28), new TimeOnly(17, 30), Now.AddTicks(1234567), Guid.NewGuid());
+        var position = new ErrandListPosition(
+            ErrandStatus.Open, new DateOnly(2026, 11, 28), new TimeOnly(17, 30), Now.AddTicks(1234567), Guid.NewGuid());
 
-        Assert.True(TaskListPosition.TryParse(position.ToCursor(), out var parsed));
+        Assert.True(ErrandListPosition.TryParse(position.ToCursor(), out var parsed));
         Assert.Equal(position, parsed);
     }
 
     [Fact]
-    public async Task RemoveMember_UnassignsTheirTasks_InThisGroupOnly()
+    public async Task RemoveMember_MakesTheirErrandsForEveryone_InThisGroupOnly()
     {
         var group = await EnterGroupAsync();
-        var theirs = AddTask(new TaskDetails("Suya", null, _luis, null, null, TaskRecurrence.None, null));
-        var done = AddTask(new TaskDetails("Hecha", null, _luis, null, null, TaskRecurrence.None, null));
+        var theirs = AddErrand(D("Suya", null, _luis, null, null, ErrandRecurrence.None, null));
+        var done = AddErrand(D("Hecha", null, _luis, null, null, ErrandRecurrence.None, null));
         done.Complete(_luis, Now, DateOnly.FromDateTime(Now));
-        var mine = AddTask(new TaskDetails("Mía", null, _caller.ObjectId, null, null, TaskRecurrence.None, null));
-        var elsewhere = TaskItem.Create(
-            Guid.NewGuid(), new TaskDetails("Otra casa", null, _luis, null, null, TaskRecurrence.None, null), _luis, Now);
-        _store.Tasks.Add(elsewhere);
+        var mine = AddErrand(D("Mía", null, _caller.ObjectId, null, null, ErrandRecurrence.None, null));
+        var elsewhere = Errand.Create(
+            Guid.NewGuid(), D("Otra casa", null, _luis, null, null, ErrandRecurrence.None, null), _luis, Now);
+        _store.Errands.Add(elsewhere);
 
-        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time).HandleAsync(_luis, CancellationToken.None);
+        await new RemoveMemberHandler(_context, _store, _store, _store, _time).HandleAsync(_luis, CancellationToken.None);
 
         Assert.False(group.IsMember(_luis));
         Assert.Null(theirs.AssigneeId);
@@ -436,41 +515,44 @@ public class TaskHandlerTests
     }
 
     [Fact]
-    public async Task RemoveMember_TakesThemOutOfTheGroupsEvents()
+    public async Task List_FiltersByCategory_AndMeIncludesTheOnesForEveryone()
     {
         await EnterGroupAsync();
-        var start = new DateOnly(2026, 12, 3);
-        var withBoth = CalendarEvent.Create(
-            _context.GroupId,
-            new CalendarEventDetails("Tutoría", null, null, start, null, start, null, [_luis, _caller.ObjectId], null),
-            _caller.ObjectId,
-            Now);
-        var elsewhere = CalendarEvent.Create(
-            Guid.NewGuid(),
-            new CalendarEventDetails("Otra casa", null, null, start, null, start, null, [_luis], null),
-            _luis,
-            Now);
-        _store.Events.AddRange([withBoth, elsewhere]);
+        var day = new DateOnly(2026, 12, 2);
+        var mine = AddErrand(D("Mía", null, _caller.ObjectId, day, null, ErrandRecurrence.None, null));
+        var everyone = AddErrand(
+            D("De todos", null, null, day, null, ErrandRecurrence.None, null) with { Category = ErrandCategory.Shopping });
+        var luis = AddErrand(
+            D("De Luis", null, _luis, day, null, ErrandRecurrence.None, null) with { Category = ErrandCategory.Shopping });
+        var list = new ListErrandsHandler(_context, _store, Responses);
 
-        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time).HandleAsync(_luis, CancellationToken.None);
+        var me = await list.HandleAsync(new ListErrandsRequest(null, "me", null, null), CancellationToken.None);
+        var forEveryone = await list.HandleAsync(
+            new ListErrandsRequest(null, "everyone", null, null), CancellationToken.None);
+        var ofLuis = await list.HandleAsync(
+            new ListErrandsRequest(null, _luis.ToString(), null, null), CancellationToken.None);
+        var shopping = await list.HandleAsync(
+            new ListErrandsRequest(null, null, null, null, Category: "shopping"), CancellationToken.None);
 
-        Assert.Equal([_caller.ObjectId], withBoth.Participants.Select(p => p.UserId));
-        Assert.Equal([_luis], elsewhere.Participants.Select(p => p.UserId));
+        Assert.Equal(new[] { mine.Id, everyone.Id }.Order(), me.Items.Select(e => e.ErrandId).Order());
+        Assert.Equal([everyone.Id], forEveryone.Items.Select(e => e.ErrandId));
+        Assert.Equal([luis.Id], ofLuis.Items.Select(e => e.ErrandId));
+        Assert.Equal(new[] { everyone.Id, luis.Id }.Order(), shopping.Items.Select(e => e.ErrandId).Order());
     }
 
     [Fact]
-    public async Task RemoveMember_TheLastOne_DeletesTheGroupsTasks()
+    public async Task RemoveMember_TheLastOne_DeletesTheGroupsErrands()
     {
         var group = Group.Create("Casa", "Europe/Madrid", _caller.ObjectId, Now);
         _store.Groups.Add(group);
         await new GroupAccess(_caller, _store, _context).EnterAsync(group.Id, false, CancellationToken.None);
-        AddTask(new TaskDetails("Tarea", null, _caller.ObjectId, null, null, TaskRecurrence.None, null));
+        AddErrand(D("Tarea", null, _caller.ObjectId, null, null, ErrandRecurrence.None, null));
 
-        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time)
+        await new RemoveMemberHandler(_context, _store, _store, _store, _time)
             .HandleAsync(_caller.ObjectId, CancellationToken.None);
 
         Assert.Empty(_store.Groups);
-        Assert.Empty(_store.Tasks);
+        Assert.Empty(_store.Errands);
     }
 
     // Helpers -----------------------------------------------------------------------------------------------------
@@ -488,33 +570,67 @@ public class TaskHandlerTests
         return group;
     }
 
-    private TaskItem AddTask(TaskDetails details)
+    /// <summary>Details as tasks had them: no date means a day, and the reminder is optional.</summary>
+    private static ErrandDetails D(
+        string title,
+        string? notes,
+        Guid? assigneeId,
+        DateOnly? date,
+        TimeOnly? startTime,
+        ErrandRecurrence recurrence,
+        ErrandReminder? reminder) =>
+        new(
+            title, ErrandCategory.Other, notes, assigneeId, date ?? new DateOnly(2026, 12, 1), startTime, null, null,
+            recurrence, reminder ?? ErrandReminder.None);
+
+    private static CreateErrandRequest Create(
+        string? title,
+        string? date = "2026-12-01",
+        string? startTime = null,
+        string? endTime = null,
+        string? recurrence = null,
+        string? reminder = null,
+        string? assigneeId = null,
+        string? category = null) =>
+        new(title, category, null, assigneeId, date, startTime, endTime, null, recurrence, reminder);
+
+    private static ChangeErrandRequest Change(
+        Optional<string?> title = default,
+        Optional<string?> notes = default,
+        Optional<string?> assigneeId = default,
+        Optional<string?> date = default,
+        Optional<string?> startTime = default,
+        Optional<string?> location = default,
+        Optional<string?> recurrence = default) =>
+        new(title, default, notes, assigneeId, date, startTime, default, location, recurrence, default);
+
+    private Errand AddErrand(ErrandDetails details)
     {
-        var task = TaskItem.Create(
+        var errand = Errand.Create(
             _context.GroupId, details, _caller.ObjectId, Now, _store.Groups.Single(g => g.Id == _context.GroupId).TimeZone);
-        _store.Tasks.Add(task);
-        return task;
+        _store.Errands.Add(errand);
+        return errand;
     }
 
-    private CreateTaskHandler NewCreateHandler() =>
+    private CreateErrandHandler NewCreateHandler() =>
         new(_context, _store, _store, Responses, _notifier, new RecordingScheduler(), _store, _time);
 
-    private ChangeTaskHandler NewChangeHandler() =>
+    private ChangeErrandHandler NewChangeHandler() =>
         new(_context, _store, _store, Responses, _notifier, new RecordingScheduler(), _store, _time);
 
-    private CompleteTaskHandler NewCompleteHandler() =>
+    private CompleteErrandHandler NewCompleteHandler() =>
         new(_context, _store, _store, Responses, new RecordingScheduler(), _store, _time);
 
-    private ReopenTaskHandler NewReopenHandler() =>
+    private ReopenErrandHandler NewReopenHandler() =>
         new(_context, _store, _store, Responses, new RecordingScheduler(), _store, _time);
 
-    private sealed class RecordingNotifier : ITaskNotifier
+    private sealed class RecordingNotifier : IErrandNotifier
     {
-        public List<(TaskItem Task, Guid By)> Assigned { get; } = [];
+        public List<(Errand Errand, Guid By)> Assigned { get; } = [];
 
-        public Task TaskAssignedAsync(TaskItem task, Guid assignedById, CancellationToken cancellationToken)
+        public Task ErrandAssignedAsync(Errand errand, Guid assignedById, CancellationToken cancellationToken)
         {
-            Assigned.Add((task, assignedById));
+            Assigned.Add((errand, assignedById));
             return Task.CompletedTask;
         }
     }

@@ -1,28 +1,28 @@
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.Application.Attachments;
 
 public interface IAttachmentRepository
 {
     /// <summary>Oldest first.</summary>
-    Task<IReadOnlyList<TaskAttachment>> ListForTaskAsync(
-        Guid groupId, Guid taskId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ErrandAttachment>> ListForErrandAsync(
+        Guid groupId, Guid errandId, CancellationToken cancellationToken);
 
-    Task<TaskAttachment?> FindAsync(
-        Guid groupId, Guid taskId, Guid attachmentId, CancellationToken cancellationToken);
+    Task<ErrandAttachment?> FindAsync(
+        Guid groupId, Guid errandId, Guid attachmentId, CancellationToken cancellationToken);
 
-    Task<int> CountForTaskAsync(
-        Guid groupId, Guid taskId, CancellationToken cancellationToken);
+    Task<int> CountForErrandAsync(
+        Guid groupId, Guid errandId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyDictionary<Guid, int>> CountByTaskIdsAsync(
-        Guid groupId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken);
+    Task<IReadOnlyDictionary<Guid, int>> CountByErrandIdsAsync(
+        Guid groupId, IReadOnlyCollection<Guid> errandIds, CancellationToken cancellationToken);
 
     Task<IReadOnlySet<Guid>> FindExistingIdsAsync(
         IReadOnlyCollection<Guid> attachmentIds, CancellationToken cancellationToken);
 
-    void Add(TaskAttachment attachment);
+    void Add(ErrandAttachment attachment);
 
-    void Remove(TaskAttachment attachment);
+    void Remove(ErrandAttachment attachment);
 }
 
 public interface IAttachmentStorage

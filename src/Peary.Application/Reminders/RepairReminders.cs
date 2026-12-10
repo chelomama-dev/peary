@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using Peary.Domain.Reminders;
+using Peary.Domain.Errands;
 
 namespace Peary.Application.Reminders;
 
@@ -7,8 +7,8 @@ namespace Peary.Application.Reminders;
 public sealed record RepairResult(int Scheduled, bool Complete);
 
 /// <summary>
-/// Makes the queue match the database (ADR 0005): computes the instant of rows from before reminders were sent, then
-/// schedules every future reminder that isn't in the queue. Run in the background, not by a request.
+/// Makes the queue match the database (ADR 0005): computes the instant of errands converted from tasks and appointments
+/// (ADR 0010), then schedules every future reminder that isn't in the queue. Run in the background, not by a request.
 /// </summary>
 /// <remarks>
 /// Every replica runs it: a reminder scheduled twice is sent once, because the second message finds it sent.
@@ -26,47 +26,32 @@ public sealed class RepairRemindersHandler(
 
     public async Task<RepairResult> HandleAsync(DateTime now, CancellationToken cancellationToken)
     {
-        var (scheduled, failed) = (0, 0);
-        foreach (var kind in Enum.GetValues<ReminderKind>())
-        {
-            await ComputeAsync(kind, now, cancellationToken);
-        }
-
-        foreach (var kind in Enum.GetValues<ReminderKind>())
-        {
-            var (count, failures, queueIsDown) = await ScheduleAsync(kind, now, cancellationToken);
-            scheduled += count;
-            failed += failures;
-            if (queueIsDown)
-            {
-                break;
-            }
-        }
-
+        await ComputeAsync(now, cancellationToken);
+        var (scheduled, failed) = await ScheduleAsync(now, cancellationToken);
         return new RepairResult(scheduled, failed == 0);
     }
 
     // Nothing can ring for a date before yesterday, whatever the zone
-    private async Task ComputeAsync(ReminderKind kind, DateTime now, CancellationToken cancellationToken)
+    private async Task ComputeAsync(DateTime now, CancellationToken cancellationToken)
     {
         var from = DateOnly.FromDateTime(now).AddDays(-1);
         Guid? last = null;
         while (true)
         {
-            var batch = await reminders.ListUncomputedAsync(kind, from, last, BatchSize, cancellationToken);
+            var batch = await reminders.ListUncomputedAsync(from, last, BatchSize, cancellationToken);
             foreach (var row in batch)
             {
                 DateTime at;
                 try
                 {
-                    at = ReminderInstant.Of(row.Date, row.Time, row.MinutesBefore, row.TimeZone);
+                    at = ErrandReminders.InstantOf(row.Date, row.StartTime, row.Reminder, row.TimeZone)!.Value;
                 }
                 catch (ArgumentException exception)
                 {
-                    // A zone this machine doesn't know
+                    // A zone this machine doesn't know, or a reminder the errand can't have
                     logger.LogWarning(
-                        "The reminder of {Kind} {ItemId} of group {GroupId} can't be computed: {ErrorType}.",
-                        row.Kind, row.ItemId, row.GroupId, exception.GetType().Name);
+                        "The reminder of errand {ErrandId} of group {GroupId} can't be computed: {ErrorType}.",
+                        row.ErrandId, row.GroupId, exception.GetType().Name);
                     continue;
                 }
 
@@ -78,18 +63,17 @@ public sealed class RepairRemindersHandler(
                 return;
             }
 
-            last = batch[^1].ItemId;
+            last = batch[^1].ErrandId;
         }
     }
 
-    private async Task<(int Count, int Failures, bool QueueIsDown)> ScheduleAsync(
-        ReminderKind kind, DateTime now, CancellationToken cancellationToken)
+    private async Task<(int Count, int Failures)> ScheduleAsync(DateTime now, CancellationToken cancellationToken)
     {
         var (count, failures, failuresInARow) = (0, 0, 0);
         Reminder? last = null;
         while (true)
         {
-            var batch = await reminders.ListUnscheduledAsync(kind, now, last, BatchSize, cancellationToken);
+            var batch = await reminders.ListUnscheduledAsync(now, last, BatchSize, cancellationToken);
             foreach (var reminder in batch)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -101,12 +85,12 @@ public sealed class RepairRemindersHandler(
                 catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
                 {
                     logger.LogWarning(
-                        "Scheduling the reminder of {Kind} {ItemId} of group {GroupId} failed: {ErrorType}.",
-                        reminder.Kind, reminder.ItemId, reminder.GroupId, exception.GetType().Name);
+                        "Scheduling the reminder of errand {ErrandId} of group {GroupId} failed: {ErrorType}.",
+                        reminder.ErrandId, reminder.GroupId, exception.GetType().Name);
                     failures++;
                     if (++failuresInARow == MaxFailuresInARow)
                     {
-                        return (count, failures, true);
+                        return (count, failures);
                     }
 
                     continue;
@@ -119,7 +103,7 @@ public sealed class RepairRemindersHandler(
 
             if (batch.Count < BatchSize)
             {
-                return (count, failures, false);
+                return (count, failures);
             }
 
             last = batch[^1];
