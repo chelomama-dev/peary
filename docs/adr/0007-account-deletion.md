@@ -54,7 +54,8 @@ Bad:
   token, or a sign-in before the job reaches Entra, can't bring the account back, the pending deletion stays for two
   days after Entra confirms (amended 2026-12-10): longer than any access token lives (60 to 90 minutes by default, 1
   day at most with a lifetime policy, 28 hours in a CAE session; checked 2026-12-10). Meanwhile the API answers
-  `401` instead of creating the user. Only the `oid` is kept.
+  `401` instead of creating the user. Only the `oid` is kept. Without the Graph configuration the sign-in account
+  is never deleted and that `oid` stays refused, so the Graph app registration is required before going live.
 - A request by email (from someone without the app) needs an admin tool that runs the same deletion. It is on the
   roadmap before the Play release.
 

@@ -178,8 +178,10 @@ gone).
 
 A deleted account can't come back: until its sign-in account is gone and two more days have passed (longer than any
 access token lives), the API keeps its `oid`, and nothing else, and every call that would create the user again
-(`GET /api/me` and the other endpoints that need the user's row) answers `401` with ProblemDetails. A new sign-up
-with the same email is a new account, with a new `oid`.
+(`GET /api/me` and the other endpoints that need the user's row) answers `401` with ProblemDetails. Once the sign-in
+account is gone, a new sign-up with the same email is a new account, with a new `oid`. Without the Graph
+configuration the sign-in account is never deleted, so that email stays refused: the Graph app registration is
+required before going live.
 
 ### Shift types (v0.2)
 
