@@ -132,10 +132,10 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'Las tareas, citas y adjuntos que creaste, sin tu nombre. Tus '
-              'tareas quedan sin asignar y sales de las citas en las que '
-              'participabas. Si eres el último administrador, lo será el '
-              'miembro que lleve más tiempo en el grupo.',
+              'Los recados y adjuntos que creaste, sin tu nombre. Los que '
+              'tenías asignados quedan para todos. Si eres el último '
+              'administrador, lo será el miembro que lleve más tiempo en el '
+              'grupo.',
             ),
             if (_error case final error?) ...[
               const SizedBox(height: 16),

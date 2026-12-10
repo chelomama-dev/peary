@@ -164,7 +164,7 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
         return AlertDialog(
           title: const Text('Quitar miembro'),
           content: Text(
-            '¿Seguro que quieres quitar a ${member.displayName} de "${group.name}"? Las tareas asignadas a esta persona quedarán sin asignar.',
+            '¿Seguro que quieres quitar a ${member.displayName} de "${group.name}"? Sus recados pasarán a ser para todos.',
           ),
           actions: [
             TextButton(
@@ -211,7 +211,7 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
           content: Text(
             isLastMember
                 ? 'Eres el último miembro de "${group.name}". Si sales, el grupo y todos sus datos se eliminarán de forma permanente.'
-                : '¿Seguro que quieres salir de "${group.name}"? Tus tareas asignadas quedarán sin asignar.',
+                : '¿Seguro que quieres salir de "${group.name}"? Tus recados pasarán a ser para todos.',
           ),
           actions: [
             TextButton(

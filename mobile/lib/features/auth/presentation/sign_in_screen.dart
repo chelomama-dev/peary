@@ -77,7 +77,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Organiza las tareas y grupos de tu familia en un solo lugar.',
+                    'Organiza los recados y turnos de tu familia en un solo lugar.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyLarge?.copyWith(
                       color: colorScheme.onSurfaceVariant,
