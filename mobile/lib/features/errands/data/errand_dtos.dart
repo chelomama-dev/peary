@@ -135,7 +135,10 @@ class Errand {
   final String? startTime;
   final String? endTime;
   final String? location;
+  // A value a newer API adds must not break the list (as with category)
+  @JsonKey(unknownEnumValue: ErrandRecurrence.none)
   final ErrandRecurrence recurrence;
+  @JsonKey(unknownEnumValue: ErrandReminder.none)
   final ErrandReminder reminder;
   final int attachmentCount;
   final ErrandStatus status;

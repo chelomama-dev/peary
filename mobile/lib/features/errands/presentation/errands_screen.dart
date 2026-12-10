@@ -570,7 +570,7 @@ class _ErrandCard extends StatelessWidget {
                           if (errand.reminder != ErrandReminder.none)
                             _MetaBadge(
                               icon: Icons.notifications_outlined,
-                              label: errand.reminder.labelEs,
+                              label: errand.reminder.label(wholeDay: errand.isAllDay),
                               color: scheme.tertiary,
                             ),
                           if (errand.attachmentCount > 0)

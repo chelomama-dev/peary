@@ -132,6 +132,14 @@ void main() {
     expect(errand.category, ErrandCategory.other);
   });
 
+  test('a repeat or reminder the app does not know yet reads as none', () {
+    final errand = Errand.fromJson(
+        {...errandExample, 'recurrence': 'hourly', 'reminder': 'minutes15'});
+
+    expect(errand.recurrence, ErrandRecurrence.none);
+    expect(errand.reminder, ErrandReminder.none);
+  });
+
   test('parses a page and the answer to complete', () {
     final page = ErrandsPage.fromJson({
       'items': [errandExample],
