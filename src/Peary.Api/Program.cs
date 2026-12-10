@@ -53,10 +53,9 @@ var group = api.MapGroup("/groups/{groupId:guid}").ForMembers();
 api.MapMeEndpoints();
 api.MapGroupEndpoints(group);
 api.MapInvitationEndpoints(group);
-api.MapTaskEndpoints(group);
+api.MapErrandEndpoints(group);
 api.MapAttachmentEndpoints(group);
 api.MapShiftEndpoints(group);
-api.MapEventEndpoints(group);
 
 if (app.Environment.IsDevelopment())
 {

@@ -1,44 +1,44 @@
 using Microsoft.EntityFrameworkCore;
 using Peary.Application.Attachments;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.Infrastructure.Persistence.Repositories;
 
 internal sealed class AttachmentRepository(PearyDbContext db) : IAttachmentRepository
 {
-    public async Task<IReadOnlyList<TaskAttachment>> ListForTaskAsync(
-        Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-        await db.TaskAttachments
+    public async Task<IReadOnlyList<ErrandAttachment>> ListForErrandAsync(
+        Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+        await db.ErrandAttachments
             .AsNoTracking()
-            .Where(a => a.GroupId == groupId && a.TaskId == taskId)
+            .Where(a => a.GroupId == groupId && a.ErrandId == errandId)
             .OrderBy(a => a.UploadedAt)
             .ThenBy(a => a.Id)
             .ToListAsync(cancellationToken);
 
-    public Task<TaskAttachment?> FindAsync(
-        Guid groupId, Guid taskId, Guid attachmentId, CancellationToken cancellationToken) =>
-        db.TaskAttachments.SingleOrDefaultAsync(
-            a => a.GroupId == groupId && a.TaskId == taskId && a.Id == attachmentId,
+    public Task<ErrandAttachment?> FindAsync(
+        Guid groupId, Guid errandId, Guid attachmentId, CancellationToken cancellationToken) =>
+        db.ErrandAttachments.SingleOrDefaultAsync(
+            a => a.GroupId == groupId && a.ErrandId == errandId && a.Id == attachmentId,
             cancellationToken);
 
-    public Task<int> CountForTaskAsync(
-        Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-        db.TaskAttachments.CountAsync(
-            a => a.GroupId == groupId && a.TaskId == taskId,
+    public Task<int> CountForErrandAsync(
+        Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+        db.ErrandAttachments.CountAsync(
+            a => a.GroupId == groupId && a.ErrandId == errandId,
             cancellationToken);
 
-    public async Task<IReadOnlyDictionary<Guid, int>> CountByTaskIdsAsync(
-        Guid groupId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<Guid, int>> CountByErrandIdsAsync(
+        Guid groupId, IReadOnlyCollection<Guid> errandIds, CancellationToken cancellationToken)
     {
-        if (taskIds.Count == 0)
+        if (errandIds.Count == 0)
         {
             return new Dictionary<Guid, int>();
         }
 
-        return await db.TaskAttachments
+        return await db.ErrandAttachments
             .AsNoTracking()
-            .Where(a => a.GroupId == groupId && taskIds.Contains(a.TaskId))
-            .GroupBy(a => a.TaskId)
+            .Where(a => a.GroupId == groupId && errandIds.Contains(a.ErrandId))
+            .GroupBy(a => a.ErrandId)
             .Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
     }
@@ -51,7 +51,7 @@ internal sealed class AttachmentRepository(PearyDbContext db) : IAttachmentRepos
             return new HashSet<Guid>();
         }
 
-        var existing = await db.TaskAttachments
+        var existing = await db.ErrandAttachments
             .AsNoTracking()
             .Where(a => attachmentIds.Contains(a.Id))
             .Select(a => a.Id)
@@ -60,7 +60,7 @@ internal sealed class AttachmentRepository(PearyDbContext db) : IAttachmentRepos
         return existing.ToHashSet();
     }
 
-    public void Add(TaskAttachment attachment) => db.TaskAttachments.Add(attachment);
+    public void Add(ErrandAttachment attachment) => db.ErrandAttachments.Add(attachment);
 
-    public void Remove(TaskAttachment attachment) => db.TaskAttachments.Remove(attachment);
+    public void Remove(ErrandAttachment attachment) => db.ErrandAttachments.Remove(attachment);
 }

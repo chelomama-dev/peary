@@ -34,11 +34,10 @@ public static class DependencyInjection
         builder.Services.AddScoped<IGroupRepository, GroupRepository>();
         builder.Services.AddScoped<IInvitationRepository, InvitationRepository>();
         builder.Services.AddScoped<IDeviceRepository, DeviceRepository>();
-        builder.Services.AddScoped<ITaskRepository, TaskRepository>();
+        builder.Services.AddScoped<IErrandRepository, ErrandRepository>();
         builder.Services.AddScoped<IAttachmentRepository, AttachmentRepository>();
         builder.Services.AddScoped<IShiftTypeRepository, ShiftTypeRepository>();
         builder.Services.AddScoped<IShiftRepository, ShiftRepository>();
-        builder.Services.AddScoped<IEventRepository, EventRepository>();
         builder.Services.AddScoped<IReminderRepository, ReminderRepository>();
 
         builder.Services.AddHostedService<ExpiredInvitationsPurger>();

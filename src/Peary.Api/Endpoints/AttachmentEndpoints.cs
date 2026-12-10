@@ -3,30 +3,30 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
 using Peary.Application.Attachments;
 using Peary.Application.Common;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 
 namespace Peary.Api.Endpoints;
 
 /// <summary>
-/// docs/api.md, "Attachments" (ADR 0006). Every member can add, see and delete attachments on open or done tasks.
+/// docs/api.md, "Attachments" (ADR 0006). Every member can add, see and delete attachments on open or done errands.
 /// </summary>
 internal static class AttachmentEndpoints
 {
     // 10 MB file + multipart framing overhead
-    private const long MaxMultipartRequestBytes = TaskAttachment.MaxSizeBytes + (1024 * 1024);
+    private const long MaxMultipartRequestBytes = ErrandAttachment.MaxSizeBytes + (1024 * 1024);
 
     /// <param name="group">The <c>/api/groups/{groupId}</c> route group, which already checks membership.</param>
     public static IEndpointRouteBuilder MapAttachmentEndpoints(
         this IEndpointRouteBuilder api, RouteGroupBuilder group)
     {
-        var attachments = group.MapGroup("/tasks/{taskId:guid}/attachments").WithTags("Attachments");
+        var attachments = group.MapGroup("/errands/{errandId:guid}/attachments").WithTags("Attachments");
 
-        attachments.MapGet("", (Guid taskId, ListAttachmentsHandler handler, CancellationToken ct) =>
-            handler.HandleAsync(taskId, ct));
+        attachments.MapGet("", (Guid errandId, ListAttachmentsHandler handler, CancellationToken ct) =>
+            handler.HandleAsync(errandId, ct));
 
         attachments.MapPost("", async (
             Guid groupId,
-            Guid taskId,
+            Guid errandId,
             HttpRequest request,
             UploadAttachmentHandler handler,
             DeleteAttachmentHandler deleteHandler,
@@ -78,7 +78,7 @@ internal static class AttachmentEndpoints
                     if (created is not null)
                     {
                         // Contract: "exactly one file in the field `file`"
-                        await TryDeleteCreatedAsync(deleteHandler, taskId, created.AttachmentId);
+                        await TryDeleteCreatedAsync(deleteHandler, errandId, created.AttachmentId);
                         throw new ValidationException("file", "Send exactly one file in the 'file' field.");
                     }
 
@@ -88,14 +88,14 @@ internal static class AttachmentEndpoints
                         rawFileName = HeaderUtilities.RemoveQuotes(disposition.FileName).Value;
                     }
 
-                    created = await handler.HandleAsync(taskId, rawFileName, section.Body, ct);
+                    created = await handler.HandleAsync(errandId, rawFileName, section.Body, ct);
                 }
             }
             catch (Exception exception) when (exception is InvalidDataException or IOException)
             {
                 if (created is not null)
                 {
-                    await TryDeleteCreatedAsync(deleteHandler, taskId, created.AttachmentId);
+                    await TryDeleteCreatedAsync(deleteHandler, errandId, created.AttachmentId);
                 }
 
                 // The server stops reading a request over MaxMultipartRequestBytes that didn't announce its length
@@ -113,18 +113,18 @@ internal static class AttachmentEndpoints
                 throw new ValidationException("file", "A file in the 'file' field is required.");
             }
 
-            var location = $"/api/groups/{groupId}/tasks/{taskId}/attachments/{created.AttachmentId}/content";
+            var location = $"/api/groups/{groupId}/errands/{errandId}/attachments/{created.AttachmentId}/content";
             return TypedResults.Created(location, created);
         }).DisableAntiforgery();
 
         attachments.MapGet("/{attachmentId:guid}/content", async (
-            Guid taskId,
+            Guid errandId,
             Guid attachmentId,
             HttpContext httpContext,
             DownloadAttachmentHandler handler,
             CancellationToken ct) =>
         {
-            var download = await handler.HandleAsync(taskId, attachmentId, ct);
+            var download = await handler.HandleAsync(errandId, attachmentId, ct);
             httpContext.Response.Headers.XContentTypeOptions = "nosniff";
             httpContext.Response.Headers.CacheControl = "private, no-store";
             // The stream comes straight from storage and doesn't know its length: the row does
@@ -136,12 +136,12 @@ internal static class AttachmentEndpoints
         });
 
         attachments.MapDelete("/{attachmentId:guid}", async (
-            Guid taskId,
+            Guid errandId,
             Guid attachmentId,
             DeleteAttachmentHandler handler,
             CancellationToken ct) =>
         {
-            await handler.HandleAsync(taskId, attachmentId, ct);
+            await handler.HandleAsync(errandId, attachmentId, ct);
             return TypedResults.NoContent();
         });
 
@@ -151,11 +151,11 @@ internal static class AttachmentEndpoints
     private static PayloadTooLargeException TooLarge() => new("El archivo supera el límite de 10 MB.");
 
     private static async Task TryDeleteCreatedAsync(
-        DeleteAttachmentHandler deleteHandler, Guid taskId, Guid attachmentId)
+        DeleteAttachmentHandler deleteHandler, Guid errandId, Guid attachmentId)
     {
         try
         {
-            await deleteHandler.HandleAsync(taskId, attachmentId, CancellationToken.None);
+            await deleteHandler.HandleAsync(errandId, attachmentId, CancellationToken.None);
         }
         catch
         {

@@ -86,14 +86,13 @@ public sealed partial class ReminderWorker(
         }
         catch (Exception exception)
         {
-            LogFailed(
-                reminder.Kind, reminder.ItemId, reminder.GroupId, exception.GetType().Name, args.Message.DeliveryCount);
+            LogFailed(reminder.ErrandId, reminder.GroupId, exception.GetType().Name, args.Message.DeliveryCount);
             await WaitToRetryAsync(args.CancellationToken);
             await args.AbandonMessageAsync(args.Message, cancellationToken: CancellationToken.None);
             return;
         }
 
-        LogHandled(reminder.Kind, reminder.ItemId, reminder.GroupId, outcome);
+        LogHandled(reminder.ErrandId, reminder.GroupId, outcome);
         await args.CompleteMessageAsync(args.Message, CancellationToken.None);
     }
 
@@ -109,14 +108,13 @@ public sealed partial class ReminderWorker(
         }
     }
 
-    [LoggerMessage(LogLevel.Information, "The reminder of {Kind} {ItemId} of group {GroupId}: {Outcome}.")]
-    private partial void LogHandled(ReminderKind kind, Guid itemId, Guid groupId, ReminderOutcome outcome);
+    [LoggerMessage(LogLevel.Information, "The reminder of errand {ErrandId} of group {GroupId}: {Outcome}.")]
+    private partial void LogHandled(Guid errandId, Guid groupId, ReminderOutcome outcome);
 
     [LoggerMessage(
         LogLevel.Warning,
-        "The reminder of {Kind} {ItemId} of group {GroupId} failed: {ErrorType} (delivery {DeliveryCount}).")]
-    private partial void LogFailed(
-        ReminderKind kind, Guid itemId, Guid groupId, string errorType, int deliveryCount);
+        "The reminder of errand {ErrandId} of group {GroupId} failed: {ErrorType} (delivery {DeliveryCount}).")]
+    private partial void LogFailed(Guid errandId, Guid groupId, string errorType, int deliveryCount);
 
     [LoggerMessage(LogLevel.Error, "Message {SequenceNumber} isn't a reminder: moved to the dead-letter queue.")]
     private partial void LogMalformed(long sequenceNumber);

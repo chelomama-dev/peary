@@ -1,42 +1,42 @@
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 
 namespace Peary.Api.Endpoints;
 
-/// <summary>docs/api.md, "Tasks". Every member can do everything with the group's tasks (ADR 0002).</summary>
-internal static class TaskEndpoints
+/// <summary>docs/api.md, "Errands". Every member can do everything with the group's errands (ADR 0002).</summary>
+internal static class ErrandEndpoints
 {
     /// <param name="group">The <c>/api/groups/{groupId}</c> route group, which already checks membership.</param>
-    public static IEndpointRouteBuilder MapTaskEndpoints(this IEndpointRouteBuilder api, RouteGroupBuilder group)
+    public static IEndpointRouteBuilder MapErrandEndpoints(this IEndpointRouteBuilder api, RouteGroupBuilder group)
     {
-        var tasks = group.MapGroup("/tasks").WithTags("Tasks");
+        var errands = group.MapGroup("/errands").WithTags("Errands");
 
-        tasks.MapGet("", ([AsParameters] ListTasksRequest request, ListTasksHandler handler, CancellationToken ct) =>
+        errands.MapGet("", ([AsParameters] ListErrandsRequest request, ListErrandsHandler handler, CancellationToken ct) =>
             handler.HandleAsync(request, ct));
 
-        tasks.MapPost("", async (Guid groupId, CreateTaskRequest request, CreateTaskHandler handler, CancellationToken ct) =>
+        errands.MapPost("", async (Guid groupId, CreateErrandRequest request, CreateErrandHandler handler, CancellationToken ct) =>
         {
             var created = await handler.HandleAsync(request, ct);
-            return TypedResults.Created($"/api/groups/{groupId}/tasks/{created.TaskId}", created);
+            return TypedResults.Created($"/api/groups/{groupId}/errands/{created.ErrandId}", created);
         });
 
-        tasks.MapGet("/{taskId:guid}", (Guid taskId, GetTaskHandler handler, CancellationToken ct) =>
-            handler.HandleAsync(taskId, ct));
+        errands.MapGet("/{errandId:guid}", (Guid errandId, GetErrandHandler handler, CancellationToken ct) =>
+            handler.HandleAsync(errandId, ct));
 
-        tasks.MapPatch("/{taskId:guid}", (
-                Guid taskId, ChangeTaskRequest request, ChangeTaskHandler handler, CancellationToken ct) =>
-            handler.HandleAsync(taskId, request, ct));
+        errands.MapPatch("/{errandId:guid}", (
+                Guid errandId, ChangeErrandRequest request, ChangeErrandHandler handler, CancellationToken ct) =>
+            handler.HandleAsync(errandId, request, ct));
 
-        tasks.MapDelete("/{taskId:guid}", async (Guid taskId, DeleteTaskHandler handler, CancellationToken ct) =>
+        errands.MapDelete("/{errandId:guid}", async (Guid errandId, DeleteErrandHandler handler, CancellationToken ct) =>
         {
-            await handler.HandleAsync(taskId, ct);
+            await handler.HandleAsync(errandId, ct);
             return TypedResults.NoContent();
         });
 
-        tasks.MapPost("/{taskId:guid}/complete", (Guid taskId, CompleteTaskHandler handler, CancellationToken ct) =>
-            handler.HandleAsync(taskId, ct));
+        errands.MapPost("/{errandId:guid}/complete", (Guid errandId, CompleteErrandHandler handler, CancellationToken ct) =>
+            handler.HandleAsync(errandId, ct));
 
-        tasks.MapPost("/{taskId:guid}/reopen", (Guid taskId, ReopenTaskHandler handler, CancellationToken ct) =>
-            handler.HandleAsync(taskId, ct));
+        errands.MapPost("/{errandId:guid}/reopen", (Guid errandId, ReopenErrandHandler handler, CancellationToken ct) =>
+            handler.HandleAsync(errandId, ct));
 
         return api;
     }

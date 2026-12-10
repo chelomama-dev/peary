@@ -22,7 +22,7 @@ internal sealed class InvitationConfiguration : IEntityTypeConfiguration<Invitat
         builder.HasIndex(i => i.Email);
 
         builder.HasOne<Group>().WithMany().HasForeignKey(i => i.GroupId).OnDelete(DeleteBehavior.Cascade);
-        // Deleting an account nulls it explicitly (see TaskConfiguration); SetNull is a second guard: the invitations
+        // Deleting an account nulls it explicitly (see ErrandConfiguration); SetNull is a second guard: the invitations
         // they sent stay in their groups
         builder.HasOne<User>().WithMany().HasForeignKey(i => i.InvitedById).OnDelete(DeleteBehavior.SetNull);
     }

@@ -1,13 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Peary.Application.Common;
-using Peary.Application.Events;
-using Peary.Application.Tasks;
+using Peary.Application.Errands;
 using Peary.Domain.Devices;
-using Peary.Domain.Events;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
 using Peary.Domain.Shifts;
-using Peary.Domain.Tasks;
+using Peary.Domain.Errands;
 using Peary.Domain.Users;
 
 namespace Peary.Infrastructure.Persistence.Repositories;
@@ -41,15 +39,13 @@ internal sealed class AccountRepository(PearyDbContext db) : IAccountRepository
     // change UpdatedAt or the version, as nobody edited the content
     public async Task AnonymiseAuthorshipAsync(Guid userId, CancellationToken cancellationToken)
     {
-        await db.Tasks.Where(t => t.CreatedById == userId)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreatedById, (Guid?)null), cancellationToken);
-        await db.Tasks.Where(t => t.CompletedById == userId)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedById, (Guid?)null), cancellationToken);
-        await db.Tasks.Where(t => t.AssigneeId == userId)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.AssigneeId, (Guid?)null), cancellationToken);
-        await db.Events.Where(e => e.CreatedById == userId)
+        await db.Errands.Where(e => e.CreatedById == userId)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.CreatedById, (Guid?)null), cancellationToken);
-        await db.TaskAttachments.Where(a => a.UploadedById == userId)
+        await db.Errands.Where(e => e.CompletedById == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedById, (Guid?)null), cancellationToken);
+        await db.Errands.Where(e => e.AssigneeId == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.AssigneeId, (Guid?)null), cancellationToken);
+        await db.ErrandAttachments.Where(a => a.UploadedById == userId)
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.UploadedById, (Guid?)null), cancellationToken);
         await db.Invitations.Where(i => i.InvitedById == userId)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.InvitedById, (Guid?)null), cancellationToken);
@@ -57,7 +53,6 @@ internal sealed class AccountRepository(PearyDbContext db) : IAccountRepository
 
     public async Task DeletePersonalDataAsync(Guid userId, CancellationToken cancellationToken)
     {
-        await db.EventParticipants.Where(p => p.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.Shifts.Where(s => s.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.ShiftTypes.Where(t => t.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.Devices.Where(d => d.UserId == userId).ExecuteDeleteAsync(cancellationToken);
@@ -170,111 +165,109 @@ internal sealed class DeviceRepository(PearyDbContext db) : IDeviceRepository
     public void Remove(Device device) => db.Devices.Remove(device);
 }
 
-internal sealed class TaskRepository(PearyDbContext db) : ITaskRepository
+internal sealed class ErrandRepository(PearyDbContext db) : IErrandRepository
 {
-    public Task<TaskItem?> GetAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-        db.Tasks.FirstOrDefaultAsync(t => t.GroupId == groupId && t.Id == taskId, cancellationToken);
+    public Task<Errand?> GetAsync(Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+        db.Errands.FirstOrDefaultAsync(e => e.GroupId == groupId && e.Id == errandId, cancellationToken);
 
-    public Task<TaskItem?> ReadAsync(Guid groupId, Guid taskId, CancellationToken cancellationToken) =>
-        db.Tasks.AsNoTracking().FirstOrDefaultAsync(t => t.GroupId == groupId && t.Id == taskId, cancellationToken);
+    public Task<Errand?> ReadAsync(Guid groupId, Guid errandId, CancellationToken cancellationToken) =>
+        db.Errands.AsNoTracking()
+            .FirstOrDefaultAsync(e => e.GroupId == groupId && e.Id == errandId, cancellationToken);
 
-    public async Task<IReadOnlyList<TaskItem>> ListAsync(TaskListQuery query, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Errand>> ListAsync(ErrandListQuery query, CancellationToken cancellationToken)
     {
-        var tasks = db.Tasks.AsNoTracking().Where(t => t.GroupId == query.GroupId);
+        var errands = db.Errands.AsNoTracking().Where(e => e.GroupId == query.GroupId);
         if (query.Status is { } status)
         {
-            tasks = tasks.Where(t => t.Status == status);
+            errands = errands.Where(e => e.Status == status);
         }
 
-        // A task with no date is never in a range: the comparison with NULL is false
         if (query.From is { } from)
         {
-            tasks = tasks.Where(t => t.DueDate >= from);
+            errands = errands.Where(e => e.Date >= from);
         }
 
         if (query.To is { } to)
         {
-            tasks = tasks.Where(t => t.DueDate <= to);
+            errands = errands.Where(e => e.Date <= to);
         }
 
-        tasks = query.Assignee switch
+        if (query.Category is { } category)
         {
-            TaskAssigneeFilter.Unassigned => tasks.Where(t => t.AssigneeId == null),
-            TaskAssigneeFilter.User => tasks.Where(t => t.AssigneeId == query.AssigneeId),
-            _ => tasks,
+            errands = errands.Where(e => e.Category == category);
+        }
+
+        errands = query.Assignee switch
+        {
+            ErrandAssigneeFilter.Everyone => errands.Where(e => e.AssigneeId == null),
+            ErrandAssigneeFilter.User => errands.Where(e => e.AssigneeId == query.AssigneeId),
+            ErrandAssigneeFilter.UserOrEveryone =>
+                errands.Where(e => e.AssigneeId == query.AssigneeId || e.AssigneeId == null),
+            _ => errands,
         };
 
-        var ordered = query.ByCompletion ? DoneAfter(tasks, query.After) : OpenAfter(tasks, query.After);
+        var ordered = query.ByCompletion ? DoneAfter(errands, query.After) : OpenAfter(errands, query.After);
         return await ordered.Take(query.Take).ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<TaskItem>> ListAssignedToAsync(
+    public async Task<IReadOnlyList<Errand>> ListAssignedToAsync(
         Guid groupId, Guid userId, CancellationToken cancellationToken) =>
-        await db.Tasks.Where(t => t.GroupId == groupId && t.AssigneeId == userId).ToListAsync(cancellationToken);
+        await db.Errands.Where(e => e.GroupId == groupId && e.AssigneeId == userId).ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<TaskItem>> ListOpenWithReminderAsync(
+    public async Task<IReadOnlyList<Errand>> ListOpenWithReminderAsync(
         Guid groupId, DateOnly from, CancellationToken cancellationToken) =>
-        await db.Tasks
-            .Where(t => t.GroupId == groupId
-                && t.Status == TaskItemStatus.Open
-                && t.DueDate >= from
-                && t.ReminderMinutesBefore != null)
+        await db.Errands
+            .Where(e => e.GroupId == groupId
+                && e.Status == ErrandStatus.Open
+                && e.Date >= from
+                && e.Reminder != ErrandReminder.None)
             .ToListAsync(cancellationToken);
 
-    public void Add(TaskItem task) => db.Tasks.Add(task);
+    public void Add(Errand errand) => db.Errands.Add(errand);
 
-    public void Remove(TaskItem task) => db.Tasks.Remove(task);
+    public void Remove(Errand errand) => db.Errands.Remove(errand);
 
-    // By due date (none last), whole day before timed, time, creation, ID. Keyset pagination: rows after the cursor
-    private static IQueryable<TaskItem> OpenAfter(IQueryable<TaskItem> tasks, TaskListPosition? after)
+    // By date, whole day before timed, start time, creation, ID. Keyset pagination: rows after the cursor
+    private static IQueryable<Errand> OpenAfter(IQueryable<Errand> errands, ErrandListPosition? after)
     {
-        if (after is { DueDate: null } undated)
+        if (after is { StartTime: null } wholeDay)
         {
-            var (at, id) = (undated.At, undated.Id);
-            tasks = tasks.Where(t => t.DueDate == null
-                && (t.CreatedAt > at || (t.CreatedAt == at && t.Id.CompareTo(id) > 0)));
-        }
-        else if (after is { DueTime: null } wholeDay)
-        {
-            var (date, at, id) = (wholeDay.DueDate, wholeDay.At, wholeDay.Id);
-            tasks = tasks.Where(t => t.DueDate == null
-                || t.DueDate > date
-                || (t.DueDate == date
-                    && (t.DueTime != null
-                        || t.CreatedAt > at
-                        || (t.CreatedAt == at && t.Id.CompareTo(id) > 0))));
+            var (date, at, id) = (wholeDay.Date, wholeDay.At, wholeDay.Id);
+            errands = errands.Where(e => e.Date > date
+                || (e.Date == date
+                    && (e.StartTime != null
+                        || e.CreatedAt > at
+                        || (e.CreatedAt == at && e.Id.CompareTo(id) > 0))));
         }
         else if (after is not null)
         {
-            var (date, time, at, id) = (after.DueDate, after.DueTime, after.At, after.Id);
-            tasks = tasks.Where(t => t.DueDate == null
-                || t.DueDate > date
-                || (t.DueDate == date
-                    && t.DueTime != null
-                    && (t.DueTime > time
-                        || (t.DueTime == time
-                            && (t.CreatedAt > at || (t.CreatedAt == at && t.Id.CompareTo(id) > 0))))));
+            var (date, time, at, id) = (after.Date, after.StartTime, after.At, after.Id);
+            errands = errands.Where(e => e.Date > date
+                || (e.Date == date
+                    && e.StartTime != null
+                    && (e.StartTime > time
+                        || (e.StartTime == time
+                            && (e.CreatedAt > at || (e.CreatedAt == at && e.Id.CompareTo(id) > 0))))));
         }
 
-        return tasks
-            .OrderBy(t => t.DueDate == null)
-            .ThenBy(t => t.DueDate)
-            .ThenBy(t => t.DueTime != null)
-            .ThenBy(t => t.DueTime)
-            .ThenBy(t => t.CreatedAt)
-            .ThenBy(t => t.Id);
+        return errands
+            .OrderBy(e => e.Date)
+            .ThenBy(e => e.StartTime != null)
+            .ThenBy(e => e.StartTime)
+            .ThenBy(e => e.CreatedAt)
+            .ThenBy(e => e.Id);
     }
 
     // Newest completion first
-    private static IQueryable<TaskItem> DoneAfter(IQueryable<TaskItem> tasks, TaskListPosition? after)
+    private static IQueryable<Errand> DoneAfter(IQueryable<Errand> errands, ErrandListPosition? after)
     {
         if (after is not null)
         {
             var (at, id) = (after.At, after.Id);
-            tasks = tasks.Where(t => t.CompletedAt < at || (t.CompletedAt == at && t.Id.CompareTo(id) < 0));
+            errands = errands.Where(e => e.CompletedAt < at || (e.CompletedAt == at && e.Id.CompareTo(id) < 0));
         }
 
-        return tasks.OrderByDescending(t => t.CompletedAt).ThenByDescending(t => t.Id);
+        return errands.OrderByDescending(e => e.CompletedAt).ThenByDescending(e => e.Id);
     }
 }
 
@@ -340,40 +333,4 @@ internal sealed class ShiftRepository(PearyDbContext db) : IShiftRepository
     public void Add(Shift shift) => db.Shifts.Add(shift);
 
     public void Remove(Shift shift) => db.Shifts.Remove(shift);
-}
-
-internal sealed class EventRepository(PearyDbContext db) : IEventRepository
-{
-    public Task<CalendarEvent?> GetAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken) =>
-        db.Events.FirstOrDefaultAsync(e => e.GroupId == groupId && e.Id == eventId, cancellationToken);
-
-    public Task<CalendarEvent?> ReadAsync(Guid groupId, Guid eventId, CancellationToken cancellationToken) =>
-        db.Events.AsNoTracking().FirstOrDefaultAsync(e => e.GroupId == groupId && e.Id == eventId, cancellationToken);
-
-    public async Task<IReadOnlyList<CalendarEvent>> ListAsync(
-        Guid groupId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
-    {
-        // Every event that overlaps the range: it starts before the range ends and ends after it starts
-        var found = await db.Events.AsNoTracking()
-            .Where(e => e.GroupId == groupId && e.StartDate <= to && e.EndDate >= from)
-            .AsSplitQuery()
-            .ToListAsync(cancellationToken);
-        return [.. EventOrder.Apply(found)];
-    }
-
-    public async Task<IReadOnlyList<CalendarEvent>> ListWithParticipantAsync(
-        Guid groupId, Guid userId, CancellationToken cancellationToken) =>
-        await db.Events
-            .Where(e => e.GroupId == groupId && e.Participants.Any(p => p.UserId == userId))
-            .ToListAsync(cancellationToken);
-
-    public async Task<IReadOnlyList<CalendarEvent>> ListWithReminderAsync(
-        Guid groupId, DateOnly from, CancellationToken cancellationToken) =>
-        await db.Events
-            .Where(e => e.GroupId == groupId && e.StartDate >= from && e.ReminderMinutesBefore != null)
-            .ToListAsync(cancellationToken);
-
-    public void Add(CalendarEvent calendarEvent) => db.Events.Add(calendarEvent);
-
-    public void Remove(CalendarEvent calendarEvent) => db.Events.Remove(calendarEvent);
 }
