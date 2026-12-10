@@ -18,6 +18,7 @@ import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/core/models/user_ref.dart';
 
 class _ConfigurableAuthenticator implements Authenticator {
   @override
@@ -438,7 +439,7 @@ void main() {
               status: status,
               completedAt: null,
               completedBy: null,
-              createdBy: const TaskUserRef(userId: 'user-a', name: 'Ana'),
+              createdBy: const UserRef(userId: 'user-a', name: 'Ana'),
               createdAt: now,
               updatedAt: now,
             ),
@@ -596,7 +597,7 @@ void main() {
             status: TaskStatus.open,
             completedAt: null,
             completedBy: null,
-            createdBy: const TaskUserRef(userId: 'user-b', name: 'Bruno'),
+            createdBy: const UserRef(userId: 'user-b', name: 'Bruno'),
             createdAt: now,
             updatedAt: now,
           ),

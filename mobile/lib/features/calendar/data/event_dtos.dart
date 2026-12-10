@@ -1,6 +1,7 @@
 import 'package:json_annotation/json_annotation.dart';
+import '../../../core/models/user_ref.dart';
+import '../../../core/models/patch_field.dart';
 
-import '../../tasks/data/task_dtos.dart' show PatchField, TaskUserRef;
 
 part 'event_dtos.g.dart';
 
@@ -39,9 +40,9 @@ class EventItem {
   final String? endTime;
 
   /// Empty means it's for the whole group.
-  final List<TaskUserRef> participants;
+  final List<UserRef> participants;
   final int? reminderMinutesBefore;
-  final TaskUserRef? createdBy;
+  final UserRef? createdBy;
   final DateTime createdAt;
   final DateTime updatedAt;
 

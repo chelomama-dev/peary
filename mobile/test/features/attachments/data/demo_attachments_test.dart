@@ -9,6 +9,7 @@ import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
 import 'package:peary/features/attachments/data/attachments_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 const _group = DemoStore.casaGroupId;
 const _dentist = '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d';

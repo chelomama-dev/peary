@@ -6,6 +6,7 @@ import 'package:peary/features/calendar/data/calendar_providers.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 /// The calendar keeps the month it loaded while the user is on the tasks tab,
 /// so every change to a task must reach it.

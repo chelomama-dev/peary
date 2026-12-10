@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/features/calendar/data/event_dtos.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 Map<String, dynamic> _roundTrip(Map<String, dynamic> json) =>
     jsonDecode(jsonEncode(json)) as Map<String, dynamic>;

@@ -23,7 +23,7 @@ mixin _DemoAttachments {
       _attachmentsByTask.values.fold(0, (sum, list) => sum + list.length);
 
   void _seedAttachments() {
-    const roberto = TaskUserRef(
+    const roberto = UserRef(
       userId: DemoStore.currentUserId,
       name: DemoStore.currentUserName,
     );
@@ -100,7 +100,7 @@ mixin _DemoAttachments {
       fileName: _cleanFileName(fileName, type),
       contentType: type,
       sizeBytes: bytes.length,
-      uploadedBy: const TaskUserRef(
+      uploadedBy: const UserRef(
         userId: DemoStore.currentUserId,
         name: DemoStore.currentUserName,
       ),

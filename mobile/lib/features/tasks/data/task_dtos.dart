@@ -1,5 +1,8 @@
 import 'package:json_annotation/json_annotation.dart';
 
+import '../../../core/models/patch_field.dart';
+import '../../../core/models/user_ref.dart';
+
 part 'task_dtos.g.dart';
 
 enum TaskRecurrence {
@@ -40,36 +43,6 @@ enum TaskStatus {
 }
 
 @JsonSerializable()
-class TaskUserRef {
-  const TaskUserRef({
-    required this.userId,
-    required this.name,
-  });
-
-  factory TaskUserRef.fromJson(Map<String, dynamic> json) =>
-      _$TaskUserRefFromJson(json);
-
-  final String userId;
-  final String? name;
-
-  String get displayName {
-    final trimmed = name?.trim();
-    if (trimmed != null && trimmed.isNotEmpty) {
-      return trimmed;
-    }
-    return 'Sin nombre';
-  }
-
-  Map<String, dynamic> toJson() => _$TaskUserRefToJson(this);
-}
-
-/// The author of something (`createdBy`, `completedBy`, `uploadedBy`), who is
-/// `null` once they delete their account.
-extension AuthorName on TaskUserRef? {
-  String get authorName => this?.displayName ?? 'Cuenta eliminada';
-}
-
-@JsonSerializable()
 class TaskItem {
   const TaskItem({
     required this.taskId,
@@ -95,7 +68,7 @@ class TaskItem {
   final String taskId;
   final String title;
   final String? notes;
-  final TaskUserRef? assignee;
+  final UserRef? assignee;
 
   /// Calendar date (`yyyy-MM-dd`) in the group's time zone.
   final String? dueDate;
@@ -111,8 +84,8 @@ class TaskItem {
   final int attachmentCount;
   final TaskStatus status;
   final DateTime? completedAt;
-  final TaskUserRef? completedBy;
-  final TaskUserRef? createdBy;
+  final UserRef? completedBy;
+  final UserRef? createdBy;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -177,19 +150,6 @@ class CreateTaskRequest {
   final int? reminderMinutesBefore;
 
   Map<String, dynamic> toJson() => _$CreateTaskRequestToJson(this);
-}
-
-/// Wrapper distinguishing an omitted PATCH field from an explicitly cleared
-/// (`null`) field, per `docs/api.md`.
-class PatchField<T> {
-  const PatchField.absent()
-      : isSet = false,
-        value = null;
-
-  const PatchField.value(T this.value) : isSet = true;
-
-  final bool isSet;
-  final T? value;
 }
 
 /// PATCH payload for `PATCH /api/groups/{groupId}/tasks/{taskId}`.

@@ -10,6 +10,7 @@ import 'package:peary/features/groups/data/group_dtos.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 void main() {
   late DemoStore store;

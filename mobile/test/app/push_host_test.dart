@@ -29,6 +29,7 @@ import 'package:peary/features/tasks/data/tasks_repository.dart';
 
 import '../features/calendar/presentation/calendar_test_app.dart';
 import '../support/fake_push.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 const _boiler = 'Revisar la presión de la caldera';
 const _boilerId = '11111111-1111-4111-8111-111111111111';

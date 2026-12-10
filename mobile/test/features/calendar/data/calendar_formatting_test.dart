@@ -2,14 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/features/calendar/data/calendar_formatting.dart';
 import 'package:peary/features/calendar/data/event_dtos.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
+import 'package:peary/core/models/user_ref.dart';
 
 EventItem _event({
   String startDate = '2026-12-03',
   String? startTime,
   String endDate = '2026-12-03',
   String? endTime,
-  List<TaskUserRef> participants = const [],
+  List<UserRef> participants = const [],
 }) =>
     EventItem(
       eventId: 'e',
@@ -22,7 +22,7 @@ EventItem _event({
       endTime: endTime,
       participants: participants,
       reminderMinutesBefore: null,
-      createdBy: const TaskUserRef(userId: 'u', name: 'Roberto'),
+      createdBy: const UserRef(userId: 'u', name: 'Roberto'),
       createdAt: DateTime.utc(2026, 11, 29),
       updatedAt: DateTime.utc(2026, 11, 29),
     );
@@ -100,8 +100,8 @@ void main() {
         formatParticipants(
           _event(
             participants: const [
-              TaskUserRef(userId: 'a', name: 'Lucía'),
-              TaskUserRef(userId: 'b', name: 'Pablo'),
+              UserRef(userId: 'a', name: 'Lucía'),
+              UserRef(userId: 'b', name: 'Pablo'),
             ],
           ),
         ),

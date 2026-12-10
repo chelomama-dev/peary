@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/task_grouping.dart';
+import 'package:peary/core/models/user_ref.dart';
 
 TaskItem _task({
   required String id,
@@ -25,7 +26,7 @@ TaskItem _task({
     status: status,
     completedAt: completedAt,
     completedBy: null,
-    createdBy: const TaskUserRef(userId: 'u1', name: 'Roberto'),
+    createdBy: const UserRef(userId: 'u1', name: 'Roberto'),
     createdAt: created,
     updatedAt: created,
   );

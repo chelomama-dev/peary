@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/features/attachments/data/attachment_dtos.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
+import 'package:peary/core/models/user_ref.dart';
 
 /// The attachment object of docs/api.md.
 const _attachmentJson = <String, dynamic>{

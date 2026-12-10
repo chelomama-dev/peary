@@ -33,6 +33,7 @@ import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
 import 'package:peary/features/tasks/presentation/task_form_screen.dart';
 import 'package:peary/features/tasks/presentation/tasks_screen.dart';
+import 'package:peary/core/models/user_ref.dart';
 
 /// A valid 1x1 PNG so `Image.memory` decodes cleanly in widget tests.
 final Uint8List _onePixelPng = Uint8List.fromList([
@@ -58,7 +59,7 @@ Attachment _sampleAttachment({
       fileName: fileName,
       contentType: contentType,
       sizeBytes: sizeBytes,
-      uploadedBy: const TaskUserRef(
+      uploadedBy: const UserRef(
         userId: DemoStore.currentUserId,
         name: 'Roberto',
       ),
@@ -81,7 +82,7 @@ TaskItem _sampleTask({
       recurrence: TaskRecurrence.none,
       reminderMinutesBefore: null,
       attachmentCount: attachmentCount,
-      createdBy: const TaskUserRef(
+      createdBy: const UserRef(
         userId: DemoStore.currentUserId,
         name: 'Roberto',
       ),
@@ -90,7 +91,7 @@ TaskItem _sampleTask({
       completedAt:
           status == TaskStatus.done ? DateTime.utc(2026, 12, 1, 12, 0) : null,
       completedBy: status == TaskStatus.done
-          ? const TaskUserRef(userId: DemoStore.currentUserId, name: 'Roberto')
+          ? const UserRef(userId: DemoStore.currentUserId, name: 'Roberto')
           : null,
     );
 

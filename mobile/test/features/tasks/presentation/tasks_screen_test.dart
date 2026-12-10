@@ -17,6 +17,7 @@ import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
 import 'package:peary/features/tasks/presentation/tasks_screen.dart';
+import 'package:peary/core/models/user_ref.dart';
 
 class _StubMeRepository implements MeRepository {
   @override
@@ -234,7 +235,7 @@ TaskItem _sampleTask({
     status: status,
     completedAt: completedAt,
     completedBy: null,
-    createdBy: const TaskUserRef(
+    createdBy: const UserRef(
       userId: DemoStore.currentUserId,
       name: 'Roberto',
     ),

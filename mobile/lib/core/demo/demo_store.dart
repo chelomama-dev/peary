@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 
 import '../api/api_exception.dart';
 import '../formatting/date_formatting.dart';
+import '../models/user_ref.dart';
 import '../../features/attachments/data/attachment_dtos.dart';
 import '../../features/calendar/data/event_dtos.dart';
 import '../../features/calendar/data/event_validation.dart';
@@ -83,11 +84,11 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
     final inTenDays = DateTime(today.year, today.month, today.day + 10);
     final inFiveDays = DateTime(today.year, today.month, today.day + 5);
 
-    const robertoRef = TaskUserRef(
+    const robertoRef = UserRef(
       userId: currentUserId,
       name: currentUserName,
     );
-    const luciaRef = TaskUserRef(
+    const luciaRef = UserRef(
       userId: luciaUserId,
       name: 'Lucía',
     );
@@ -987,7 +988,7 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
       status: TaskStatus.open,
       completedAt: null,
       completedBy: null,
-      createdBy: const TaskUserRef(
+      createdBy: const UserRef(
         userId: currentUserId,
         name: currentUserName,
       ),
@@ -1136,7 +1137,7 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
     }
 
     final nowUtc = _now.toUtc();
-    const caller = TaskUserRef(
+    const caller = UserRef(
       userId: currentUserId,
       name: currentUserName,
     );
@@ -1300,7 +1301,7 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
         status: status,
         completedAt: status == TaskStatus.done ? at : null,
         completedBy: null,
-        createdBy: const TaskUserRef(userId: '', name: null),
+        createdBy: const UserRef(userId: '', name: null),
         createdAt: at,
         updatedAt: at,
       );
@@ -1317,11 +1318,11 @@ class DemoStore with _DemoCalendar, _DemoAttachments {
     return _tasksByGroup.putIfAbsent(groupId, () => []);
   }
 
-  TaskUserRef? _resolveAssignee(GroupDetail group, String? assigneeId) {
+  UserRef? _resolveAssignee(GroupDetail group, String? assigneeId) {
     if (assigneeId == null || assigneeId.isEmpty) return null;
     for (final member in group.members) {
       if (member.userId == assigneeId) {
-        return TaskUserRef(userId: member.userId, name: member.name);
+        return UserRef(userId: member.userId, name: member.name);
       }
     }
     throw const ApiException(

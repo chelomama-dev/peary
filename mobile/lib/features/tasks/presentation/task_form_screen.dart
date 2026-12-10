@@ -13,6 +13,8 @@ import '../../groups/data/groups_repository.dart';
 import '../data/task_dtos.dart';
 import '../data/task_validation.dart';
 import '../data/tasks_repository.dart';
+import '../../../core/models/user_ref.dart';
+import '../../../core/models/patch_field.dart';
 
 const List<int?> _reminderOptions = [
   null,

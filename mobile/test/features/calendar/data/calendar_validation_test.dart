@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/core/api/api_exception.dart';
 import 'package:peary/features/calendar/data/event_validation.dart';
-import 'package:peary/features/calendar/data/form_errors.dart';
+import 'package:peary/core/api/form_errors.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
 import 'package:peary/features/calendar/data/shift_validation.dart';
 

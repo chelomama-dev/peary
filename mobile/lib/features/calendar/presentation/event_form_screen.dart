@@ -12,16 +12,17 @@ import '../../../core/widgets/unsaved_changes_guard.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../me/data/me_repository.dart';
-import '../../tasks/data/task_dtos.dart' show AuthorName, PatchField;
 import '../data/calendar_dates.dart';
 import '../data/calendar_formatting.dart';
 import '../data/calendar_providers.dart';
 import '../data/event_dtos.dart';
 import '../data/event_validation.dart';
 import '../data/events_repository.dart';
-import '../data/form_errors.dart';
+import '../../../core/api/form_errors.dart';
 import '../data/shift_validation.dart' show kCalendarMaxDate, kCalendarMinDate;
 import 'calendar_widgets.dart';
+import '../../../core/models/user_ref.dart';
+import '../../../core/models/patch_field.dart';
 
 /// Create, change or delete one of the group's appointments.
 ///

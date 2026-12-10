@@ -16,6 +16,7 @@ import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
 import 'package:peary/features/tasks/presentation/task_form_screen.dart';
+import 'package:peary/core/models/user_ref.dart';
 
 class _StubMeRepository implements MeRepository {
   @override
@@ -142,7 +143,7 @@ class _RecordingTasksRepository implements TasksRepository {
       status: TaskStatus.open,
       completedAt: null,
       completedBy: null,
-      createdBy: const TaskUserRef(
+      createdBy: const UserRef(
         userId: DemoStore.currentUserId,
         name: 'Roberto',
       ),
@@ -394,7 +395,7 @@ void main() {
         taskId: 'task-1',
         title: 'Dentista de Pablo',
         notes: 'Llevar tarjeta',
-        assignee: const TaskUserRef(
+        assignee: const UserRef(
           userId: DemoStore.currentUserId,
           name: 'Roberto',
         ),
@@ -405,7 +406,7 @@ void main() {
         status: TaskStatus.open,
         completedAt: null,
         completedBy: null,
-        createdBy: const TaskUserRef(
+        createdBy: const UserRef(
           userId: DemoStore.currentUserId,
           name: 'Roberto',
         ),
@@ -470,7 +471,7 @@ void main() {
         status: TaskStatus.open,
         completedAt: null,
         completedBy: null,
-        createdBy: const TaskUserRef(
+        createdBy: const UserRef(
           userId: DemoStore.currentUserId,
           name: 'Roberto',
         ),
@@ -528,11 +529,11 @@ void main() {
         reminderMinutesBefore: null,
         status: TaskStatus.done,
         completedAt: DateTime.utc(2026, 11, 24, 18, 0),
-        completedBy: const TaskUserRef(
+        completedBy: const UserRef(
           userId: DemoStore.luciaUserId,
           name: 'Lucía',
         ),
-        createdBy: const TaskUserRef(
+        createdBy: const UserRef(
           userId: DemoStore.currentUserId,
           name: 'Roberto',
         ),

@@ -8,6 +8,7 @@ import 'package:peary/features/invitations/data/invitations_repository.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 void main() {
   late DemoStore store;

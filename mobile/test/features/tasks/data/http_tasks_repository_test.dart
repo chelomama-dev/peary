@@ -8,6 +8,7 @@ import 'package:peary/core/api/api_exception.dart';
 import 'package:peary/core/auth/authenticator.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 class _RecordedRequest {
   const _RecordedRequest({

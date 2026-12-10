@@ -12,13 +12,13 @@ import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../groups/presentation/share_shifts_dialog.dart';
 import '../../me/data/me_repository.dart';
-import '../../tasks/data/task_dtos.dart' show PatchField;
 import '../data/calendar_formatting.dart';
 import '../data/calendar_providers.dart';
-import '../data/form_errors.dart';
+import '../../../core/api/form_errors.dart';
 import '../data/shift_dtos.dart';
 import '../data/shift_validation.dart';
 import 'calendar_widgets.dart';
+import '../../../core/models/patch_field.dart';
 
 /// The names of [PearyPalette.shiftSwatchValues], for screen readers.
 const List<String> _swatchNames = [

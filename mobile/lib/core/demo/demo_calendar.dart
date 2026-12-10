@@ -115,12 +115,12 @@ mixin _DemoCalendar {
 
     if (!withGroups) return;
 
-    const roberto = TaskUserRef(
+    const roberto = UserRef(
       userId: DemoStore.currentUserId,
       name: DemoStore.currentUserName,
     );
-    const lucia = TaskUserRef(userId: DemoStore.luciaUserId, name: 'Lucía');
-    const pablo = TaskUserRef(userId: DemoStore.pabloUserId, name: 'Pablo');
+    const lucia = UserRef(userId: DemoStore.luciaUserId, name: 'Lucía');
+    const pablo = UserRef(userId: DemoStore.pabloUserId, name: 'Pablo');
 
     String day(int offset) => formatApiDate(
           DateTime(today.year, today.month, today.day + offset),
@@ -478,7 +478,7 @@ mixin _DemoCalendar {
       endTime: draft.endTime,
       participants: _participantRefs(group, draft.participantIds),
       reminderMinutesBefore: draft.reminderMinutesBefore,
-      createdBy: const TaskUserRef(
+      createdBy: const UserRef(
         userId: DemoStore.currentUserId,
         name: DemoStore.currentUserName,
       ),
@@ -621,11 +621,11 @@ mixin _DemoCalendar {
     }
   }
 
-  List<TaskUserRef> _participantRefs(GroupDetail group, List<String> ids) {
+  List<UserRef> _participantRefs(GroupDetail group, List<String> ids) {
     final refs = [
       for (final member in group.members)
         if (ids.contains(member.userId))
-          TaskUserRef(userId: member.userId, name: member.name),
+          UserRef(userId: member.userId, name: member.name),
     ]..sort((a, b) {
         final byName = (a.name ?? '').compareTo(b.name ?? '');
         return byName != 0 ? byName : a.userId.compareTo(b.userId);

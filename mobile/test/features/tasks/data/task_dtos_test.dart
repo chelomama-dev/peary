@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
+import 'package:peary/core/models/user_ref.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 void main() {
   final sampleTaskJson = <String, dynamic>{
@@ -62,7 +64,7 @@ void main() {
     });
 
     test('an author without a name is not a deleted account', () {
-      const author = TaskUserRef(userId: 'u', name: null);
+      const author = UserRef(userId: 'u', name: null);
 
       expect(author.authorName, 'Sin nombre');
     });

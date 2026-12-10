@@ -10,6 +10,8 @@ import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/tasks/data/task_dtos.dart';
 import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/core/models/user_ref.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 class _ControllableMeRepository implements MeRepository {
   @override
@@ -119,7 +121,7 @@ TaskItem _makeTask({
   String? dueDate,
   TaskRecurrence recurrence = TaskRecurrence.none,
   TaskStatus status = TaskStatus.open,
-  TaskUserRef? assignee,
+  UserRef? assignee,
 }) {
   final now = DateTime.utc(2026, 11, 25, 10, 0);
   return TaskItem(
@@ -134,9 +136,9 @@ TaskItem _makeTask({
     status: status,
     completedAt: status == TaskStatus.done ? now : null,
     completedBy: status == TaskStatus.done
-        ? const TaskUserRef(userId: DemoStore.currentUserId, name: 'Roberto')
+        ? const UserRef(userId: DemoStore.currentUserId, name: 'Roberto')
         : null,
-    createdBy: const TaskUserRef(
+    createdBy: const UserRef(
       userId: DemoStore.currentUserId,
       name: 'Roberto',
     ),
@@ -697,7 +699,7 @@ void main() {
       final meCompleter = Completer<MeResponse>();
       var listCalls = 0;
 
-      const roberto = TaskUserRef(
+      const roberto = UserRef(
         userId: DemoStore.currentUserId,
         name: 'Roberto',
       );
