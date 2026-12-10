@@ -94,6 +94,8 @@ group.
 Creates the user on their first call and refreshes the copy of their name and email from the token on every call.
 The app calls it right after signing in and when it comes back to the foreground.
 
+`401` if the account was deleted (see "Delete my account"): the app signs out.
+
 `200 OK`
 
 ```json
@@ -170,9 +172,16 @@ already deleted.
   longest becomes admin (on a tie, the lowest `userId`).
 - **Sign-in account**: their Entra External ID account is deleted within minutes and can't be restored.
 
-The access token stays valid until it expires, and any call with it would create a new, empty user. So right after
-a `2xx` or a `404` the app signs out **locally** and makes no further call with that token (not even
-`DELETE /api/me/devices/{installationId}`: the device is already gone).
+The access token stays valid until it expires. So right after a `2xx` or a `404` the app signs out **locally** and
+makes no further call with that token (not even `DELETE /api/me/devices/{installationId}`: the device is already
+gone).
+
+A deleted account can't come back: until its sign-in account is gone and two more days have passed (longer than any
+access token lives), the API keeps its `oid`, and nothing else, and every call that would create the user again
+(`GET /api/me` and the other endpoints that need the user's row) answers `401` with ProblemDetails. Once the sign-in
+account is gone, a new sign-up with the same email is a new account, with a new `oid`. Without the Graph
+configuration the sign-in account is never deleted, so that email stays refused: the Graph app registration is
+required before going live.
 
 ### Shift types (v0.2)
 
@@ -725,3 +734,5 @@ Completing a task that repeats, or reopening one, assigns nobody: the next task 
   and a name of only dots becomes `adjunto` plus the extension.
 - 2026-12-02: `DELETE /api/me`, and `createdBy` (tasks, events) and `uploadedBy` (attachments) become nullable for
   deleted accounts ([ADR 0007](adr/0007-account-deletion.md)). Not implemented yet.
+- 2026-12-10: a deleted account's token can't create the user again: `401` until two days after its sign-in account
+  is gone ([ADR 0007](adr/0007-account-deletion.md)). Not implemented yet.

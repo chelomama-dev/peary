@@ -50,7 +50,12 @@ Bad:
 - A purge right after the delete can miss the user while Graph catches up (eventual consistency), so it only counts
   as done after a `404` on both calls; otherwise the job tries again on its next run.
 - The access token stays valid until it expires, and a call with it would create an empty user. The app signs out
-  locally right after, with no further calls; with the Entra account gone no new token can be issued.
+  locally right after, with no further calls; with the Entra account gone no new token can be issued. So that an old
+  token, or a sign-in before the job reaches Entra, can't bring the account back, the pending deletion stays for two
+  days after Entra confirms (amended 2026-12-10): longer than any access token lives (60 to 90 minutes by default, 1
+  day at most with a lifetime policy, 28 hours in a CAE session; checked 2026-12-10). Meanwhile the API answers
+  `401` instead of creating the user. Only the `oid` is kept. Without the Graph configuration the sign-in account
+  is never deleted and that `oid` stays refused, so the Graph app registration is required before going live.
 - A request by email (from someone without the app) needs an admin tool that runs the same deletion. It is on the
   roadmap before the Play release.
 
