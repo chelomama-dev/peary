@@ -1,6 +1,6 @@
 # ADR 0010: Tasks and appointments become one thing, errands ("recados")
 
-- Status: proposed (the owner asked for it on 2026-12-10; the open questions below are still to be answered)
+- Status: accepted (the owner asked for it and answered the open questions on 2026-12-10)
 - Date: 2026-12-10
 - Amends: the tasks of v0.1 and the appointments (events) of v0.2
 
@@ -24,10 +24,12 @@ An errand has:
 | Category | Required, one of the list below. `otros` when nothing fits |
 | Notes | Optional, up to 2000 characters |
 | Assignment | One member of the group, or everyone |
-| Date | The day it is for, in the group's time zone |
-| Starts, ends | Optional times. No start means the whole day; an end needs a start and comes after it |
+| Date | Required: the day it is for, in the group's time zone. One day per errand |
+| Starts, ends | Optional times on that day. No start means the whole day; an end needs a start and comes after it |
 | Place | Optional, up to 200 characters of free text (no coordinates) |
-| Reminder | From a fixed list (below). A whole-day errand can only have "none" or "the day before" |
+| Repeats | Never, daily, weekly, monthly or yearly (birthdays) |
+| Reminder | None, at the time, 30 minutes, 1 hour, 2 hours or 1 day before. A whole-day errand can only have none or 1 day before, which fires at 20:00 the day before in the group's time zone |
+| Status | Open or done, with who completed it and when, as tasks today. Completing a repeating errand creates the next one |
 
 Categories (the code is what the API sends; the emoji and the name are the app's):
 
@@ -47,29 +49,23 @@ How it is built (details go to `docs/api.md` first, as always):
 - A new resource `/api/groups/{groupId}/errands` replaces `/tasks` and `/events`, which are removed in the same
   release. Attachments move to errands. The push types become `errandAssigned` and `errandReminder`.
 - The calendar shows errands and shifts. The tasks and appointments tabs become one "Recados" tab.
-- A migration converts the existing rows: a task keeps its assignee, its date and its time as the start; an
-  appointment with exactly one participant is assigned to them, and to everyone otherwise. Nothing is deployed yet
+- A migration converts the existing rows: a task keeps its assignee, its date and its time as the start, and one
+  with no date gets the day it was created (in the group's time zone); an appointment with exactly one participant
+  is assigned to them, and to everyone otherwise, keeps only its first day, and its category is `event`. Tasks
+  become `other`. A reminder that isn't in the new list becomes the closest one that is earlier. Nothing is deployed yet
   (ADR 0008), so this only touches local databases, but it is done properly anyway.
 - Reminders keep working through Service Bus scheduled messages ([ADR 0005](0005-reminders-with-service-bus-scheduled-messages.md)).
 
-## Open questions (for the owner)
+## The owner's answers (2026-12-10)
 
-Claude's recommendation comes first in each one.
-
-1. **Can an errand be marked as done?** Recommended: yes, like tasks (`open`/`done`, who and when). An appointment
-   that went by is simply done, and a shopping errand needs a tick.
-2. **Repeating errands?** Recommended: keep the tasks' recurrence (none, daily, weekly, monthly) and add **yearly**,
-   because birthdays are in the `event` category.
-3. **Is the date required?** The owner listed it as a field. Recommended: optional, shown as "Sin fecha", because
-   "comprar bombillas" has no day and tasks already allowed it. If it is required, those errands need a made-up day.
-4. **Several days?** Appointments could span days (a trip). Recommended: drop it, one day per errand, as the owner
-   described it. A trip can be one errand on its first day.
-5. **Reminder list.** The owner suggested none, 1 day before, 1 hour, 30 minutes, "8 or 10 hours". Recommended:
-   none, at the time, 30 minutes, 1 hour, 2 hours, 1 day before. 8 or 10 hours before rarely lines up with anything
-   ("the night before" is what people usually want, and "1 day before" covers it). For a whole-day errand, "1 day
-   before" fires **at 20:00 the day before**, in the group's time zone.
-6. **Assignment to "some" members?** Appointments allowed several participants. Recommended: no, one or everyone,
-   as the owner described it. Two people going to the same thing is "everyone" in a couple, or two errands.
+1. An errand can be marked as done, like tasks.
+2. Errands repeat as tasks do, plus **yearly**.
+3. **The date is required.** The owner chose it over an optional date; something with no day gets the day it should
+   be done by.
+4. One day per errand: appointments over several days are gone.
+5. Reminders: none, at the time, 30 minutes, 1 hour, 2 hours, 1 day before ("8 or 10 hours" was dropped). For a
+   whole-day errand, 1 day before means 20:00 the day before.
+6. One member or everyone: no list of participants.
 
 ## Consequences
 
@@ -84,7 +80,9 @@ Bad:
 - It rewrites code from v0.1 and v0.2 that works: domain, endpoints, reminders, push, attachments, calendar, and
   the app's tasks and events features. It is the biggest change since the start, and must go in slices (contract,
   backend, app) like any other feature.
-- An appointment with several participants loses who they were (it becomes "everyone").
+- An appointment with several participants loses who they were (it becomes "everyone"), and one over several days
+  keeps only its first day.
+- "Whenever" tasks are gone: every errand needs a day.
 - The `tasks` and `events` endpoints disappear without a deprecation period. That is fine only because no build
   outside the owner's phone uses them yet.
 
