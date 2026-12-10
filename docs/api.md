@@ -22,17 +22,17 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `DELETE /api/groups/{groupId}/invitations/{invitationId}` | Cancel an invitation (admin) | Yes |
 | `POST /api/invitations/{invitationId}/accept` | Join the group you were invited to | Yes |
 | `POST /api/invitations/{invitationId}/decline` | Turn an invitation down | Yes |
-| `GET /api/groups/{groupId}/tasks` | A group's tasks, filtered | Yes |
-| `POST /api/groups/{groupId}/tasks` | Create a task | Yes |
-| `GET /api/groups/{groupId}/tasks/{taskId}` | One task | Yes |
-| `PATCH /api/groups/{groupId}/tasks/{taskId}` | Change a task | Yes |
-| `DELETE /api/groups/{groupId}/tasks/{taskId}` | Delete a task | Yes |
-| `GET /api/groups/{groupId}/tasks/{taskId}/attachments` | A task's attachments | Yes |
-| `POST /api/groups/{groupId}/tasks/{taskId}/attachments` | Add a photo or PDF to a task | Yes |
-| `GET /api/groups/{groupId}/tasks/{taskId}/attachments/{attachmentId}/content` | Download an attachment | Yes |
-| `DELETE /api/groups/{groupId}/tasks/{taskId}/attachments/{attachmentId}` | Delete an attachment | Yes |
-| `POST /api/groups/{groupId}/tasks/{taskId}/complete` | Mark a task done (and schedule the next one) | Yes |
-| `POST /api/groups/{groupId}/tasks/{taskId}/reopen` | Undo a completion | Yes |
+| `GET /api/groups/{groupId}/errands` | A group's errands, filtered | Yes |
+| `POST /api/groups/{groupId}/errands` | Create an errand | Yes |
+| `GET /api/groups/{groupId}/errands/{errandId}` | One errand | Yes |
+| `PATCH /api/groups/{groupId}/errands/{errandId}` | Change an errand | Yes |
+| `DELETE /api/groups/{groupId}/errands/{errandId}` | Delete an errand | Yes |
+| `GET /api/groups/{groupId}/errands/{errandId}/attachments` | An errand's attachments | Yes |
+| `POST /api/groups/{groupId}/errands/{errandId}/attachments` | Add a photo or PDF to an errand | Yes |
+| `GET /api/groups/{groupId}/errands/{errandId}/attachments/{attachmentId}/content` | Download an attachment | Yes |
+| `DELETE /api/groups/{groupId}/errands/{errandId}/attachments/{attachmentId}` | Delete an attachment | Yes |
+| `POST /api/groups/{groupId}/errands/{errandId}/complete` | Mark an errand done (and schedule the next one) | Yes |
+| `POST /api/groups/{groupId}/errands/{errandId}/reopen` | Undo a completion | Yes |
 | **v0.2: calendar** | | |
 | `GET /api/me/shift-types` | My shift types | Yes |
 | `POST /api/me/shift-types` | Create a shift type | Yes |
@@ -42,14 +42,10 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `PUT /api/me/shifts` | Paint or clear my shifts on some days | Yes |
 | `PATCH /api/groups/{groupId}/membership` | My settings in a group (share my shifts) | Yes |
 | `GET /api/groups/{groupId}/shifts` | The shifts of the members who share them | Yes |
-| `GET /api/groups/{groupId}/events` | A group's appointments in a range of dates | Yes |
-| `POST /api/groups/{groupId}/events` | Create an appointment | Yes |
-| `GET /api/groups/{groupId}/events/{eventId}` | One appointment | Yes |
-| `PATCH /api/groups/{groupId}/events/{eventId}` | Change an appointment | Yes |
-| `DELETE /api/groups/{groupId}/events/{eventId}` | Delete an appointment | Yes |
 
-The calendar (v0.2) also adds `from`, `to` and `status=all` to the task list, and `sharesShifts` to the members of a
-group.
+The calendar (v0.2) shows the errands of a month (`from`, `to` and `status=all`) with the shifts, and adds
+`sharesShifts` to the members of a group. Tasks (`/tasks`) and appointments (`/events`) were replaced by errands on
+2026-12-10 ([ADR 0010](adr/0010-tasks-and-appointments-become-errands.md)).
 
 ## Conventions
 
@@ -77,7 +73,7 @@ group.
     "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
     "title": "Not Found",
     "status": 404,
-    "detail": "Task 3f2c… was not found."
+    "detail": "Errand 3f2c… was not found."
   }
   ```
 
@@ -163,11 +159,11 @@ Deletes the caller's account for good ([ADR 0007](adr/0007-account-deletion.md))
 already deleted.
 
 - **Deleted**: the user (name, email), their shift types and shifts, their phones (devices), their memberships and
-  settings in every group, and every group where they were the only member, with all its tasks, events,
-  invitations and attachments.
-- **Kept without author**: in groups shared with others, the tasks, events and attachments they created stay, and
-  they become `null` wherever they appeared as author (`createdBy`, `completedBy`, `uploadedBy`, `invitedBy`). As
-  when leaving a group, their tasks become unassigned and they leave the participants of events.
+  settings in every group, and every group where they were the only member, with all its errands, invitations
+  and attachments.
+- **Kept without author**: in groups shared with others, the errands and attachments they created stay, and they
+  become `null` wherever they appeared as author (`createdBy`, `completedBy`, `uploadedBy`, `invitedBy`). As when
+  leaving a group, the errands assigned to them become for everyone.
 - **Admins**: if they were the last admin of a group with other members, the member who has been in the group the
   longest becomes admin (on a tie, the lowest `userId`).
 - **Sign-in account**: their Entra External ID account is deleted within minutes and can't be restored.
@@ -328,8 +324,7 @@ An admin can remove anyone; any member can remove themselves (leave). `204 No Co
 
 - `409` if the caller is the last admin and other members remain: they must make someone else admin first.
 - If the last member leaves, the group and all its data are deleted.
-- Tasks assigned to the person who leaves become unassigned, and they leave the participants of the group's
-  appointments. Their shifts stop being shared with the group.
+- Errands assigned to the person who leaves become for everyone. Their shifts stop being shared with the group.
 
 ### My settings in a group (v0.2)
 
@@ -424,20 +419,28 @@ Both answer `404` if the invitation doesn't exist, has expired, was cancelled, o
 email. Accepted, declined and cancelled invitations are deleted, not kept with a status: nothing is stored that
 the feature doesn't need.
 
-## Tasks
+## Errands
 
-### The task object
+An errand ("recado" in the app) is anything someone in the group has to do or attend on a day: a purchase, the
+dentist, the car's MOT, a birthday ([ADR 0010](adr/0010-tasks-and-appointments-become-errands.md)). Errands replace
+the tasks of v0.1 and the appointments of v0.2. They belong to the group ([ADR 0002](adr/0002-groups-are-the-tenants.md))
+and use its time zone.
+
+### The errand object
 
 ```json
 {
-  "taskId": "4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d",
+  "errandId": "4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d",
   "title": "Dentista de Pablo",
+  "category": "health",
   "notes": "Llevar la tarjeta sanitaria",
   "assignee": { "userId": "7c2e3d9f-6a1b-4d2f-8b8c-3e4f5a6b7c8d", "name": "Lucía" },
-  "dueDate": "2026-11-28",
-  "dueTime": "17:30",
+  "date": "2026-11-28",
+  "startTime": "17:30",
+  "endTime": "18:00",
+  "location": "Clínica Dental Sonrisas",
   "recurrence": "none",
-  "reminderMinutesBefore": 60,
+  "reminder": "hour1",
   "attachmentCount": 2,
   "status": "open",
   "completedAt": null,
@@ -451,111 +454,140 @@ the feature doesn't need.
 | Field | Rules |
 |---|---|
 | `title` | 1 to 200 characters |
+| `category` | `shopping`, `health`, `vehicle`, `home`, `paperwork`, `event`, `pickup` or `other` (below) |
 | `notes` | *nullable*, up to 2000 characters |
-| `assignee` | *nullable*: `null` means anyone in the group can do it. Must be a member of the group |
-| `dueDate` | *nullable*: a task with no date is "whenever". Between `2000-01-01` and `2100-12-31` |
-| `dueTime` | *nullable*: only with `dueDate`. Without it, the task is for the whole day |
-| `recurrence` | `none`, `daily`, `weekly` or `monthly`. Anything but `none` needs `dueDate` |
-| `reminderMinutesBefore` | *nullable*, 0 to 10080 (a week). Needs `dueTime`. The assignee gets a push at that time; if there's no assignee, every member does |
+| `assignee` | *nullable*: `null` means it's for everyone in the group. Must be a member of the group |
+| `date` | Required. Between `2000-01-01` and `2100-12-31` |
+| `startTime` | *nullable*: without it, the errand is for the whole day |
+| `endTime` | *nullable*: only with `startTime`, and later than it on the same day |
+| `location` | *nullable*, up to 200 characters of free text (no coordinates) |
+| `recurrence` | `none`, `daily`, `weekly`, `monthly` or `yearly` |
+| `reminder` | `none`, `atStart`, `minutes30`, `hour1`, `hours2` or `dayBefore`. A whole-day errand only takes `none` or `dayBefore` |
 | `status` | `open` or `done` |
 | `attachmentCount` | How many attachments it has. Read only |
 | `completedAt`, `completedBy` | *nullable*, set when `status` is `done` |
 
+The categories, as the app shows them:
+
+| `category` | In the app | Examples |
+|---|---|---|
+| `shopping` | 🛒 Compra | Supermercado, ropa, farmacia |
+| `health` | 🩺 Salud | Dentista, médico, vacunas |
+| `vehicle` | 🚗 Vehículo | Taller, ITV, gasolina |
+| `home` | 🏠 Hogar | Reparaciones, recoger paquetes |
+| `paperwork` | 📋 Gestión | Banco, papeleo, trámites |
+| `event` | 🎉 Evento | Cumpleaños, celebraciones, reuniones |
+| `pickup` | 📦 Recogida / Entrega | Correos, devoluciones, recoger pedidos |
+| `other` | 🎯 Otros | Cualquier cosa que no encaje |
+
+When the reminder rings, in the group's time zone: `atStart` at `startTime`; `minutes30`, `hour1` and `hours2` that
+long before it; `dayBefore` 24 hours before `startTime`, or **at 20:00 the day before** for a whole-day errand.
+
 `assignee`, `completedBy` and `createdBy` are `{ userId, name }`, with `name` *nullable*. A user who left the group
-keeps their name here. `createdBy` is *nullable*: `null` when its author deleted their account (as `completedBy`;
-the app shows "Cuenta eliminada").
+keeps their name here. `createdBy` and `completedBy` are *nullable*: `null` when their author deleted their account
+(the app shows "Cuenta eliminada").
 
-### List tasks
+### List errands
 
-`GET /api/groups/{groupId}/tasks`
+`GET /api/groups/{groupId}/errands`
 
 | Query parameter | Values | Default |
 |---|---|---|
-| `status` | `open`, `done`, `all` (v0.2) | `open` |
-| `assignee` | `me`, `unassigned`, or a `userId` | all |
-| `from`, `to` (v0.2) | dates, both included: only tasks whose `dueDate` is in the range (tasks with no date are left out). Either can go alone; with both, at most 366 days apart | no limit |
+| `status` | `open`, `done`, `all` | `open` |
+| `assignee` | `me` (assigned to me or to everyone), `everyone`, or a `userId` | all |
+| `category` | one of the categories | all |
+| `from`, `to` | dates, both included: only errands whose `date` is in the range. Either can go alone; with both, at most 366 days apart | no limit |
 | `cursor` | the `nextCursor` of the previous page | first page |
 | `limit` | 1 to 100 | 50 |
 
-Open tasks come by `dueDate` and `dueTime` (the earliest first, overdue included); on the same date, tasks for the
-whole day (`dueTime` `null`) come before the ones with a time, and ties go by `createdAt`. Then the ones with no
-date, by `createdAt`. Done tasks come by `completedAt`, newest first. With `status=all` (what the calendar uses,
-with `from` and `to`), every task comes in the order of open tasks.
+Open errands come by `date` (the earliest first, overdue included); on the same date, whole-day errands come before
+the ones with a time, then by `startTime`, and ties go by `createdAt`. Done errands come by `completedAt`, newest
+first. With `status=all` (what the calendar uses, with `from` and `to`), every errand comes in the order of open
+errands.
 
 `200 OK`
 
 ```json
 {
-  "items": [ task, ... ],
+  "items": [ errand, ... ],
   "nextCursor": "opaque-string-or-null"
 }
 ```
 
 `nextCursor` is *nullable*: `null` when there are no more pages. It's opaque: don't parse it.
 
-### Create a task
+### Create an errand
 
-`POST /api/groups/{groupId}/tasks`
+`POST /api/groups/{groupId}/errands`
 
 ```json
 {
-  "title": "Recoger la secadora",
+  "title": "Pasar la ITV",
+  "category": "vehicle",
   "notes": null,
   "assigneeId": "7c2e3d9f-6a1b-4d2f-8b8c-3e4f5a6b7c8d",
-  "dueDate": "2026-11-26",
-  "dueTime": null,
-  "recurrence": "weekly",
-  "reminderMinutesBefore": null
+  "date": "2026-12-15",
+  "startTime": "09:00",
+  "endTime": null,
+  "location": "ITV Getafe",
+  "recurrence": "none",
+  "reminder": "dayBefore"
 }
 ```
 
-Only `title` is required; the rest default to `null` and `none`. `201 Created` with the task and a `Location`
-header. If it's assigned to someone else, they get a push notification.
+`title` and `date` are required; `category` defaults to `other`, `recurrence` and `reminder` to `none`, and the rest
+to `null`. `201 Created` with the errand and a `Location` header. If it's assigned to someone else, they get a push
+notification.
 
-### Get, change or delete a task
+### Get, change or delete an errand
 
-- `GET /api/groups/{groupId}/tasks/{taskId}` → `200 OK` with the task.
-- `PATCH /api/groups/{groupId}/tasks/{taskId}` with any of the fields of *create* → `200 OK` with the task.
-  `null` clears a nullable field; for `title` and `recurrence`, which aren't nullable, it means "not sent".
-  The rules of *create* apply to the result: clearing `dueDate` while the task keeps a `dueTime` is a `400` on
-  `dueTime`, nothing is cleared for you.
-  Changing `assigneeId` to someone else notifies them. A done task can't be changed (`409`): reopen it first.
-- `DELETE /api/groups/{groupId}/tasks/{taskId}` → `204 No Content`.
+- `GET /api/groups/{groupId}/errands/{errandId}` → `200 OK` with the errand.
+- `PATCH /api/groups/{groupId}/errands/{errandId}` with any of the fields of *create* → `200 OK` with the errand.
+  `null` clears a nullable field; for `title`, `category`, `date`, `recurrence` and `reminder`, which aren't
+  nullable, it means "not sent". The rules of *create* apply to the result: clearing `startTime` while the errand
+  keeps an `endTime` is a `400` on `endTime`, and so is a timed reminder left on a whole-day errand (`400` on
+  `reminder`); nothing is cleared for you. Changing `assigneeId` to someone else notifies them. A done errand can't
+  be changed (`409`): reopen it first.
+- `DELETE /api/groups/{groupId}/errands/{errandId}` → `204 No Content`.
 
-### Complete a task
+Any member can create, change, complete or delete any errand of the group.
 
-`POST /api/groups/{groupId}/tasks/{taskId}/complete`
+### Complete an errand
 
-Marks it `done` by the caller. If it repeats, a new open task is created with the same fields (including
-`createdBy`) and the next `dueDate` (a day, a week or a month later; a monthly task on the 31st falls on the last
-day of shorter months). If that date is already past in the group's time zone (the task was completed late), it
-keeps moving one period at a time until it's today or later, so the new task is never overdue when it's created.
+`POST /api/groups/{groupId}/errands/{errandId}/complete`
+
+Marks it `done` by the caller. If it repeats, a new open errand is created with the same fields (including
+`createdBy`) and the next `date` (a day, a week, a month or a year later; a monthly errand on the 31st falls on the
+last day of shorter months, and a yearly one on 29 February on the 28th of other years). If that date is already
+past in the group's time zone (it was completed late), it keeps moving one period at a time until it's today or
+later, so the new errand is never overdue when it's created.
 
 `200 OK`
 
 ```json
 {
-  "completed": task,
-  "next": task
+  "completed": errand,
+  "next": errand
 }
 ```
 
-`next` is *nullable*: `null` if the task doesn't repeat. Completing a task that is already done is `409`.
-Completing it again after reopening it doesn't create a second next task: `next` is the one the first completion
-created (`null` if that one was deleted). If its `dueDate` or `recurrence` changed after the reopen, the series
-changed: completing it creates a fresh next task (or none, if it no longer repeats). If two members complete it at the same time, one gets `200` and the
-other `409`.
+`next` is *nullable*: `null` if the errand doesn't repeat. Completing an errand that is already done is `409`.
+Completing it again after reopening it doesn't create a second next errand: `next` is the one the first completion
+created (`null` if that one was deleted). If its `date` or `recurrence` changed after the reopen, the series changed:
+completing it creates a fresh next errand (or none, if it no longer repeats). If two members complete it at the same
+time, one gets `200` and the other `409`.
 
-### Reopen a task
+### Reopen an errand
 
-`POST /api/groups/{groupId}/tasks/{taskId}/reopen` → `200 OK` with the task, back to `open`. It doesn't delete
-the `next` task a completion created. Reopening a task that is already open is `409`, like completing one that is
-already done.
+`POST /api/groups/{groupId}/errands/{errandId}/reopen` → `200 OK` with the errand, back to `open`. It doesn't delete
+the `next` errand a completion created. Reopening an errand that is already open is `409`, like completing one that
+is already done.
 
 ## Attachments
 
-Photos and PDFs of a task ([ADR 0006](adr/0006-attachments-go-through-the-api.md)). Any member adds, sees and deletes
-them, also on a done task. A task of another group, or an attachment of another task, answers `404`.
+Photos and PDFs of an errand ([ADR 0006](adr/0006-attachments-go-through-the-api.md)), under
+`/api/groups/{groupId}/errands/{errandId}/attachments`. Any member adds, sees and deletes them, also on a done errand.
+An errand of another group, or an attachment of another errand, answers `404`.
 
 ```json
 {
@@ -573,102 +605,19 @@ them, also on a done task. A task of another group, or an attachment of another 
 | `fileName` | 1 to 200 characters. Only what comes after the last `/` or `\` of the name sent, without control or text direction characters, and cut at 200 keeping its extension and whole characters; `adjunto` plus the type's extension if nothing but dots is left |
 | `contentType` | `image/jpeg`, `image/png`, `image/webp` or `application/pdf`, from the file's content |
 | `sizeBytes` | 1 to 10485760 (10 MB) |
-| `uploadedBy` | *nullable*, as `createdBy` in tasks: kept if they leave the group, `null` if they deleted their account |
+| `uploadedBy` | *nullable*, as `createdBy` in errands: kept if they leave the group, `null` if they deleted their account |
 
 - `GET .../attachments` → `200 OK` with `{ "items": [ attachment, ... ] }`, oldest first. Not paged.
 - `POST .../attachments` as `multipart/form-data`, with exactly one file in the field `file` → `201 Created` with the
   attachment and a `Location` header pointing to its content. `400` on `file` if it is missing, empty or not one of
-  the four types; `413` if it is over 10 MB; `409` if the task already has 10.
+  the four types; `413` if it is over 10 MB; `409` if the errand already has 10.
 - `GET .../attachments/{attachmentId}/content` → `200 OK` with the bytes, its `Content-Type`, `Content-Disposition:
   attachment` with the file's name, `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`.
 - `DELETE .../attachments/{attachmentId}` → `204 No Content`.
 
-Attachments can't be changed. They are deleted with their task or group, and adding or deleting one doesn't change
-the task's `updatedAt`. Completing a repeating task doesn't copy them to the next one. The app sends photos already
+Attachments can't be changed. They are deleted with their errand or group, and adding or deleting one doesn't change
+the errand's `updatedAt`. Completing a repeating errand doesn't copy them to the next one. The app sends photos already
 shrunk and **without metadata** (no GPS); the API stores the file as it comes.
-
-## Events (appointments, v0.2)
-
-Appointments belong to the group, like tasks ([ADR 0002](adr/0002-groups-are-the-tenants.md)), and use its time
-zone. Unlike a task, an appointment isn't completed: it just happens.
-
-### The event object
-
-```json
-{
-  "eventId": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-  "title": "Tutoría de Pablo",
-  "notes": "Preguntar por la excursión",
-  "location": "Colegio",
-  "startDate": "2026-12-03",
-  "startTime": "17:00",
-  "endDate": "2026-12-03",
-  "endTime": "17:45",
-  "participants": [
-    { "userId": "7c2e3d9f-6a1b-4d2f-8b8c-3e4f5a6b7c8d", "name": "Lucía" }
-  ],
-  "reminderMinutesBefore": 60,
-  "createdBy": { "userId": "6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c", "name": "Roberto" },
-  "createdAt": "2026-11-29T18:10:00Z",
-  "updatedAt": "2026-11-29T18:10:00Z"
-}
-```
-
-| Field | Rules |
-|---|---|
-| `title` | 1 to 200 characters |
-| `notes` | *nullable*, up to 2000 characters |
-| `location` | *nullable*, up to 200 characters of free text (no coordinates) |
-| `startDate` | Between `2000-01-01` and `2100-12-31` |
-| `startTime`, `endTime` | *nullable*, both or neither. Neither is an event for the whole day (or days) |
-| `endDate` | Equal to `startDate` or later, at most 366 days after it. When the event has times, the end (`endDate` + `endTime`) must be after the start |
-| `participants` | Members of the group, each once, at most 20. Empty means it's for the whole group |
-| `reminderMinutesBefore` | *nullable*, 0 to 10080 (a week). Needs `startTime`. The participants get a push at that time; if there are none, every member does |
-
-`participants[]` and `createdBy` are `{ userId, name }`, with `name` *nullable*, as in tasks. `createdBy` is *nullable*:
-`null` when its author deleted their account. Events don't repeat
-yet.
-
-### List events
-
-`GET /api/groups/{groupId}/events?from=2026-12-01&to=2026-12-31`
-
-`from` and `to` are required dates, both included, at most 366 days apart. Returns every event that overlaps the
-range (an event from 30 November to 2 December is in December's list). Ordered by `startDate`; on the same date,
-whole-day events first, then by `startTime`, and ties by `createdAt`. Not paged: `200 OK` with
-`{ "items": [ event, ... ] }`.
-
-### Create an event
-
-`POST /api/groups/{groupId}/events`
-
-```json
-{
-  "title": "Cena en casa de los abuelos",
-  "notes": null,
-  "location": null,
-  "startDate": "2026-12-24",
-  "startTime": "21:00",
-  "endDate": "2026-12-24",
-  "endTime": "23:59",
-  "participantIds": [],
-  "reminderMinutesBefore": null
-}
-```
-
-`title` and `startDate` are required; `endDate` defaults to `startDate`, `participantIds` to `[]` and the rest to
-`null`. `201 Created` with the event and a `Location` header.
-
-### Get, change or delete an event
-
-- `GET /api/groups/{groupId}/events/{eventId}` → `200 OK` with the event.
-- `PATCH /api/groups/{groupId}/events/{eventId}` with any of the fields of *create* → `200 OK` with the event.
-  `null` clears a nullable field; for `title`, `startDate`, `endDate` and `participantIds`, which aren't
-  nullable, it means "not sent" (`participantIds: []` clears them). The rules of *create* apply to the result,
-  as in tasks: nothing is cleared for you.
-- `DELETE /api/groups/{groupId}/events/{eventId}` → `204 No Content`.
-
-Any member can create, change or delete any event of the group.
 
 ## Push notifications
 
@@ -676,29 +625,28 @@ Sent with FCM to every registered device of the recipients. The `data` payload l
 
 | When | Who gets it | `data` |
 |---|---|---|
-| A task is assigned to you by someone else | the assignee | `{ "type": "taskAssigned", "groupId": "…", "taskId": "…" }` |
-| A task's reminder time arrives | the assignee, or every member if it has none | `{ "type": "taskReminder", "groupId": "…", "taskId": "…" }` |
-| An event's reminder time arrives (v0.2) | the participants, or every member if it has none | `{ "type": "eventReminder", "groupId": "…", "eventId": "…" }` |
+| An errand is assigned to you by someone else | the assignee | `{ "type": "errandAssigned", "groupId": "…", "errandId": "…" }` |
+| An errand's reminder time arrives | the assignee, or every member if it's for everyone | `{ "type": "errandReminder", "groupId": "…", "errandId": "…" }` |
 
-The title and body come already written in Spanish. For `taskAssigned`, the title is the group's name and the body
+The title and body come already written in Spanish. For `errandAssigned`, the title is the group's name and the body
 "Lucía te ha asignado: Recoger la secadora" ("Alguien te ha asignado: …" if the name is `null`).
 
-For `taskReminder` and `eventReminder` the title is the group's name too, and the body says what and when, in the
-group's time zone: "Dentista de Pablo, hoy a las 17:30" ("mañana a las 17:30", or "el 28/11 a las 17:30" on any
-other day, also a late one that rings after midnight; for an event, the time it starts).
+For `errandReminder` the title is the group's name too, and the body says what and when, in the group's time zone:
+"Dentista de Pablo, hoy a las 17:30" ("mañana a las 17:30", or "el 28/11 a las 17:30" on any other day, also a late
+one that rings after midnight). For a whole-day errand: "Cumpleaños de la abuela, mañana".
 
 Reminders ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md)):
 
 - Recipients are the ones at the time it is sent, members of the group only, whoever set the reminder.
-- A done or deleted task, or a deleted event, sends none. Reopening a task sends it if its time is still to come.
-- A reminder whose time has already passed when it is saved isn't sent. Changing the date, the time or the reminder
+- A done or deleted errand sends none. Reopening an errand sends it if its time is still to come.
+- A reminder whose time has already passed when it is saved isn't sent. Changing the date, the times or the reminder
   moves it; moved to a later time, it is sent again.
 - It can be a minute or two late. If it would be more than an hour late, it isn't sent. Very rarely it may arrive twice.
 
 Every push uses the Android channel `peary_default`, which the app creates.
 
-Completing a task that repeats, or reopening one, assigns nobody: the next task keeps its assignee and sends no
-`taskAssigned`. Sending is best effort: a push that fails never fails the request that caused it.
+Completing an errand that repeats, or reopening one, assigns nobody: the next errand keeps its assignee and sends no
+`errandAssigned`. Sending is best effort: a push that fails never fails the request that caused it.
 
 ## Changelog
 
@@ -736,3 +684,6 @@ Completing a task that repeats, or reopening one, assigns nobody: the next task 
   deleted accounts ([ADR 0007](adr/0007-account-deletion.md)). Not implemented yet.
 - 2026-12-10: a deleted account's token can't create the user again: `401` until two days after its sign-in account
   is gone ([ADR 0007](adr/0007-account-deletion.md)). Not implemented yet.
+- 2026-12-10: tasks and appointments are replaced by **errands** ([ADR 0010](adr/0010-tasks-and-appointments-become-errands.md)):
+  `/tasks` and `/events` are removed, attachments move under `/errands`, and the pushes become `errandAssigned` and
+  `errandReminder`. Not implemented yet.
