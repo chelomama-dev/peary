@@ -12,7 +12,7 @@ import 'package:peary/features/attachments/data/attachments_repository.dart';
 const _groupId = '0c9a7e52-3b1f-4d6a-8e2c-1f2a3b4c5d6e';
 const _taskId = '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d';
 const _attachmentId = '8c9d0e1f-2a3b-4c5d-8e6f-7a8b9c0d1e2f';
-const _base = '/api/groups/$_groupId/tasks/$_taskId/attachments';
+const _base = '/api/groups/$_groupId/errands/$_taskId/attachments';
 
 class _Request {
   _Request(this.options, this.body);
@@ -193,7 +193,7 @@ void main() {
     for (final (status, detail) in [
       (400, null),
       (413, null),
-      (409, 'La tarea ya tiene 10 adjuntos.'),
+      (409, 'El recado ya tiene 10 adjuntos.'),
     ]) {
       final (repo, _) = _repo(
         (_) => _json(

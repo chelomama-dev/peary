@@ -1,6 +1,6 @@
 import 'package:json_annotation/json_annotation.dart';
+import '../../../core/models/patch_field.dart';
 
-import '../../tasks/data/task_dtos.dart' show PatchField;
 
 part 'shift_dtos.g.dart';
 

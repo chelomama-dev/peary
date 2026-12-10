@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_exception.dart';
 import '../../me/data/me_repository.dart';
-import '../../tasks/data/tasks_repository.dart';
+import '../../errands/data/errands_providers.dart';
 import '../data/attachment_cache.dart';
 import '../data/attachment_dtos.dart';
 import '../data/attachment_picker.dart';
@@ -17,7 +17,7 @@ import '../data/photo_processor.dart';
 const String kInvalidOrTooLargeAttachmentMessage =
     'El archivo no es válido o supera los 10 MB.';
 
-typedef TaskAttachmentsKey = ({String groupId, String taskId});
+typedef ErrandAttachmentsKey = ({String groupId, String errandId});
 
 class AttachmentUploadProgress {
   const AttachmentUploadProgress({
@@ -31,8 +31,8 @@ class AttachmentUploadProgress {
   final double? progress;
 }
 
-class TaskAttachmentsState {
-  const TaskAttachmentsState({
+class ErrandAttachmentsState {
+  const ErrandAttachmentsState({
     required this.items,
     this.upload,
     this.busyIds = const {},
@@ -42,37 +42,37 @@ class TaskAttachmentsState {
   final AttachmentUploadProgress? upload;
   final Set<String> busyIds;
 
-  bool get isAtLimit => items.length >= kAttachmentMaxPerTask;
+  bool get isAtLimit => items.length >= kAttachmentMaxPerErrand;
   bool get isUploading => upload != null;
   bool get canAdd => !isAtLimit && !isUploading;
 
-  TaskAttachmentsState copyWith({
+  ErrandAttachmentsState copyWith({
     List<Attachment>? items,
     AttachmentUploadProgress? Function()? upload,
     Set<String>? busyIds,
   }) =>
-      TaskAttachmentsState(
+      ErrandAttachmentsState(
         items: items ?? this.items,
         upload: upload != null ? upload() : this.upload,
         busyIds: busyIds ?? this.busyIds,
       );
 }
 
-class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
-  TaskAttachmentsController(this.key);
+class ErrandAttachmentsController extends AsyncNotifier<ErrandAttachmentsState> {
+  ErrandAttachmentsController(this.key);
 
-  final TaskAttachmentsKey key;
+  final ErrandAttachmentsKey key;
 
   CancelToken? _activeUploadToken;
   final Set<CancelToken> _activeDownloadTokens = {};
 
   @override
-  Future<TaskAttachmentsState> build() async {
+  Future<ErrandAttachmentsState> build() async {
     ref.onDispose(_cancelAll);
     final items = await ref
         .watch(attachmentsRepositoryProvider)
-        .list(key.groupId, key.taskId);
-    return TaskAttachmentsState(items: items);
+        .list(key.groupId, key.errandId);
+    return ErrandAttachmentsState(items: items);
   }
 
   void _cancelAll() {
@@ -152,7 +152,7 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
 
       final created = await ref.read(attachmentsRepositoryProvider).upload(
             key.groupId,
-            key.taskId,
+            key.errandId,
             file,
             cancelToken: token,
             onProgress: (progress) {
@@ -179,7 +179,7 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
           ),
         );
       }
-      unawaited(ref.read(tasksListProvider.notifier).refresh());
+      unawaited(ref.read(errandsListProvider.notifier).refresh());
       return null;
     } on UnreadablePhotoException {
       return 'No se ha podido leer la foto.';
@@ -229,7 +229,7 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
     try {
       await ref
           .read(attachmentsRepositoryProvider)
-          .delete(key.groupId, key.taskId, attachment.attachmentId);
+          .delete(key.groupId, key.errandId, attachment.attachmentId);
       if (!ref.mounted) return null;
 
       final latest = state.value;
@@ -244,7 +244,7 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
         );
       }
       unawaited(ref.read(attachmentCacheProvider).remove(attachment.attachmentId));
-      unawaited(ref.read(tasksListProvider.notifier).refresh());
+      unawaited(ref.read(errandsListProvider.notifier).refresh());
       return null;
     } on ApiException catch (error) {
       if (!ref.mounted) return null;
@@ -278,7 +278,7 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
     try {
       final bytes = await ref.read(attachmentsRepositoryProvider).download(
             key.groupId,
-            key.taskId,
+            key.errandId,
             attachment.attachmentId,
             cancelToken: token,
           );
@@ -342,7 +342,7 @@ class TaskAttachmentsController extends AsyncNotifier<TaskAttachmentsState> {
   }
 }
 
-final taskAttachmentsProvider = AsyncNotifierProvider.autoDispose.family<
-    TaskAttachmentsController, TaskAttachmentsState, TaskAttachmentsKey>(
-  TaskAttachmentsController.new,
+final errandAttachmentsProvider = AsyncNotifierProvider.autoDispose.family<
+    ErrandAttachmentsController, ErrandAttachmentsState, ErrandAttachmentsKey>(
+  ErrandAttachmentsController.new,
 );

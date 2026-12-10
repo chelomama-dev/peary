@@ -192,8 +192,8 @@ void main() {
     expect(created.name, 'Mi familia');
     expect(created.timeZone, 'Atlantic/Canary');
 
-    // Router navigated from onboarding to the tasks screen.
-    expect(find.text('Nueva tarea'), findsOneWidget);
+    // Router navigated from onboarding to the errands screen.
+    expect(find.text('Nuevo recado'), findsOneWidget);
   });
 
   testWidgets('accepting invitation from onboarding refreshes me and enters joined group',
@@ -238,7 +238,7 @@ void main() {
 
     expect(container.read(currentGroupIdProvider), DemoStore.abuelaGroupId);
     expect(find.text('Piso de la abuela'), findsOneWidget);
-    expect(find.text('Nueva tarea'), findsOneWidget);
+    expect(find.text('Nuevo recado'), findsOneWidget);
   });
 
   testWidgets('404 on accept or decline invitation in onboarding refreshes me and shows unavailable message',

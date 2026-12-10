@@ -23,16 +23,18 @@ import 'package:peary/features/attachments/data/attachments_repository.dart';
 import 'package:peary/features/attachments/data/pdf_opener.dart';
 import 'package:peary/features/attachments/data/photo_processor.dart';
 import 'package:peary/features/attachments/presentation/attachment_photo_viewer_screen.dart';
-import 'package:peary/features/attachments/presentation/task_attachments_controller.dart';
-import 'package:peary/features/attachments/presentation/task_attachments_section.dart';
+import 'package:peary/features/attachments/presentation/errand_attachments_controller.dart';
+import 'package:peary/features/attachments/presentation/errand_attachments_section.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
 import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
-import 'package:peary/features/tasks/data/tasks_repository.dart';
-import 'package:peary/features/tasks/presentation/task_form_screen.dart';
-import 'package:peary/features/tasks/presentation/tasks_screen.dart';
+import 'package:peary/features/errands/data/errand_dtos.dart';
+import 'package:peary/features/errands/data/errands_providers.dart';
+import 'package:peary/features/errands/data/errands_repository.dart';
+import 'package:peary/features/errands/presentation/errand_form_screen.dart';
+import 'package:peary/features/errands/presentation/errands_screen.dart';
+import 'package:peary/core/models/user_ref.dart';
 
 /// A valid 1x1 PNG so `Image.memory` decodes cleanly in widget tests.
 final Uint8List _onePixelPng = Uint8List.fromList([
@@ -58,39 +60,42 @@ Attachment _sampleAttachment({
       fileName: fileName,
       contentType: contentType,
       sizeBytes: sizeBytes,
-      uploadedBy: const TaskUserRef(
+      uploadedBy: const UserRef(
         userId: DemoStore.currentUserId,
         name: 'Roberto',
       ),
       uploadedAt: DateTime.utc(2026, 12, 1, 18, 10),
     );
 
-TaskItem _sampleTask({
-  String id = 'task-1',
-  TaskStatus status = TaskStatus.open,
+Errand _sampleErrand({
+  String id = 'errand-1',
+  ErrandStatus status = ErrandStatus.open,
   int attachmentCount = 0,
 }) =>
-    TaskItem(
-      taskId: id,
+    Errand(
+      errandId: id,
       title: 'Dentista de Pablo',
+      category: ErrandCategory.health,
       notes: null,
-      status: status,
       assignee: null,
-      dueDate: null,
-      dueTime: null,
-      recurrence: TaskRecurrence.none,
-      reminderMinutesBefore: null,
+      date: '2026-12-02',
+      startTime: null,
+      endTime: null,
+      location: null,
+      recurrence: ErrandRecurrence.none,
+      reminder: ErrandReminder.none,
+      status: status,
       attachmentCount: attachmentCount,
-      createdBy: const TaskUserRef(
+      createdBy: const UserRef(
         userId: DemoStore.currentUserId,
         name: 'Roberto',
       ),
       createdAt: DateTime.utc(2026, 12, 1, 10, 0),
       updatedAt: DateTime.utc(2026, 12, 1, 10, 0),
       completedAt:
-          status == TaskStatus.done ? DateTime.utc(2026, 12, 1, 12, 0) : null,
-      completedBy: status == TaskStatus.done
-          ? const TaskUserRef(userId: DemoStore.currentUserId, name: 'Roberto')
+          status == ErrandStatus.done ? DateTime.utc(2026, 12, 1, 12, 0) : null,
+      completedBy: status == ErrandStatus.done
+          ? const UserRef(userId: DemoStore.currentUserId, name: 'Roberto')
           : null,
     );
 
@@ -113,7 +118,7 @@ class _FakeAttachmentsRepository implements AttachmentsRepository {
   int deleteCalls = 0;
 
   @override
-  Future<List<Attachment>> list(String groupId, String taskId) async {
+  Future<List<Attachment>> list(String groupId, String errandId) async {
     if (onList != null) return onList!();
     return [...items];
   }
@@ -121,7 +126,7 @@ class _FakeAttachmentsRepository implements AttachmentsRepository {
   @override
   Future<Attachment> upload(
     String groupId,
-    String taskId,
+    String errandId,
     AttachmentFile file, {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
@@ -144,7 +149,7 @@ class _FakeAttachmentsRepository implements AttachmentsRepository {
   @override
   Future<Uint8List> download(
     String groupId,
-    String taskId,
+    String errandId,
     String attachmentId, {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
@@ -156,7 +161,7 @@ class _FakeAttachmentsRepository implements AttachmentsRepository {
   @override
   Future<void> delete(
     String groupId,
-    String taskId,
+    String errandId,
     String attachmentId,
   ) async {
     deleteCalls++;
@@ -295,57 +300,53 @@ class _FakeGroupsRepository implements GroupsRepository {
       throw UnimplementedError();
 }
 
-class _FakeTasksRepository implements TasksRepository {
-  _FakeTasksRepository({this.tasks = const []});
+class _FakeErrandsRepository implements ErrandsRepository {
+  _FakeErrandsRepository({this.errands = const []});
 
-  final List<TaskItem> tasks;
+  final List<Errand> errands;
 
   @override
-  Future<TasksPage> listTasks(
+  Future<ErrandsPage> listErrands(
     String groupId, {
-    TaskStatus status = TaskStatus.open,
+    ErrandStatusFilter status = ErrandStatusFilter.open,
     String? assignee,
+    ErrandCategory? category,
+    String? from,
+    String? to,
     String? cursor,
     int limit = 50,
   }) async =>
-      TasksPage(items: tasks, nextCursor: null);
+      ErrandsPage(items: errands, nextCursor: null);
 
   @override
-  Future<TaskItem> getTask(String groupId, String taskId) async =>
-      tasks.firstWhere((t) => t.taskId == taskId);
+  Future<Errand> getErrand(String groupId, String errandId) async =>
+      errands.firstWhere((e) => e.errandId == errandId);
 
   @override
-  Future<TasksPage> listTasksInRange(
-    String groupId, {
-    required String from,
-    required String to,
-    String? cursor,
-    int limit = 100,
-  }) =>
+  Future<Errand> createErrand(String groupId, CreateErrandRequest request) =>
       throw UnimplementedError();
 
   @override
-  Future<TaskItem> createTask(String groupId, CreateTaskRequest request) =>
-      throw UnimplementedError();
-
-  @override
-  Future<TaskItem> updateTask(
+  Future<Errand> updateErrand(
     String groupId,
-    String taskId,
-    UpdateTaskRequest request,
+    String errandId,
+    UpdateErrandRequest request,
   ) =>
       throw UnimplementedError();
 
   @override
-  Future<void> deleteTask(String groupId, String taskId) =>
+  Future<void> deleteErrand(String groupId, String errandId) =>
       throw UnimplementedError();
 
   @override
-  Future<CompleteTaskResponse> completeTask(String groupId, String taskId) =>
+  Future<CompleteErrandResponse> completeErrand(
+    String groupId,
+    String errandId,
+  ) =>
       throw UnimplementedError();
 
   @override
-  Future<TaskItem> reopenTask(String groupId, String taskId) =>
+  Future<Errand> reopenErrand(String groupId, String errandId) =>
       throw UnimplementedError();
 }
 
@@ -421,7 +422,7 @@ void main() {
     await initializeDateFormatting(kSpanishLocale);
   });
 
-  group('TaskAttachmentsSection', () {
+  group('ErrandAttachmentsSection', () {
     testWidgets('shows loading, empty, error with retry, and items',
         (tester) async {
       final listCompleter = Completer<List<Attachment>>();
@@ -442,15 +443,15 @@ void main() {
         _wrap(
           const Scaffold(
             body: SingleChildScrollView(
-              child: TaskAttachmentsSection(
+              child: ErrandAttachmentsSection(
                 groupId: DemoStore.casaGroupId,
-                taskId: 'task-1',
+                errandId: 'errand-1',
               ),
             ),
           ),
           overrides: [
             attachmentsRepositoryProvider.overrideWithValue(repo),
-            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
             meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
           ],
         ),
@@ -463,11 +464,11 @@ void main() {
       expect(find.text('Sin adjuntos.'), findsOneWidget);
 
       // Force reload into error state.
-      final element = tester.element(find.byType(TaskAttachmentsSection));
+      final element = tester.element(find.byType(ErrandAttachmentsSection));
       ProviderScope.containerOf(element).invalidate(
-        taskAttachmentsProvider((
+        errandAttachmentsProvider((
           groupId: DemoStore.casaGroupId,
-          taskId: 'task-1',
+          errandId: 'errand-1',
         )),
       );
       await tester.pumpAndSettle();
@@ -499,15 +500,15 @@ void main() {
         _wrap(
           const Scaffold(
             body: SingleChildScrollView(
-              child: TaskAttachmentsSection(
+              child: ErrandAttachmentsSection(
                 groupId: DemoStore.casaGroupId,
-                taskId: 'task-1',
+                errandId: 'errand-1',
               ),
             ),
           ),
           overrides: [
             attachmentsRepositoryProvider.overrideWithValue(repo),
-            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
             meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
           ],
         ),
@@ -529,15 +530,15 @@ void main() {
         _wrap(
           const Scaffold(
             body: SingleChildScrollView(
-              child: TaskAttachmentsSection(
+              child: ErrandAttachmentsSection(
                 groupId: DemoStore.casaGroupId,
-                taskId: 'task-1',
+                errandId: 'errand-1',
               ),
             ),
           ),
           overrides: [
             attachmentsRepositoryProvider.overrideWithValue(repo),
-            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
             meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
           ],
         ),
@@ -576,9 +577,9 @@ void main() {
           _wrap(
             const Scaffold(
               body: SingleChildScrollView(
-                child: TaskAttachmentsSection(
+                child: ErrandAttachmentsSection(
                   groupId: DemoStore.casaGroupId,
-                  taskId: 'task-1',
+                  errandId: 'errand-1',
                 ),
               ),
             ),
@@ -588,7 +589,7 @@ void main() {
               photoProcessorProvider.overrideWithValue(
                 (_) async => Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xD9]),
               ),
-              tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+              errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
               meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
             ],
           ),
@@ -640,16 +641,16 @@ void main() {
         _wrap(
           const Scaffold(
             body: SingleChildScrollView(
-              child: TaskAttachmentsSection(
+              child: ErrandAttachmentsSection(
                 groupId: DemoStore.casaGroupId,
-                taskId: 'task-1',
+                errandId: 'errand-1',
               ),
             ),
           ),
           overrides: [
             attachmentsRepositoryProvider.overrideWithValue(repo),
             attachmentPickerProvider.overrideWithValue(picker),
-            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
             meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
           ],
         ),
@@ -686,16 +687,16 @@ void main() {
         _wrap(
           const Scaffold(
             body: SingleChildScrollView(
-              child: TaskAttachmentsSection(
+              child: ErrandAttachmentsSection(
                 groupId: DemoStore.casaGroupId,
-                taskId: 'task-1',
+                errandId: 'errand-1',
               ),
             ),
           ),
           overrides: [
             attachmentsRepositoryProvider.overrideWithValue(repo),
             attachmentPickerProvider.overrideWithValue(picker),
-            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
             meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
           ],
         ),
@@ -713,14 +714,14 @@ void main() {
       nextError = const ApiException(
         statusCode: 409,
         message: 'fallback',
-        detail: 'La tarea ya tiene el máximo de 10 adjuntos.',
+        detail: 'El recado ya tiene el máximo de 10 adjuntos.',
       );
       await tester.tap(find.text('Añadir'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Elegir PDF'));
       await tester.pumpAndSettle();
       expect(
-        find.text('La tarea ya tiene el máximo de 10 adjuntos.'),
+        find.text('El recado ya tiene el máximo de 10 adjuntos.'),
         findsOneWidget,
       );
     });
@@ -733,16 +734,16 @@ void main() {
         _wrap(
           const Scaffold(
             body: SingleChildScrollView(
-              child: TaskAttachmentsSection(
+              child: ErrandAttachmentsSection(
                 groupId: DemoStore.casaGroupId,
-                taskId: 'task-1',
+                errandId: 'errand-1',
               ),
             ),
           ),
           overrides: [
             attachmentsRepositoryProvider.overrideWithValue(repo),
             attachmentCacheProvider.overrideWithValue(cache),
-            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
             meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
           ],
         ),
@@ -781,9 +782,9 @@ void main() {
         _wrap(
           const Scaffold(
             body: SingleChildScrollView(
-              child: TaskAttachmentsSection(
+              child: ErrandAttachmentsSection(
                 groupId: DemoStore.casaGroupId,
-                taskId: 'task-1',
+                errandId: 'errand-1',
               ),
             ),
           ),
@@ -791,7 +792,7 @@ void main() {
             attachmentsRepositoryProvider.overrideWithValue(repo),
             attachmentCacheProvider.overrideWithValue(cache),
             pdfOpenerProvider.overrideWithValue(pdfOpener),
-            tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+            errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
             meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
           ],
         ),
@@ -854,7 +855,7 @@ void main() {
           attachmentCacheProvider.overrideWithValue(cache),
           attachmentsRepositoryProvider.overrideWithValue(repo),
           attachmentPickerProvider.overrideWithValue(picker),
-          tasksRepositoryProvider.overrideWithValue(_FakeTasksRepository()),
+          errandsRepositoryProvider.overrideWithValue(_FakeErrandsRepository()),
           meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
           groupsRepositoryProvider.overrideWithValue(_FakeGroupsRepository()),
         ],
@@ -862,13 +863,13 @@ void main() {
       addTearDown(container.dispose);
 
       // Keep provider alive and load initial empty list.
-      final key = (groupId: DemoStore.casaGroupId, taskId: 'task-1');
-      final sub = container.listen(taskAttachmentsProvider(key), (_, _) {});
+      final key = (groupId: DemoStore.casaGroupId, errandId: 'errand-1');
+      final sub = container.listen(errandAttachmentsProvider(key), (_, _) {});
       addTearDown(sub.close);
-      await container.read(taskAttachmentsProvider(key).future);
+      await container.read(errandAttachmentsProvider(key).future);
 
       final uploadFuture = container
-          .read(taskAttachmentsProvider(key).notifier)
+          .read(errandAttachmentsProvider(key).notifier)
           .uploadFrom(AttachmentSource.pdf);
 
       // Wait until repository.upload has been called with a CancelToken.
@@ -884,27 +885,27 @@ void main() {
     });
   });
 
-  group('TaskFormScreen & TasksScreen integration', () {
-    testWidgets('new task hides attachments; done task shows attachments',
+  group('ErrandFormScreen & ErrandsScreen integration', () {
+    testWidgets('new errand hides attachments; done errand shows attachments',
         (tester) async {
-      final doneTask = _sampleTask(id: 'task-done', status: TaskStatus.done);
+      final doneErrand = _sampleErrand(id: 'errand-done', status: ErrandStatus.done);
       final repo = _FakeAttachmentsRepository(initial: [_sampleAttachment()]);
       final overrides = [
         attachmentsRepositoryProvider.overrideWithValue(repo),
-        tasksRepositoryProvider
-            .overrideWithValue(_FakeTasksRepository(tasks: [doneTask])),
+        errandsRepositoryProvider
+            .overrideWithValue(_FakeErrandsRepository(errands: [doneErrand])),
         meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
         groupsRepositoryProvider.overrideWithValue(_FakeGroupsRepository()),
       ];
 
-      // New task: no Adjuntos section
-      await tester.pumpWidget(_wrap(const TaskFormScreen(), overrides: overrides));
+      // New errand: no Adjuntos section
+      await tester.pumpWidget(_wrap(const ErrandFormScreen(), overrides: overrides));
       await tester.pumpAndSettle();
       expect(find.text('Adjuntos'), findsNothing);
 
-      // Done task: shows Adjuntos section and allows adding
+      // Done errand: shows Adjuntos section and allows adding
       await tester.pumpWidget(
-        _wrap(const TaskFormScreen(taskId: 'task-done'), overrides: overrides),
+        _wrap(const ErrandFormScreen(errandId: 'errand-done'), overrides: overrides),
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
@@ -918,9 +919,9 @@ void main() {
     });
 
     testWidgets(
-      'GuardedForm: attachment upload is not an unsaved edit and survives task refresh',
+      'GuardedForm: attachment upload is not an unsaved edit and survives errand refresh',
       (tester) async {
-        final task = _sampleTask(id: 'task-1');
+        final errand = _sampleErrand(id: 'errand-1');
         final uploadCompleter = Completer<Attachment>();
         final repo = _FakeAttachmentsRepository()
           ..onUpload = (_, _, _) => uploadCompleter.future;
@@ -935,12 +936,12 @@ void main() {
 
         await tester.pumpWidget(
           _wrap(
-            const TaskFormScreen(taskId: 'task-1'),
+            const ErrandFormScreen(errandId: 'errand-1'),
             overrides: [
               attachmentsRepositoryProvider.overrideWithValue(repo),
               attachmentPickerProvider.overrideWithValue(picker),
-              tasksRepositoryProvider
-                  .overrideWithValue(_FakeTasksRepository(tasks: [task])),
+              errandsRepositoryProvider
+                  .overrideWithValue(_FakeErrandsRepository(errands: [errand])),
               meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
               groupsRepositoryProvider.overrideWithValue(_FakeGroupsRepository()),
             ],
@@ -949,7 +950,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final container = ProviderScope.containerOf(
-          tester.element(find.byType(TaskFormScreen)),
+          tester.element(find.byType(ErrandFormScreen)),
         );
 
         await tester.scrollUntilVisible(
@@ -969,8 +970,8 @@ void main() {
           isFalse,
         );
 
-        // Simulate a push refresh of the task while upload is in progress.
-        container.invalidate(taskDetailProvider('task-1'));
+        // Simulate a push refresh of the errand while upload is in progress.
+        container.invalidate(errandDetailProvider('errand-1'));
         await tester.pump();
         await tester.pump();
 
@@ -986,19 +987,19 @@ void main() {
       },
     );
 
-    testWidgets('TasksScreen shows paperclip count only when attachmentCount > 0',
+    testWidgets('ErrandsScreen shows paperclip count only when attachmentCount > 0',
         (tester) async {
-      final tasks = [
-        _sampleTask(id: 't1', attachmentCount: 3),
-        _sampleTask(id: 't2', attachmentCount: 0),
+      final errands = [
+        _sampleErrand(id: 't1', attachmentCount: 3),
+        _sampleErrand(id: 't2', attachmentCount: 0),
       ];
 
       await tester.pumpWidget(
         _wrap(
-          const TasksScreen(),
+          const ErrandsScreen(),
           overrides: [
-            tasksRepositoryProvider
-                .overrideWithValue(_FakeTasksRepository(tasks: tasks)),
+            errandsRepositoryProvider
+                .overrideWithValue(_FakeErrandsRepository(errands: errands)),
             meRepositoryProvider.overrideWithValue(_FakeMeRepository()),
             groupsRepositoryProvider.overrideWithValue(_FakeGroupsRepository()),
           ],

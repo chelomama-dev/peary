@@ -1,25 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/core/api/api_exception.dart';
 import 'package:peary/core/demo/demo_store.dart';
-import 'package:peary/features/calendar/data/event_dtos.dart';
-import 'package:peary/features/calendar/data/events_repository.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
 import 'package:peary/features/calendar/data/shift_validation.dart';
 import 'package:peary/features/calendar/data/shifts_repository.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
-import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 void main() {
   late DemoStore store;
   late DemoShiftsRepository shifts;
-  late DemoEventsRepository events;
 
   setUp(() {
     store = DemoStore(now: DateTime(2026, 11, 29, 12));
     shifts = DemoShiftsRepository(store);
-    events = DemoEventsRepository(store);
   });
 
   group('shift types', () {
@@ -153,124 +148,6 @@ void main() {
       );
       expect(result.members.map((m) => m.userId),
           [DemoStore.currentUserId, DemoStore.luciaUserId]);
-    });
-  });
-
-  group('events', () {
-    test('lists the events that overlap the range, in order', () async {
-      final items = await events.listEvents(
-        DemoStore.casaGroupId,
-        from: '2026-11-29',
-        to: '2026-12-31',
-      );
-      expect(items.first.title, 'Revisión del coche');
-      for (var i = 1; i < items.length; i++) {
-        expect(
-          items[i - 1].startDate.compareTo(items[i].startDate),
-          lessThanOrEqualTo(0),
-        );
-      }
-      final camp = items.firstWhere((e) => e.title == 'Campamento de Pablo');
-      final inside = await events.listEvents(
-        DemoStore.casaGroupId,
-        from: camp.endDate,
-        to: camp.endDate,
-      );
-      expect(inside.map((e) => e.eventId), contains(camp.eventId));
-    });
-
-    test('creates, changes and deletes', () async {
-      final created = await events.createEvent(
-        DemoStore.casaGroupId,
-        const CreateEventRequest(
-          title: 'Cena en casa de los abuelos',
-          startDate: '2026-12-24',
-          startTime: '21:00',
-          endDate: '2026-12-24',
-          endTime: '23:59',
-          participantIds: [DemoStore.pabloUserId, DemoStore.luciaUserId],
-        ),
-      );
-      expect(created.participants.map((p) => p.name), ['Lucía', 'Pablo']);
-
-      final changed = await events.updateEvent(
-        DemoStore.casaGroupId,
-        created.eventId,
-        const UpdateEventRequest(
-          startTime: PatchField.value(null),
-          endTime: PatchField.value(null),
-          participantIds: [],
-        ),
-      );
-      expect(changed.isAllDay, isTrue);
-      expect(changed.participants, isEmpty);
-
-      await events.deleteEvent(DemoStore.casaGroupId, created.eventId);
-      await expectLater(
-        events.getEvent(DemoStore.casaGroupId, created.eventId),
-        throwsA(isA<ApiException>().having((e) => e.isNotFound, '404', true)),
-      );
-    });
-
-    test('rejects what the contract rejects', () async {
-      await expectLater(
-        events.createEvent(
-          DemoStore.casaGroupId,
-          const CreateEventRequest(
-            title: 'Cita',
-            startDate: '2026-12-24',
-            endDate: '2026-12-24',
-            reminderMinutesBefore: 10,
-          ),
-        ),
-        throwsA(
-          isA<ApiException>().having(
-            (e) => e.validationErrors?.keys,
-            'fields',
-            ['reminderMinutesBefore'],
-          ),
-        ),
-      );
-    });
-
-    test('someone who leaves leaves the participants', () async {
-      await DemoGroupsRepository(store)
-          .removeMember(DemoStore.casaGroupId, DemoStore.luciaUserId);
-      final tutoria = await events.getEvent(
-        DemoStore.casaGroupId,
-        '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b',
-      );
-      expect(tutoria.participants, isEmpty);
-    });
-  });
-
-  group('tasks in a range', () {
-    test('open and done dated tasks only, paged', () async {
-      final tasks = DemoTasksRepository(store);
-      final first = await tasks.listTasksInRange(
-        DemoStore.casaGroupId,
-        from: '2026-11-01',
-        to: '2026-12-31',
-        limit: 2,
-      );
-      expect(first.items, hasLength(2));
-      expect(first.nextCursor, isNotNull);
-      final all = [...first.items];
-      String? cursor = first.nextCursor;
-      while (cursor != null) {
-        final page = await tasks.listTasksInRange(
-          DemoStore.casaGroupId,
-          from: '2026-11-01',
-          to: '2026-12-31',
-          cursor: cursor,
-          limit: 2,
-        );
-        all.addAll(page.items);
-        cursor = page.nextCursor;
-      }
-      expect(all.every((t) => t.dueDate != null), isTrue);
-      expect(all.any((t) => t.status == TaskStatus.done), isTrue);
-      expect(all.map((t) => t.taskId).toSet(), hasLength(all.length));
     });
   });
 }

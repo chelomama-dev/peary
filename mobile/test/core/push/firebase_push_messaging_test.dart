@@ -102,14 +102,14 @@ void main() {
       const RemoteMessage(
         messageId: 'm-1',
         data: {'type': 'taskAssigned'},
-        notification: RemoteNotification(title: 'Hola', body: 'Una tarea'),
+        notification: RemoteNotification(title: 'Hola', body: 'Un recado'),
       ),
     );
 
     expect(message.id, 'm-1');
     expect(message.data, {'type': 'taskAssigned'});
     expect(message.title, 'Hola');
-    expect(message.body, 'Una tarea');
+    expect(message.body, 'Un recado');
   });
 
   testWidgets('an initialization that never answers does not hold the '

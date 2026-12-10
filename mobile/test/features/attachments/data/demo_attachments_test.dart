@@ -8,7 +8,7 @@ import 'package:peary/core/api/api_exception.dart';
 import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/core/formatting/date_formatting.dart';
 import 'package:peary/features/attachments/data/attachments_repository.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
+import 'package:peary/features/errands/data/errand_dtos.dart';
 
 const _group = DemoStore.casaGroupId;
 const _dentist = '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d';
@@ -40,7 +40,7 @@ void main() {
     repo = DemoAttachmentsRepository(store);
   });
 
-  test('the example task starts with the attachments of the contract',
+  test('the example errand starts with the attachments of the contract',
       () async {
     final items = await repo.list(_group, _dentist);
 
@@ -52,8 +52,8 @@ void main() {
     expect(items.first.uploadedBy?.displayName, 'Roberto');
     expect(items.first.uploadedAt, DateTime.utc(2026, 12, 1, 18, 10));
     expect(items.last.contentType, 'image/jpeg');
-    expect(store.getTask(_group, _dentist).attachmentCount, 2);
-    expect(store.getTask(_group, _bread).attachmentCount, 0);
+    expect(store.getErrand(_group, _dentist).attachmentCount, 2);
+    expect(store.getErrand(_group, _bread).attachmentCount, 0);
   });
 
   test('the seeded content really is a photo and a PDF', () async {
@@ -89,7 +89,7 @@ void main() {
     expect(created.uploadedAt, DateTime.utc(2026, 12, 2, 9));
     expect(progress.last, 1.0);
     expect((await repo.list(_group, _bread)).single.fileName, 'ticket.pdf');
-    expect(store.getTask(_group, _bread).attachmentCount, 1);
+    expect(store.getErrand(_group, _bread).attachmentCount, 1);
     expect(
       (await repo.download(_group, _bread, created.attachmentId)),
       _pdf().bytes,
@@ -102,7 +102,7 @@ void main() {
     await repo.delete(_group, _dentist, first.attachmentId);
 
     expect(await repo.list(_group, _dentist), hasLength(1));
-    expect(store.getTask(_group, _dentist).attachmentCount, 1);
+    expect(store.getErrand(_group, _dentist).attachmentCount, 1);
     await expectLater(
       repo.delete(_group, _dentist, first.attachmentId),
       _status(404),
@@ -146,7 +146,7 @@ void main() {
     );
   });
 
-  test('a task of another group or an unknown one is 404', () async {
+  test('an errand of another group or an unknown one is 404', () async {
     await expectLater(
       repo.list(DemoStore.playaGroupId, _dentist),
       _status(404),
@@ -154,35 +154,35 @@ void main() {
     await expectLater(repo.list('nope', _dentist), _status(404));
   });
 
-  test('any member can add and delete on a done task', () async {
-    store.completeTask(_group, _boiler);
+  test('any member can add and delete on a done errand', () async {
+    store.completeErrand(_group, _boiler);
 
     final created = await repo.upload(_group, _boiler, _pdf());
     await repo.delete(_group, _boiler, created.attachmentId);
   });
 
-  test('changing, completing and reopening keep the count; the next task '
+  test('changing, completing and reopening keep the count; the next errand '
       'of a series starts with none', () async {
     await repo.upload(_group, _bread, _pdf());
 
     expect(
       store
-          .updateTask(
+          .updateErrand(
             _group,
             _bread,
-            const UpdateTaskRequest(title: PatchField.value('Pan')),
+            const UpdateErrandRequest(title: 'Pan'),
           )
           .attachmentCount,
       1,
     );
-    final result = store.completeTask(_group, _bread);
+    final result = store.completeErrand(_group, _bread);
     expect(result.completed.attachmentCount, 1);
     expect(result.next!.attachmentCount, 0);
-    expect(store.reopenTask(_group, _bread).attachmentCount, 1);
+    expect(store.reopenErrand(_group, _bread).attachmentCount, 1);
   });
 
-  test('deleting the task deletes its attachments', () async {
-    store.deleteTask(_group, _dentist);
+  test('deleting the errand deletes its attachments', () async {
+    store.deleteErrand(_group, _dentist);
 
     expect(store.debugAttachmentCount, 0);
   });

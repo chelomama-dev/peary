@@ -3,32 +3,26 @@ part of 'demo_store.dart';
 /// The attachments half of the demo store, with the rules of `docs/api.md`.
 ///
 /// The seeded files are made up: a one-page PDF and a drawn picture.
-mixin _DemoAttachments {
-  DateTime get _now;
-  String _nextId(String prefix);
-  TaskItem getTask(String groupId, String taskId);
-  Map<String, List<TaskItem>> get _tasksByGroup;
-
-  /// Oldest first, by task ID.
+mixin _DemoAttachments on _DemoErrands {
+  /// Oldest first, by errand ID.
   final Map<String, List<({Attachment attachment, Uint8List? bytes})>>
-      _attachmentsByTask = {};
+      _attachmentsByErrand = {};
 
-  static const String _dentistTaskId = '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d';
   static const String _pdfAttachmentId = '8c9d0e1f-2a3b-4c5d-8e6f-7a8b9c0d1e2f';
   static const String _photoAttachmentId =
       '9d0e1f2a-3b4c-4d5e-9f70-8a9b0c1d2e3f';
 
   @visibleForTesting
   int get debugAttachmentCount =>
-      _attachmentsByTask.values.fold(0, (sum, list) => sum + list.length);
+      _attachmentsByErrand.values.fold(0, (sum, list) => sum + list.length);
 
   void _seedAttachments() {
-    const roberto = TaskUserRef(
+    const roberto = UserRef(
       userId: DemoStore.currentUserId,
       name: DemoStore.currentUserName,
     );
     // Their bytes are made when somebody asks for them.
-    _attachmentsByTask[_dentistTaskId] = [
+    _attachmentsByErrand[_DemoErrands._dentistErrandId] = [
       (
         attachment: Attachment(
           attachmentId: _pdfAttachmentId,
@@ -52,24 +46,24 @@ mixin _DemoAttachments {
         bytes: null,
       ),
     ];
-    _syncAttachmentCount(_dentistTaskId);
+    _syncAttachmentCount(_DemoErrands._dentistErrandId);
   }
 
-  List<Attachment> listAttachments(String groupId, String taskId) {
-    getTask(groupId, taskId);
+  List<Attachment> listAttachments(String groupId, String errandId) {
+    getErrand(groupId, errandId);
     return [
-      for (final entry in _attachmentsByTask[taskId] ?? const [])
+      for (final entry in _attachmentsByErrand[errandId] ?? const [])
         entry.attachment,
     ];
   }
 
   Attachment addAttachment(
     String groupId,
-    String taskId,
+    String errandId,
     String fileName,
     Uint8List bytes,
   ) {
-    getTask(groupId, taskId);
+    getErrand(groupId, errandId);
     if (bytes.length > kAttachmentMaxBytes) {
       throw const ApiException(
         statusCode: 413,
@@ -86,9 +80,9 @@ mixin _DemoAttachments {
         },
       );
     }
-    final entries = _attachmentsByTask.putIfAbsent(taskId, () => []);
-    if (entries.length >= kAttachmentMaxPerTask) {
-      const detail = 'La tarea ya tiene 10 adjuntos.';
+    final entries = _attachmentsByErrand.putIfAbsent(errandId, () => []);
+    if (entries.length >= kAttachmentMaxPerErrand) {
+      const detail = 'El recado ya tiene 10 adjuntos.';
       throw const ApiException(
         statusCode: 409,
         detail: detail,
@@ -100,44 +94,46 @@ mixin _DemoAttachments {
       fileName: _cleanFileName(fileName, type),
       contentType: type,
       sizeBytes: bytes.length,
-      uploadedBy: const TaskUserRef(
+      uploadedBy: const UserRef(
         userId: DemoStore.currentUserId,
         name: DemoStore.currentUserName,
       ),
       uploadedAt: _now.toUtc(),
     );
     entries.add((attachment: attachment, bytes: bytes));
-    _syncAttachmentCount(taskId);
+    _syncAttachmentCount(errandId);
     return attachment;
   }
 
   Uint8List attachmentContent(
     String groupId,
-    String taskId,
+    String errandId,
     String attachmentId,
   ) {
-    final entry = _requireAttachment(groupId, taskId, attachmentId);
+    final entry = _requireAttachment(groupId, errandId, attachmentId);
     return entry.bytes ??
         (entry.attachment.isImage ? _demoPhoto() : _demoPdf());
   }
 
-  void deleteAttachment(String groupId, String taskId, String attachmentId) {
-    final entry = _requireAttachment(groupId, taskId, attachmentId);
-    _attachmentsByTask[taskId]!.remove(entry);
-    _syncAttachmentCount(taskId);
+  void deleteAttachment(String groupId, String errandId, String attachmentId) {
+    final entry = _requireAttachment(groupId, errandId, attachmentId);
+    _attachmentsByErrand[errandId]!.remove(entry);
+    _syncAttachmentCount(errandId);
   }
 
-  void _removeAttachmentsOf(String taskId) => _attachmentsByTask.remove(taskId);
+  @override
+  void _removeAttachmentsOf(String errandId) =>
+      _attachmentsByErrand.remove(errandId);
 
   @visibleForTesting
-  List<Attachment> debugPeekAttachments(String taskId) => [
-        for (final entry in _attachmentsByTask[taskId] ?? const [])
+  List<Attachment> debugPeekAttachments(String errandId) => [
+        for (final entry in _attachmentsByErrand[errandId] ?? const [])
           entry.attachment,
       ];
 
   /// The current user deleted their account: their files stay, without them.
   void _anonymiseUploads() {
-    for (final entries in _attachmentsByTask.values) {
+    for (final entries in _attachmentsByErrand.values) {
       for (var i = 0; i < entries.length; i++) {
         final (:attachment, :bytes) = entries[i];
         if (attachment.uploadedBy?.userId != DemoStore.currentUserId) continue;
@@ -158,11 +154,11 @@ mixin _DemoAttachments {
 
   ({Attachment attachment, Uint8List? bytes}) _requireAttachment(
     String groupId,
-    String taskId,
+    String errandId,
     String attachmentId,
   ) {
-    getTask(groupId, taskId);
-    for (final entry in _attachmentsByTask[taskId] ?? const []) {
+    getErrand(groupId, errandId);
+    for (final entry in _attachmentsByErrand[errandId] ?? const []) {
       if (entry.attachment.attachmentId == attachmentId) return entry;
     }
     throw const ApiException(
@@ -171,21 +167,17 @@ mixin _DemoAttachments {
     );
   }
 
-  void _syncAttachmentCount(String taskId) {
-    final count = _attachmentsByTask[taskId]?.length ?? 0;
-    for (final tasks in _tasksByGroup.values) {
-      final index = tasks.indexWhere((t) => t.taskId == taskId);
+  void _syncAttachmentCount(String errandId) {
+    final count = _attachmentsByErrand[errandId]?.length ?? 0;
+    for (final errands in _errandsByGroup.values) {
+      final index = errands.indexWhere((e) => e.errandId == errandId);
       if (index == -1) continue;
-      tasks[index] = TaskItem.fromJson({
-        ..._plainJson(tasks[index]),
-        'attachmentCount': count,
-      });
+      errands[index] = _DemoErrands._copy(
+        errands[index],
+        attachmentCount: count,
+      );
     }
   }
-
-  /// `toJson` keeps the nested objects as they are.
-  Map<String, dynamic> _plainJson(TaskItem task) =>
-      jsonDecode(jsonEncode(task)) as Map<String, dynamic>;
 
   /// The type by the file's content, as the API decides it.
   String? _detectType(Uint8List bytes) {

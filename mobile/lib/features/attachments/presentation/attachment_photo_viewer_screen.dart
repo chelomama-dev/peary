@@ -17,12 +17,12 @@ class AttachmentPhotoViewerScreen extends ConsumerStatefulWidget {
   const AttachmentPhotoViewerScreen({
     super.key,
     required this.groupId,
-    required this.taskId,
+    required this.errandId,
     required this.attachment,
   });
 
   final String groupId;
-  final String taskId;
+  final String errandId;
   final Attachment attachment;
 
   @override
@@ -63,7 +63,7 @@ class _AttachmentPhotoViewerScreenState
     try {
       final bytes = await ref.read(attachmentsRepositoryProvider).download(
             widget.groupId,
-            widget.taskId,
+            widget.errandId,
             widget.attachment.attachmentId,
             cancelToken: token,
           );

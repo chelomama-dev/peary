@@ -7,40 +7,33 @@ import 'package:peary/features/groups/data/group_dtos.dart';
 void main() {
   const me = DemoStore.currentUserId;
   const casa = DemoStore.casaGroupId;
-  const dentistTask = '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d';
+  const dentist = '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d';
 
   late DemoStore store;
 
   setUp(() => store = DemoStore(now: DateTime(2026, 12, 2, 12)));
 
-  test('shared groups keep their tasks, without me as author or assignee', () {
-    final before = store.debugPeekTasks(casa)!.length;
+  test('shared groups keep their errands, without me as author or assignee', () {
+    final before = store.debugPeekErrands(casa)!.length;
 
     store.deleteAccount();
 
-    final tasks = store.debugPeekTasks(casa)!;
-    expect(tasks, hasLength(before));
-    expect(tasks.map((t) => t.createdBy?.userId), isNot(contains(me)));
-    expect(tasks.map((t) => t.completedBy?.userId), isNot(contains(me)));
-    expect(tasks.map((t) => t.assignee?.userId), isNot(contains(me)));
+    final errands = store.debugPeekErrands(casa)!;
+    expect(errands, hasLength(before));
+    expect(errands.map((e) => e.createdBy?.userId), isNot(contains(me)));
+    expect(errands.map((e) => e.completedBy?.userId), isNot(contains(me)));
+    expect(errands.map((e) => e.assignee?.userId), isNot(contains(me)));
     // What others created keeps its author.
     expect(
-      tasks.map((t) => t.createdBy?.userId),
+      errands.map((e) => e.createdBy?.userId),
       contains(DemoStore.luciaUserId),
     );
   });
 
-  test('events and attachments lose me as author and participant', () {
+  test('attachments lose me as who uploaded them', () {
     store.deleteAccount();
 
-    final events = store.debugPeekEvents(casa)!;
-    expect(events, isNotEmpty);
-    expect(events.map((e) => e.createdBy?.userId), isNot(contains(me)));
-    expect(
-      events.expand((e) => e.participants).map((p) => p.userId),
-      isNot(contains(me)),
-    );
-    final attachments = store.debugPeekAttachments(dentistTask);
+    final attachments = store.debugPeekAttachments(dentist);
     expect(attachments, isNotEmpty);
     expect(attachments.map((a) => a.uploadedBy), everyElement(isNull));
   });
@@ -65,7 +58,7 @@ void main() {
     store.deleteAccount();
 
     expect(store.debugPeekGroup(alone.groupId), isNull);
-    expect(store.debugPeekTasks(alone.groupId), isNull);
+    expect(store.debugPeekErrands(alone.groupId), isNull);
   });
 
   test('my shifts, shift types and memberships are gone', () {

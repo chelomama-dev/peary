@@ -435,8 +435,7 @@ void main() {
             return CalendarMonthData(
               grid: MonthGrid(key.month),
               shifts: const GroupShifts(members: []),
-              events: const [],
-              tasks: const [],
+              errands: const [],
             );
           }),
         ],

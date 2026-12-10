@@ -4,27 +4,27 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/api/api_exception.dart';
 import '../../../core/formatting/date_formatting.dart';
-import '../../tasks/data/task_dtos.dart' show AuthorName;
 import '../data/attachment_dtos.dart';
 import '../data/attachment_picker.dart';
 import 'attachment_photo_viewer_screen.dart';
-import 'task_attachments_controller.dart';
+import 'errand_attachments_controller.dart';
+import '../../../core/models/user_ref.dart';
 
-/// Displays and manages the attachments of an existing task (open or done).
+/// Displays and manages the attachments of an existing errand (open or done).
 ///
 /// Adding or deleting an attachment is its own API request, independent from
-/// saving the task form.
-class TaskAttachmentsSection extends ConsumerWidget {
-  const TaskAttachmentsSection({
+/// saving the errand form.
+class ErrandAttachmentsSection extends ConsumerWidget {
+  const ErrandAttachmentsSection({
     super.key,
     required this.groupId,
-    required this.taskId,
+    required this.errandId,
   });
 
   final String groupId;
-  final String taskId;
+  final String errandId;
 
-  TaskAttachmentsKey get _key => (groupId: groupId, taskId: taskId);
+  ErrandAttachmentsKey get _key => (groupId: groupId, errandId: errandId);
 
   void _showSnackBar(BuildContext context, String message) {
     ScaffoldMessenger.of(context)
@@ -62,7 +62,7 @@ class TaskAttachmentsSection extends ConsumerWidget {
     );
     if (source == null || !context.mounted) return;
     final error = await ref
-        .read(taskAttachmentsProvider(_key).notifier)
+        .read(errandAttachmentsProvider(_key).notifier)
         .uploadFrom(source);
     if (error != null && context.mounted) {
       _showSnackBar(context, error);
@@ -97,7 +97,7 @@ class TaskAttachmentsSection extends ConsumerWidget {
     );
     if (confirmed != true || !context.mounted) return;
     final error = await ref
-        .read(taskAttachmentsProvider(_key).notifier)
+        .read(errandAttachmentsProvider(_key).notifier)
         .deleteAttachment(attachment);
     if (error != null && context.mounted) {
       _showSnackBar(context, error);
@@ -114,7 +114,7 @@ class TaskAttachmentsSection extends ConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => AttachmentPhotoViewerScreen(
             groupId: groupId,
-            taskId: taskId,
+            errandId: errandId,
             attachment: attachment,
           ),
         ),
@@ -122,7 +122,7 @@ class TaskAttachmentsSection extends ConsumerWidget {
       return;
     }
     final error = await ref
-        .read(taskAttachmentsProvider(_key).notifier)
+        .read(errandAttachmentsProvider(_key).notifier)
         .openPdf(attachment);
     if (error != null && context.mounted) {
       _showSnackBar(context, error);
@@ -132,7 +132,7 @@ class TaskAttachmentsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final attachmentsAsync = ref.watch(taskAttachmentsProvider(_key));
+    final attachmentsAsync = ref.watch(errandAttachmentsProvider(_key));
     final data = attachmentsAsync.value;
 
     return Column(
@@ -144,7 +144,7 @@ class TaskAttachmentsSection extends ConsumerWidget {
             if (data != null && data.items.isNotEmpty) ...[
               const SizedBox(width: 8),
               Text(
-                '${data.items.length}/$kAttachmentMaxPerTask',
+                '${data.items.length}/$kAttachmentMaxPerErrand',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -190,7 +190,7 @@ class TaskAttachmentsSection extends ConsumerWidget {
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: () =>
-                        ref.invalidate(taskAttachmentsProvider(_key)),
+                        ref.invalidate(errandAttachmentsProvider(_key)),
                     icon: const Icon(Icons.refresh, size: 18),
                     label: const Text('Reintentar'),
                   ),
@@ -224,7 +224,7 @@ class TaskAttachmentsSection extends ConsumerWidget {
                               tooltip: 'Cancelar subida',
                               icon: const Icon(Icons.close, size: 18),
                               onPressed: () => ref
-                                  .read(taskAttachmentsProvider(_key).notifier)
+                                  .read(errandAttachmentsProvider(_key).notifier)
                                   .cancelUpload(),
                             ),
                           ],

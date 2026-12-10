@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:peary/app/app.dart';
@@ -16,16 +15,14 @@ import 'package:peary/core/push/devices_repository.dart';
 import 'package:peary/core/push/push_messaging.dart';
 import 'package:peary/core/push/push_store.dart';
 import 'package:peary/features/attachments/data/attachments_repository.dart';
-import 'package:peary/features/calendar/data/event_dtos.dart';
-import 'package:peary/features/calendar/data/events_repository.dart';
 import 'package:peary/features/calendar/data/shifts_repository.dart';
+import 'package:peary/features/errands/data/errand_dtos.dart';
+import 'package:peary/features/errands/data/errands_repository.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
 import 'package:peary/features/invitations/data/invitations_repository.dart';
 import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
-import 'package:peary/features/tasks/data/tasks_repository.dart';
 
 import '../features/calendar/presentation/calendar_test_app.dart';
 import '../support/fake_push.dart';
@@ -34,7 +31,6 @@ const _boiler = 'Revisar la presión de la caldera';
 const _boilerId = '11111111-1111-4111-8111-111111111111';
 const _breadId = '22222222-2222-4222-8222-222222222222';
 const _bread = 'Comprar pan y leche';
-const _tutoriaId = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
 
 class _LoggingAuthenticator extends FakeAuthenticator {
   _LoggingAuthenticator(this.log, {super.signedIn});
@@ -101,10 +97,10 @@ class _GatedGroupsRepository extends DemoGroupsRepository {
   }
 }
 
-class _CountingTasksRepository extends DemoTasksRepository {
-  _CountingTasksRepository(super.store);
+class _CountingErrandsRepository extends DemoErrandsRepository {
+  _CountingErrandsRepository(super.store);
 
-  int getTaskCalls = 0;
+  int getCalls = 0;
   Object? readError;
 
   /// Holds and fails what is saved.
@@ -120,107 +116,59 @@ class _CountingTasksRepository extends DemoTasksRepository {
   }
 
   @override
-  Future<TaskItem> getTask(String groupId, String taskId) async {
-    getTaskCalls++;
+  Future<Errand> getErrand(String groupId, String errandId) async {
+    getCalls++;
     if (readError case final error?) throw error;
-    return super.getTask(groupId, taskId);
+    return super.getErrand(groupId, errandId);
   }
 
   @override
-  Future<TasksPage> listTasks(
+  Future<ErrandsPage> listErrands(
     String groupId, {
-    TaskStatus status = TaskStatus.open,
+    ErrandStatusFilter status = ErrandStatusFilter.open,
     String? assignee,
+    ErrandCategory? category,
+    String? from,
+    String? to,
     String? cursor,
     int limit = 50,
   }) async {
     if (readError case final error?) throw error;
-    return super.listTasks(
+    return super.listErrands(
       groupId,
       status: status,
       assignee: assignee,
+      category: category,
+      from: from,
+      to: to,
       cursor: cursor,
       limit: limit,
     );
   }
 
   @override
-  Future<TaskItem> createTask(String groupId, CreateTaskRequest request) async {
-    await _save();
-    return super.createTask(groupId, request);
-  }
-
-  @override
-  Future<TaskItem> updateTask(
+  Future<Errand> createErrand(
     String groupId,
-    String taskId,
-    UpdateTaskRequest request,
+    CreateErrandRequest request,
   ) async {
     await _save();
-    return super.updateTask(groupId, taskId, request);
+    return super.createErrand(groupId, request);
   }
 
   @override
-  Future<void> deleteTask(String groupId, String taskId) async {
-    await _save();
-    return super.deleteTask(groupId, taskId);
-  }
-}
-
-class _CountingEventsRepository extends DemoEventsRepository {
-  _CountingEventsRepository(super.store);
-
-  int listEventsCalls = 0;
-  int getEventCalls = 0;
-  Object? readError;
-
-  /// Holds and fails what is saved.
-  Completer<void>? saveGate;
-  Object? saveError;
-
-  int saves = 0;
-
-  Future<void> _save() async {
-    saves++;
-    await saveGate?.future;
-    if (saveError case final error?) throw error;
-  }
-
-  @override
-  Future<EventItem> createEvent(
+  Future<Errand> updateErrand(
     String groupId,
-    CreateEventRequest request,
+    String errandId,
+    UpdateErrandRequest request,
   ) async {
     await _save();
-    return super.createEvent(groupId, request);
+    return super.updateErrand(groupId, errandId, request);
   }
 
   @override
-  Future<EventItem> updateEvent(
-    String groupId,
-    String eventId,
-    UpdateEventRequest request,
-  ) async {
+  Future<void> deleteErrand(String groupId, String errandId) async {
     await _save();
-    return super.updateEvent(groupId, eventId, request);
-  }
-
-  @override
-  Future<List<EventItem>> listEvents(
-    String groupId, {
-    required String from,
-    required String to,
-  }) async {
-    listEventsCalls++;
-    if (readError case final error?) throw error;
-    return super.listEvents(groupId, from: from, to: to);
-  }
-
-  @override
-  Future<EventItem> getEvent(String groupId, String eventId) async {
-    getEventCalls++;
-    if (readError case final error?) throw error;
-    return super.getEvent(groupId, eventId);
+    return super.deleteErrand(groupId, errandId);
   }
 }
 
@@ -234,8 +182,7 @@ class _App {
     auth = _LoggingAuthenticator(log, signedIn: signedIn);
     me = _FlakyMeRepository(this.store);
     groups = _GatedGroupsRepository(this.store);
-    tasks = _CountingTasksRepository(this.store);
-    events = _CountingEventsRepository(this.store);
+    errands = _CountingErrandsRepository(this.store);
     shifts = RecordingShiftsRepository(this.store);
   }
 
@@ -247,8 +194,7 @@ class _App {
   late final _LoggingAuthenticator auth;
   late final _FlakyMeRepository me;
   late final _GatedGroupsRepository groups;
-  late final _CountingTasksRepository tasks;
-  late final _CountingEventsRepository events;
+  late final _CountingErrandsRepository errands;
   late final RecordingShiftsRepository shifts;
   late ProviderContainer container;
 
@@ -265,14 +211,13 @@ class _App {
           devicesRepositoryProvider.overrideWithValue(devices),
           meRepositoryProvider.overrideWithValue(me),
           groupsRepositoryProvider.overrideWithValue(groups),
-          tasksRepositoryProvider.overrideWithValue(tasks),
+          errandsRepositoryProvider.overrideWithValue(errands),
           attachmentsRepositoryProvider.overrideWithValue(
             DemoAttachmentsRepository(store),
           ),
           invitationsRepositoryProvider.overrideWithValue(
             DemoInvitationsRepository(store),
           ),
-          eventsRepositoryProvider.overrideWithValue(events),
           shiftsRepositoryProvider.overrideWithValue(shifts),
         ],
         child: Consumer(
@@ -288,49 +233,36 @@ class _App {
 
   AuthController get session => container.read(authStateProvider.notifier);
 
-  int get saves => tasks.saves + events.saves + shifts.typeSaves;
+  int get saves => errands.saves + shifts.typeSaves;
 
   String? get groupId => container.read(currentGroupIdProvider);
 
   /// Somebody else renames what is on screen.
-  void renameTask(String title) => store.updateTask(
+  void renameErrand(String title) => store.updateErrand(
     DemoStore.casaGroupId,
     _boilerId,
-    UpdateTaskRequest(title: PatchField.value(title)),
-  );
-
-  void renameEvent(String title) => store.updateEvent(
-    DemoStore.casaGroupId,
-    _tutoriaId,
-    UpdateEventRequest(title: title),
+    UpdateErrandRequest(title: title),
   );
 }
 
-PushMessage _taskPush(
-  String taskId, {
+PushMessage _errandPush(
+  String errandId, {
   String? groupId,
   String? type,
   String? id,
 }) => PushMessage(
-      id: id,
-      title: 'Lucía te ha asignado',
-      body: 'Una tarea',
-      data: {
-        'type': type ?? 'taskAssigned',
-        'groupId': groupId ?? DemoStore.casaGroupId,
-        'taskId': taskId,
-      },
-    );
-
-PushMessage _eventPush({String? groupId, String? eventId}) => PushMessage(
+  id: id,
+  title: 'Lucía te ha asignado',
+  body: 'Un recado',
   data: {
-    'type': 'eventReminder',
+    'type': type ?? 'errandAssigned',
     'groupId': groupId ?? DemoStore.casaGroupId,
-    'eventId': eventId ?? _tutoriaId,
+    'errandId': errandId,
   },
 );
 
-Finder _taskScreen(String title) => find.widgetWithText(TextFormField, title);
+Finder _errandScreen(String title) =>
+    find.widgetWithText(TextFormField, title);
 
 const _offline = ApiException(message: 'Sin conexión.');
 
@@ -350,16 +282,15 @@ Future<void> _tapSave(WidgetTester tester, String label) async {
   await tester.pump();
 }
 
-Future<void> _openNewTask(WidgetTester tester) async {
-  await tester.tap(find.text('Nueva tarea'));
+Future<void> _openNewErrand(WidgetTester tester) async {
+  await tester.tap(find.text('Nuevo recado'));
   await tester.pumpAndSettle();
 }
 
-Future<void> _openNewEvent(WidgetTester tester) async {
+Future<void> _openNewFromCalendar(WidgetTester tester) async {
   await tester.tap(find.text('Calendario'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Nueva cita'));
-  await tester.pumpAndSettle();
+  await _openNewErrand(tester);
 }
 
 Future<void> _openShiftTypes(WidgetTester tester) async {
@@ -384,22 +315,12 @@ Future<void> _fillInShiftType(WidgetTester tester) async {
 
 /// How to open each form.
 final _forms = <String, Future<void> Function(WidgetTester tester)>{
-  'a new task': _openNewTask,
-  'a task': (tester) async {
+  'a new errand': _openNewErrand,
+  'an errand': (tester) async {
     await tester.tap(find.text(_bread));
     await tester.pumpAndSettle();
   },
-  'a new event': _openNewEvent,
-  'an event': (tester) async {
-    await _openNewEvent(tester);
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    final router = GoRouter.of(tester.element(find.text('Nueva cita')));
-    unawaited(
-      router.push('/groups/${DemoStore.casaGroupId}/events/$_tutoriaId'),
-    );
-    await tester.pumpAndSettle();
-  },
+  'a new errand from the calendar': _openNewFromCalendar,
   'a new shift type': _openNewShiftType,
   'a shift type': (tester) async {
     await _openShiftTypes(tester);
@@ -409,29 +330,29 @@ final _forms = <String, Future<void> Function(WidgetTester tester)>{
 };
 
 final _saves = <String, _Saving>{
-  'a new task': (tester, app, {error}) async {
-    await _openNewTask(tester);
+  'a new errand': (tester, app, {error}) async {
+    await _openNewErrand(tester);
     await tester.enterText(find.byType(TextFormField).first, 'Borrador');
-    app.tasks.saveError = error;
-    final gate = app.tasks.saveGate = Completer<void>();
-    await _tapSave(tester, 'Crear tarea');
+    app.errands.saveError = error;
+    final gate = app.errands.saveGate = Completer<void>();
+    await _tapSave(tester, 'Crear recado');
     return gate;
   },
-  'a changed task': (tester, app, {error}) async {
+  'a changed errand': (tester, app, {error}) async {
     await tester.tap(find.text(_bread));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'Borrador');
-    app.tasks.saveError = error;
-    final gate = app.tasks.saveGate = Completer<void>();
+    app.errands.saveError = error;
+    final gate = app.errands.saveGate = Completer<void>();
     await _tapSave(tester, 'Guardar cambios');
     return gate;
   },
-  'a new event': (tester, app, {error}) async {
-    await _openNewEvent(tester);
+  'a new errand from the calendar': (tester, app, {error}) async {
+    await _openNewFromCalendar(tester);
     await tester.enterText(find.byType(TextFormField).first, 'Borrador');
-    app.events.saveError = error;
-    final gate = app.events.saveGate = Completer<void>();
-    await _tapSave(tester, 'Guardar cita');
+    app.errands.saveError = error;
+    final gate = app.errands.saveGate = Completer<void>();
+    await _tapSave(tester, 'Crear recado');
     return gate;
   },
   'a new shift type': (tester, app, {error}) async {
@@ -524,7 +445,7 @@ void main() {
     testWidgets('signing out takes the notice on screen away', (tester) async {
       final app = _App();
       await app.start(tester);
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       expect(find.text('Ver'), findsOneWidget);
 
@@ -605,24 +526,24 @@ void main() {
   });
 
   group('in the foreground', () {
-    testWidgets('shows the notification and refreshes the task list', (
+    testWidgets('shows the notification and refreshes the errand list', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
-      app.store.createTask(
+      app.store.createErrand(
         DemoStore.casaGroupId,
-        const CreateTaskRequest(
+        const CreateErrandRequest(
           title: 'Sacar la basura',
-          dueDate: '2026-11-20',
+          date: '2026-11-20',
         ),
       );
       expect(find.text('Sacar la basura'), findsNothing);
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(find.text('Lucía te ha asignado\nUna tarea'), findsOneWidget);
+      expect(find.text('Lucía te ha asignado\nUn recado'), findsOneWidget);
       expect(find.text('Sacar la basura'), findsOneWidget);
     });
 
@@ -630,19 +551,19 @@ void main() {
       final app = _App();
       await app.start(tester);
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ver'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
     testWidgets('the notice goes away on its own', (tester) async {
       final app = _App();
       await app.start(tester);
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 9));
       await tester.pumpAndSettle();
@@ -654,61 +575,43 @@ void main() {
       final app = _App(signedIn: false);
       await app.start(tester);
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(find.byType(SnackBar), findsNothing);
     });
 
-    testWidgets('refreshes the open task detail', (tester) async {
+    testWidgets('refreshes the open errand detail', (tester) async {
       final app = _App();
       await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
-      final before = app.tasks.getTaskCalls;
+      final before = app.errands.getCalls;
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(app.tasks.getTaskCalls, greaterThan(before));
+      expect(app.errands.getCalls, greaterThan(before));
     });
 
-    testWidgets('event push refreshes the calendar and open event detail', (
-      tester,
-    ) async {
-      final app = _App();
-      await app.start(tester);
-      app.messaging.opened.add(_eventPush());
-      await tester.pumpAndSettle();
-      final listBefore = app.events.listEventsCalls;
-      final detailBefore = app.events.getEventCalls;
-
-      app.messaging.foreground.add(_eventPush());
-      await tester.pumpAndSettle();
-
-      expect(app.events.getEventCalls, greaterThan(detailBefore));
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      expect(app.events.listEventsCalls, greaterThan(listBefore));
-    });
   });
 
   group('what a foreground push refreshes', () {
-    testWidgets('a task push, the calendar too', (tester) async {
+    testWidgets('an errand push, the calendar too', (tester) async {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
       await tester.tap(find.text('Calendario'));
       await tester.pumpAndSettle();
-      app.store.createTask(
+      app.store.createErrand(
         DemoStore.casaGroupId,
-        CreateTaskRequest(
+        CreateErrandRequest(
           title: 'Sacar la basura',
-          dueDate: formatApiDate(todayInTimeZone('Europe/Madrid')),
+          date: formatApiDate(todayInTimeZone('Europe/Madrid')),
         ),
       );
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(
@@ -717,27 +620,27 @@ void main() {
       );
     });
 
-    for (final type in ['taskAssigned', 'somethingNew']) {
+    for (final type in ['errandAssigned', 'somethingNew']) {
       testWidgets('$type of another group, not this group\'s list', (
         tester,
       ) async {
         final app = _App();
         await app.start(tester);
-        app.store.createTask(
+        app.store.createErrand(
           DemoStore.casaGroupId,
-          const CreateTaskRequest(
+          const CreateErrandRequest(
             title: 'Sacar la basura',
-            dueDate: '2026-11-20',
+            date: '2026-11-20',
           ),
         );
 
         app.messaging.foreground.add(
-          _taskPush('t-1', groupId: DemoStore.playaGroupId, type: type),
+          _errandPush('t-1', groupId: DemoStore.playaGroupId, type: type),
         );
         await tester.pumpAndSettle();
         expect(find.text('Sacar la basura'), findsNothing);
 
-        app.messaging.foreground.add(_taskPush('t-1', type: type));
+        app.messaging.foreground.add(_errandPush('t-1', type: type));
         await tester.pumpAndSettle();
         expect(find.text('Sacar la basura'), findsOneWidget);
       });
@@ -751,83 +654,68 @@ void main() {
         ),
       );
       await app.start(tester);
-      app.tasks.readError = _offline;
+      app.errands.readError = _offline;
 
       app.messaging.foreground.add(
-        _taskPush('t-1', groupId: DemoStore.abuelaGroupId),
+        _errandPush('t-1', groupId: DemoStore.abuelaGroupId),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Lucía te ha asignado\nUna tarea'), findsOneWidget);
+      expect(find.text('Lucía te ha asignado\nUn recado'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
 
   group('tap with the app in the background', () {
-    for (final type in ['taskAssigned', 'taskReminder']) {
-      testWidgets('$type opens the task, over the task list', (tester) async {
+    for (final type in ['errandAssigned', 'errandReminder']) {
+      testWidgets('$type opens the errand, over the errand list', (tester) async {
         final app = _App();
         await app.start(tester);
 
-        app.messaging.opened.add(_taskPush(_boilerId, type: type));
+        app.messaging.opened.add(_errandPush(_boilerId, type: type));
         await tester.pumpAndSettle();
-        expect(_taskScreen(_boiler), findsOneWidget);
+        expect(_errandScreen(_boiler), findsOneWidget);
 
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
-        expect(find.text('Nueva tarea'), findsOneWidget);
+        expect(find.text('Nuevo recado'), findsOneWidget);
       });
     }
 
-    testWidgets('eventReminder opens the event, over the calendar', (
-      tester,
-    ) async {
+    testWidgets('a second errand replaces the one on screen', (tester) async {
       final app = _App();
       await app.start(tester);
 
-      app.messaging.opened.add(_eventPush());
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
-      expect(
-        find.widgetWithText(TextFormField, 'Tutoría de Pablo'),
-        findsOneWidget,
-      );
+      app.messaging.opened.add(_errandPush(_breadId));
+      await tester.pumpAndSettle();
 
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      expect(find.text('Nueva cita'), findsOneWidget);
+      expect(_errandScreen(_bread), findsOneWidget);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
-    testWidgets('a second task replaces the one on screen', (tester) async {
-      final app = _App();
-      await app.start(tester);
-
-      app.messaging.opened.add(_taskPush(_boilerId));
-      await tester.pumpAndSettle();
-      app.messaging.opened.add(_taskPush(_breadId));
-      await tester.pumpAndSettle();
-
-      expect(_taskScreen(_bread), findsOneWidget);
-      expect(_taskScreen(_boiler), findsNothing);
-    });
-
-    testWidgets('a task of another group selects that group first', (
+    testWidgets('an errand of another group selects that group first', (
       tester,
     ) async {
       final app = _App();
-      final task = app.store.createTask(
+      final errand = app.store.createErrand(
         DemoStore.playaGroupId,
-        const CreateTaskRequest(title: 'Regar las plantas'),
+        const CreateErrandRequest(
+          title: 'Regar las plantas',
+          date: '2026-11-30',
+        ),
       );
       await app.start(tester);
       expect(app.groupId, DemoStore.casaGroupId);
 
       app.messaging.opened.add(
-        _taskPush(task.taskId, groupId: DemoStore.playaGroupId),
+        _errandPush(errand.errandId, groupId: DemoStore.playaGroupId),
       );
       await tester.pumpAndSettle();
 
       expect(app.groupId, DemoStore.playaGroupId);
-      expect(_taskScreen('Regar las plantas'), findsOneWidget);
+      expect(_errandScreen('Regar las plantas'), findsOneWidget);
     });
 
     testWidgets('a group joined since the last /api/me is found', (
@@ -838,18 +726,21 @@ void main() {
       final joined = app.store.createGroup(
         const CreateGroupRequest(name: 'Piso', timeZone: 'Europe/Madrid'),
       );
-      final task = app.store.createTask(
+      final errand = app.store.createErrand(
         joined.groupId,
-        const CreateTaskRequest(title: 'Pagar la luz'),
+        const CreateErrandRequest(
+          title: 'Pagar la luz',
+          date: '2026-11-30',
+        ),
       );
 
       app.messaging.opened.add(
-        _taskPush(task.taskId, groupId: joined.groupId),
+        _errandPush(errand.errandId, groupId: joined.groupId),
       );
       await tester.pumpAndSettle();
 
       expect(app.groupId, joined.groupId);
-      expect(_taskScreen('Pagar la luz'), findsOneWidget);
+      expect(_errandScreen('Pagar la luz'), findsOneWidget);
     });
 
     testWidgets('a group the user is no longer in shows the error state', (
@@ -859,7 +750,7 @@ void main() {
       await app.start(tester);
 
       app.messaging.opened.add(
-        _taskPush('t-1', groupId: DemoStore.abuelaGroupId),
+        _errandPush('t-1', groupId: DemoStore.abuelaGroupId),
       );
       await tester.pumpAndSettle();
 
@@ -868,25 +759,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a task that is gone shows the error state', (tester) async {
+    testWidgets('an errand that is gone shows the error state', (tester) async {
       final app = _App();
       await app.start(tester);
 
-      app.messaging.opened.add(_taskPush('gone'));
+      app.messaging.opened.add(_errandPush('gone'));
       await tester.pumpAndSettle();
 
       expect(find.text('Reintentar'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('an event that is gone shows the error state', (tester) async {
-      final app = _App();
-      await app.start(tester);
-
-      app.messaging.opened.add(_eventPush(eventId: 'gone'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Esta cita ya no está'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -898,42 +778,31 @@ void main() {
       app.messaging.opened.add(const PushMessage());
       await tester.pumpAndSettle();
 
-      expect(find.text('Nueva tarea'), findsOneWidget);
+      expect(find.text('Nuevo recado'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
 
   group('tap that starts the app', () {
-    testWidgets('opens the task once the app is ready', (tester) async {
-      final app = _App()..messaging.initialMessage = _taskPush(_boilerId);
+    testWidgets('opens the errand once the app is ready', (tester) async {
+      final app = _App()..messaging.initialMessage = _errandPush(_boilerId);
 
       await app.start(tester);
 
-      expect(_taskScreen(_boiler), findsOneWidget);
-    });
-
-    testWidgets('opens the event once the app is ready', (tester) async {
-      final app = _App()..messaging.initialMessage = _eventPush();
-
-      await app.start(tester);
-
-      expect(
-        find.widgetWithText(TextFormField, 'Tutoría de Pablo'),
-        findsOneWidget,
-      );
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
     testWidgets('waits through the startup error', (tester) async {
       final app = _App()
         ..me.failing = true
-        ..messaging.initialMessage = _taskPush(_boilerId);
+        ..messaging.initialMessage = _errandPush(_boilerId);
       await app.start(tester);
 
       app.me.failing = false;
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
     testWidgets('waits through the onboarding', (tester) async {
@@ -942,7 +811,7 @@ void main() {
           now: DateTime(2026, 11, 28, 12),
           startWithoutGroups: true,
         ),
-      )..messaging.initialMessage = _taskPush(
+      )..messaging.initialMessage = _errandPush(
         _boilerId,
         groupId: DemoStore.abuelaGroupId,
       );
@@ -954,7 +823,7 @@ void main() {
           .acceptInvitation(DemoStore.abuelaInvitationId);
       await tester.pumpAndSettle();
 
-      // In the group now, but the task is not there: the error state.
+      // In the group now, but the errand is not there: the error state.
       expect(app.groupId, DemoStore.abuelaGroupId);
       expect(find.text('Reintentar'), findsOneWidget);
     });
@@ -968,10 +837,10 @@ void main() {
 
         // User A opens a dirty form so the tap waits on the confirmation
         // dialog, then the session expires before confirming.
-        await tester.tap(find.text('Nueva tarea'));
+        await tester.tap(find.text('Nuevo recado'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextFormField).first, 'Borrador');
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pumpAndSettle();
         expect(find.text('¿Descartar los cambios?'), findsOneWidget);
 
@@ -982,8 +851,8 @@ void main() {
         await tester.tap(find.text('Iniciar sesión'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Nueva tarea'), findsOneWidget);
-        expect(_taskScreen(_boiler), findsNothing);
+        expect(find.text('Nuevo recado'), findsOneWidget);
+        expect(_errandScreen(_boiler), findsNothing);
       },
     );
 
@@ -994,7 +863,7 @@ void main() {
         final app = _App()
           ..me.userIdOverride = 'user-a'
           ..me.failing = true
-          ..messaging.initialMessage = _taskPush(_boilerId);
+          ..messaging.initialMessage = _errandPush(_boilerId);
         await app.start(tester);
 
         await app.session.handleSessionExpired();
@@ -1006,8 +875,8 @@ void main() {
         await tester.tap(find.text('Iniciar sesión'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Nueva tarea'), findsOneWidget);
-        expect(_taskScreen(_boiler), findsNothing);
+        expect(find.text('Nuevo recado'), findsOneWidget);
+        expect(_errandScreen(_boiler), findsNothing);
       },
     );
 
@@ -1021,22 +890,22 @@ void main() {
         await app.session.signOut();
         await tester.pumpAndSettle();
 
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pumpAndSettle();
 
         app.me.userIdOverride = 'user-b';
         await tester.tap(find.text('Iniciar sesión'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Nueva tarea'), findsOneWidget);
-        expect(_taskScreen(_boiler), findsNothing);
+        expect(find.text('Nuevo recado'), findsOneWidget);
+        expect(_errandScreen(_boiler), findsNothing);
       },
     );
 
     testWidgets('is not replayed after signing out', (tester) async {
       final app = _App()
         ..me.failing = true
-        ..messaging.initialMessage = _taskPush(_boilerId);
+        ..messaging.initialMessage = _errandPush(_boilerId);
       await app.start(tester);
 
       await app.session.signOut();
@@ -1045,13 +914,13 @@ void main() {
       await tester.tap(find.text('Iniciar sesión'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Nueva tarea'), findsOneWidget);
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(find.text('Nuevo recado'), findsOneWidget);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
     testWidgets('an opened notification is not opened again after signing '
         'in again', (tester) async {
-      final app = _App()..messaging.initialMessage = _taskPush(_boilerId);
+      final app = _App()..messaging.initialMessage = _errandPush(_boilerId);
       await app.start(tester);
 
       await app.session.signOut();
@@ -1059,7 +928,7 @@ void main() {
       await tester.tap(find.text('Iniciar sesión'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Nueva tarea'), findsOneWidget);
+      expect(find.text('Nuevo recado'), findsOneWidget);
     });
 
     testWidgets(
@@ -1073,7 +942,7 @@ void main() {
         app.me.gate = gate;
         // Group not in cached /api/me triggers a refresh inside _open.
         app.messaging.opened.add(
-          _taskPush(_boilerId, groupId: DemoStore.abuelaGroupId),
+          _errandPush(_boilerId, groupId: DemoStore.abuelaGroupId),
         );
         await tester.pump();
         await tester.pump();
@@ -1089,7 +958,7 @@ void main() {
         gate.complete();
         await tester.pumpAndSettle();
 
-        expect(find.text('Nueva tarea'), findsOneWidget);
+        expect(find.text('Nuevo recado'), findsOneWidget);
         expect(find.text('Reintentar'), findsNothing);
       },
     );
@@ -1098,26 +967,26 @@ void main() {
   group('a tap replayed after the process died', () {
     testWidgets('is ignored when it had started the app', (tester) async {
       final app = _App();
-      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      app.messaging.initialMessage = _errandPush(_boilerId, id: 'm-1');
       await app.start(tester);
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
 
-      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      app.messaging.initialMessage = _errandPush(_boilerId, id: 'm-1');
       await app.start(tester);
 
-      expect(find.text('Nueva tarea'), findsOneWidget);
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(find.text('Nuevo recado'), findsOneWidget);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
     testWidgets('opens the first time even if it can not be remembered', (
       tester,
     ) async {
       final app = _App()..pushStore.tapError = StateError('keystore');
-      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      app.messaging.initialMessage = _errandPush(_boilerId, id: 'm-1');
 
       await app.start(tester);
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
     testWidgets('opens in the background even if it can not be remembered', (
@@ -1126,10 +995,10 @@ void main() {
       final app = _App()..pushStore.tapError = StateError('keystore');
       await app.start(tester);
 
-      app.messaging.opened.add(_taskPush(_boilerId, id: 'm-1'));
+      app.messaging.opened.add(_errandPush(_boilerId, id: 'm-1'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -1138,18 +1007,18 @@ void main() {
     ) async {
       final app = _App();
       await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId, id: 'm-1'));
+      app.messaging.opened.add(_errandPush(_boilerId, id: 'm-1'));
       await tester.pumpAndSettle();
 
-      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      app.messaging.initialMessage = _errandPush(_boilerId, id: 'm-1');
       await app.start(tester);
 
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
     testWidgets('is ignored for the next user too', (tester) async {
       final app = _App()..me.userIdOverride = 'user-a';
-      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      app.messaging.initialMessage = _errandPush(_boilerId, id: 'm-1');
       await app.start(tester);
       await app.session.signOut();
       await tester.pumpAndSettle();
@@ -1157,36 +1026,36 @@ void main() {
       await tester.tap(find.text('Iniciar sesión'));
       await tester.pumpAndSettle();
 
-      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      app.messaging.initialMessage = _errandPush(_boilerId, id: 'm-1');
       await app.start(tester);
 
-      expect(find.text('Nueva tarea'), findsOneWidget);
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(find.text('Nuevo recado'), findsOneWidget);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
     testWidgets('a new one opens', (tester) async {
       final app = _App();
-      app.messaging.initialMessage = _taskPush(_boilerId, id: 'm-1');
+      app.messaging.initialMessage = _errandPush(_boilerId, id: 'm-1');
       await app.start(tester);
 
-      app.messaging.initialMessage = _taskPush(_breadId, id: 'm-2');
+      app.messaging.initialMessage = _errandPush(_breadId, id: 'm-2');
       await app.start(tester);
 
-      expect(_taskScreen(_bread), findsOneWidget);
+      expect(_errandScreen(_bread), findsOneWidget);
     });
   });
 
   group('a session that could not be read', () {
     testWidgets('drops the tap that started the app', (tester) async {
-      final app = _App()..messaging.initialMessage = _taskPush(_boilerId);
+      final app = _App()..messaging.initialMessage = _errandPush(_boilerId);
       app.auth.readError = StateError('keystore');
       await app.start(tester);
 
       await tester.tap(find.text('Iniciar sesión'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Nueva tarea'), findsOneWidget);
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(find.text('Nuevo recado'), findsOneWidget);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
     testWidgets('drops a tap that came before it failed', (tester) async {
@@ -1194,7 +1063,7 @@ void main() {
       final gate = app.auth.readGate = Completer<void>();
       app.auth.readError = StateError('keystore');
       await app.start(tester, settle: false);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pump();
       gate.complete();
       await tester.pumpAndSettle();
@@ -1202,20 +1071,20 @@ void main() {
       await tester.tap(find.text('Iniciar sesión'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
     testWidgets('drops a tap on the sign-in screen', (tester) async {
       final app = _App();
       app.auth.readError = StateError('keystore');
       await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pump();
 
       await tester.tap(find.text('Iniciar sesión'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
     testWidgets('takes away what was left of it when signing in', (
@@ -1248,7 +1117,7 @@ void main() {
       app.container.invalidate(authStateProvider);
       await tester.pumpAndSettle();
 
-      expect(find.text('Nueva tarea'), findsOneWidget);
+      expect(find.text('Nuevo recado'), findsOneWidget);
       expect(app.messaging.tray, ['mine']);
       expect(app.messaging.native, ['register']);
     });
@@ -1256,7 +1125,7 @@ void main() {
     testWidgets('a tap still being read when nobody was signed in is not for '
         'whoever signs in', (tester) async {
       final app = _App(signedIn: false);
-      app.messaging.initialMessage = _taskPush(_boilerId);
+      app.messaging.initialMessage = _errandPush(_boilerId);
       final gate = app.messaging.initialMessageGate = Completer<void>();
       await app.start(tester);
       await tester.tap(find.text('Iniciar sesión'));
@@ -1265,53 +1134,37 @@ void main() {
       gate.complete();
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(_errandScreen(_boiler), findsNothing);
     });
   });
 
   group('the screen is already open', () {
     for (final tap in [true, false]) {
-      testWidgets('an untouched task shows the new data after a '
+      testWidgets('an untouched errand shows the new data after a '
           '${tap ? 'tap' : 'foreground push'}', (tester) async {
         final app = _App();
         await app.start(tester);
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pumpAndSettle();
-        app.renameTask('Título nuevo');
+        app.renameErrand('Título nuevo');
 
         (tap ? app.messaging.opened : app.messaging.foreground).add(
-          _taskPush(_boilerId),
+          _errandPush(_boilerId),
         );
         await tester.pumpAndSettle();
 
-        expect(_taskScreen('Título nuevo'), findsOneWidget);
+        expect(_errandScreen('Título nuevo'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
 
-      testWidgets('an untouched event shows the new data after a '
-          '${tap ? 'tap' : 'foreground push'}', (tester) async {
-        final app = _App();
-        await app.start(tester);
-        app.messaging.opened.add(_eventPush());
-        await tester.pumpAndSettle();
-        app.renameEvent('Título nuevo');
-
-        (tap ? app.messaging.opened : app.messaging.foreground).add(
-          _eventPush(),
-        );
-        await tester.pumpAndSettle();
-
-        expect(_taskScreen('Título nuevo'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      });
     }
 
-    testWidgets('a foreground push keeps the cursor of an untouched task', (
+    testWidgets('a foreground push keeps the cursor of an untouched errand', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.showKeyboard(find.byType(EditableText).first);
       final controller = tester
@@ -1321,7 +1174,7 @@ void main() {
       controller.selection = inTheMiddle;
       await tester.pump();
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(controller.selection, inTheMiddle);
@@ -1334,9 +1187,9 @@ void main() {
       await app.start(tester);
       await tester.tap(find.text(_boiler));
       await tester.pumpAndSettle();
-      await tester.enterText(_taskScreen(_boiler), '$_boiler ');
+      await tester.enterText(_errandScreen(_boiler), '$_boiler ');
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(
@@ -1345,101 +1198,85 @@ void main() {
       );
     });
 
-    testWidgets('a foreground push that renames the task keeps the cursor', (
+    testWidgets('a foreground push that renames the errand keeps the cursor', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
       await tester.tap(find.text(_boiler));
       await tester.pumpAndSettle();
-      await tester.tap(_taskScreen(_boiler));
+      await tester.tap(_errandScreen(_boiler));
       await tester.pump();
       final title = tester
           .widget<EditableText>(find.byType(EditableText).first)
           .controller;
       title.selection = const TextSelection.collapsed(offset: 3);
 
-      app.renameTask('Otra');
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.renameErrand('Otra');
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       expect(title.text, 'Otra');
       expect(title.selection.baseOffset, 3);
 
-      app.renameTask('Ya');
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.renameErrand('Ya');
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       expect(title.text, 'Ya');
       expect(title.selection.baseOffset, 2);
     });
 
-    testWidgets('«Descartar» drops the errors of that same task too', (
+    testWidgets('«Descartar» drops the errors of that same errand too', (
       tester,
     ) async {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
-      await tester.enterText(_taskScreen(_boiler), '');
+      await tester.enterText(_errandScreen(_boiler), '');
       await _tapSave(tester, 'Guardar cambios');
       await tester.pump();
-      expect(find.text('Escribe un título para la tarea.'), findsOneWidget);
+      expect(find.text('Escribe un título para el recado.'), findsOneWidget);
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Descartar'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
-      expect(find.text('Escribe un título para la tarea.'), findsNothing);
+      expect(_errandScreen(_boiler), findsOneWidget);
+      expect(find.text('Escribe un título para el recado.'), findsNothing);
     });
 
-    testWidgets('a foreground push keeps the draft of a task', (tester) async {
+    testWidgets('a foreground push keeps the draft of an errand', (tester) async {
       final app = _App();
       await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
-      app.renameTask('Título nuevo');
+      app.renameErrand('Título nuevo');
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen('Mi borrador'), findsOneWidget);
+      expect(_errandScreen('Mi borrador'), findsOneWidget);
     });
 
-    testWidgets('a foreground push keeps the draft of an event', (
+    testWidgets('«Descartar» drops the draft of that same errand', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
-      app.messaging.opened.add(_eventPush());
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
-      app.renameEvent('Título nuevo');
+      app.renameErrand('Título nuevo');
 
-      app.messaging.foreground.add(_eventPush());
-      await tester.pumpAndSettle();
-
-      expect(_taskScreen('Mi borrador'), findsOneWidget);
-    });
-
-    testWidgets('«Descartar» drops the draft of that same task', (
-      tester,
-    ) async {
-      final app = _App();
-      await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
-      app.renameTask('Título nuevo');
-
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Descartar'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen('Título nuevo'), findsOneWidget);
+      expect(_errandScreen('Título nuevo'), findsOneWidget);
     });
 
     testWidgets('«Descartar» drops the draft even if the refresh fails', (
@@ -1447,53 +1284,53 @@ void main() {
     ) async {
       final app = _App();
       await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
-      app.tasks.readError = const ApiException(message: 'Sin conexión.');
+      app.errands.readError = const ApiException(message: 'Sin conexión.');
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Descartar'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
-    testWidgets('a refresh that fails keeps the task being edited', (
+    testWidgets('a refresh that fails keeps the errand being edited', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, 'Mi borrador');
-      app.tasks.readError = const ApiException(message: 'Sin conexión.');
+      app.errands.readError = const ApiException(message: 'Sin conexión.');
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen('Mi borrador'), findsOneWidget);
+      expect(_errandScreen('Mi borrador'), findsOneWidget);
     });
 
-    testWidgets('a refresh that fails keeps the task list', (tester) async {
+    testWidgets('a refresh that fails keeps the errand list', (tester) async {
       final app = _App();
       await app.start(tester);
-      app.tasks.readError = const ApiException(message: 'Sin conexión.');
+      app.errands.readError = const ApiException(message: 'Sin conexión.');
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(find.text(_boiler), findsOneWidget);
       expect(find.text('Algo ha salido mal'), findsNothing);
     });
 
-    testWidgets('pull to refresh keeps the task list and tells the error', (
+    testWidgets('pull to refresh keeps the errand list and tells the error', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
-      app.tasks.readError = const ApiException(message: 'Sin conexión.');
+      app.errands.readError = const ApiException(message: 'Sin conexión.');
 
       await tester.fling(find.text(_boiler), const Offset(0, 400), 1000);
       await tester.pumpAndSettle();
@@ -1508,9 +1345,9 @@ void main() {
       await app.start(tester);
       await tester.tap(find.text('Calendario'));
       await tester.pumpAndSettle();
-      app.events.readError = const ApiException(message: 'Sin conexión.');
+      app.errands.readError = const ApiException(message: 'Sin conexión.');
 
-      app.messaging.foreground.add(_eventPush());
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(find.text('No se ha podido cargar el calendario'), findsNothing);
@@ -1538,43 +1375,43 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null),
     );
 
-    testWidgets('a task says so, and comes back with "Reintentar"', (
+    testWidgets('an errand says so, and comes back with "Reintentar"', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
       await tester.tap(find.text(_boiler));
       await tester.pumpAndSettle();
-      app.tasks.readError = notFound;
+      app.errands.readError = notFound;
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
-      expect(find.text('Esta tarea ya no está'), findsOneWidget);
+      expect(find.text('Este recado ya no está'), findsOneWidget);
       expect(find.byType(TextFormField), findsNothing);
-      expect(find.byTooltip('Eliminar tarea'), findsNothing);
+      expect(find.byTooltip('Eliminar recado'), findsNothing);
       expect(find.text('Copiar'), findsNothing);
 
-      app.tasks.readError = null;
+      app.errands.readError = null;
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
-    testWidgets('a task of a group the user left says so', (tester) async {
+    testWidgets('an errand of a group the user left says so', (tester) async {
       final app = _App();
       await app.start(tester);
       await tester.tap(find.text(_boiler));
       await tester.pumpAndSettle();
-      app.tasks.readError = notFound;
+      app.errands.readError = notFound;
       app.me.leftGroupId = DemoStore.casaGroupId;
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(find.text('Esta tarea ya no está'), findsOneWidget);
+      expect(find.text('Este recado ya no está'), findsOneWidget);
     });
 
-    testWidgets('a task with a draft lets it be copied', (tester) async {
+    testWidgets('an errand with a draft lets it be copied', (tester) async {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
@@ -1582,11 +1419,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, 'Mi título');
       await tester.enterText(find.byType(TextFormField).at(1), 'Mis notas');
-      app.tasks.readError = notFound;
+      app.errands.readError = notFound;
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
-      expect(find.text('Esta tarea ya no está'), findsOneWidget);
+      expect(find.text('Este recado ya no está'), findsOneWidget);
       expect(find.textContaining('Mis notas'), findsOneWidget);
 
       await tester.tap(find.text('Copiar'));
@@ -1596,55 +1433,24 @@ void main() {
       await tester.pumpAndSettle();
 
       // A tap still asks: it is the only copy.
-      app.messaging.opened.add(_taskPush(_breadId));
+      app.messaging.opened.add(_errandPush(_breadId));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
     });
 
-    testWidgets('an event says so', (tester) async {
-      usePhoneScreen(tester);
-      final app = _App();
-      await app.start(tester);
-      await _forms['an event']!(tester);
-      app.events.readError = notFound;
-
-      app.messaging.foreground.add(_eventPush());
-      await tester.pumpAndSettle();
-
-      expect(find.text('Esta cita ya no está'), findsOneWidget);
-      expect(find.byType(TextFormField), findsNothing);
-      expect(find.byTooltip('Borrar cita'), findsNothing);
-      expect(find.text('Copiar'), findsNothing);
-    });
-
-    testWidgets('an event with a draft lets it be copied', (tester) async {
-      usePhoneScreen(tester);
-      final app = _App();
-      await app.start(tester);
-      await _forms['an event']!(tester);
-      await tester.enterText(find.byType(TextFormField).first, 'Mi cita');
-      app.events.readError = notFound;
-
-      app.messaging.foreground.add(_eventPush());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Copiar'));
-      await tester.pumpAndSettle();
-
-      expect(copied, contains('Mi cita'));
-    });
   });
 
   group('a save whose refresh fails', () {
     const notice = 'Puede que falten los últimos cambios.';
 
-    testWidgets('a new task: says so until "Reintentar" works', (tester) async {
+    testWidgets('a new errand: says so until "Reintentar" works', (tester) async {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
-      await _openNewTask(tester);
+      await _openNewErrand(tester);
       await tester.enterText(find.byType(TextFormField).first, 'Regar');
-      app.tasks.readError = _offline;
-      await _tapSave(tester, 'Crear tarea');
+      app.errands.readError = _offline;
+      await _tapSave(tester, 'Crear recado');
       await tester.pumpAndSettle();
       expect(find.text('Regar'), findsNothing);
       expect(find.text(notice), findsOneWidget);
@@ -1653,7 +1459,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(notice), findsOneWidget);
 
-      app.tasks.readError = null;
+      app.errands.readError = null;
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
       expect(find.text(notice), findsNothing);
@@ -1665,14 +1471,14 @@ void main() {
       expect(find.text('Regar'), findsOneWidget);
     });
 
-    testWidgets('a deleted task: says so', (tester) async {
+    testWidgets('a deleted errand: says so', (tester) async {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
       await tester.tap(find.text(_bread));
       await tester.pumpAndSettle();
-      app.tasks.readError = _offline;
-      await tester.tap(find.byTooltip('Eliminar tarea'));
+      app.errands.readError = _offline;
+      await tester.tap(find.byTooltip('Eliminar recado'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Eliminar'));
       await tester.pumpAndSettle();
@@ -1680,25 +1486,25 @@ void main() {
       expect(find.text(notice), findsOneWidget);
     });
 
-    testWidgets('a task: completing another one does not take it away', (
+    testWidgets('an errand: completing another one does not take it away', (
       tester,
     ) async {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
-      app.tasks.readError = _offline;
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.errands.readError = _offline;
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       expect(find.text(notice), findsOneWidget);
 
       await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Tarea completada.'), findsOneWidget);
+      expect(find.text('Recado hecho.'), findsOneWidget);
       expect(find.text(notice), findsOneWidget);
     });
 
-    testWidgets('a new event: says so until "Reintentar" works', (
+    testWidgets('a new errand from the calendar: says so until "Reintentar" works', (
       tester,
     ) async {
       usePhoneScreen(tester);
@@ -1706,35 +1512,22 @@ void main() {
       await app.start(tester);
       await tester.tap(find.text('Calendario'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Nueva cita'));
+      await tester.tap(find.text('Nuevo recado'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, 'Dentista');
-      app.events.readError = _offline;
-      await _tapSave(tester, 'Guardar cita');
+      app.errands.readError = _offline;
+      await _tapSave(tester, 'Crear recado');
       await tester.pumpAndSettle();
       expect(find.text('Dentista'), findsNothing);
       expect(find.text(notice), findsOneWidget);
 
-      app.events.readError = null;
+      app.errands.readError = null;
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
       expect(find.text('Dentista'), findsOneWidget);
       expect(find.text(notice), findsNothing);
     });
 
-    testWidgets('a deleted event: says so', (tester) async {
-      usePhoneScreen(tester);
-      final app = _App();
-      await app.start(tester);
-      await _forms['an event']!(tester);
-      app.events.readError = _offline;
-      await tester.tap(find.byTooltip('Borrar cita'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Borrar'));
-      await tester.pumpAndSettle();
-
-      expect(find.text(notice), findsOneWidget);
-    });
   });
 
   group('the calendar of a group the user is no longer in', () {
@@ -1745,7 +1538,7 @@ void main() {
       await tester.tap(find.text('Calendario'));
       await tester.pumpAndSettle();
       expect(find.text('Casa'), findsOneWidget);
-      app.events.readError = const ApiException(
+      app.errands.readError = const ApiException(
         statusCode: 404,
         message: 'No está.',
       );
@@ -1756,7 +1549,7 @@ void main() {
     testWidgets('opens another group after a push', (tester) async {
       final app = await openCalendar(tester);
 
-      app.messaging.foreground.add(_eventPush());
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(find.text('Casa'), findsNothing);
@@ -1782,7 +1575,7 @@ void main() {
       await app.start(tester);
       await tester.tap(find.text('Calendario'));
       await tester.pumpAndSettle();
-      app.events.readError = _offline;
+      app.errands.readError = _offline;
 
       await tester.fling(find.text('L').first, const Offset(0, 400), 1000);
       await tester.pumpAndSettle();
@@ -1812,10 +1605,10 @@ void main() {
       await app.start(tester);
       await eraseADay(tester);
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
       expect(app.shifts.painted.single.single.shiftTypeId, isNull);
     });
 
@@ -1828,10 +1621,10 @@ void main() {
       expect(find.text('Reintentar'), findsOneWidget);
       app.shifts.failPaintWith = null;
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
       expect(app.shifts.painted, hasLength(2));
       expect(app.shifts.painted.last, app.shifts.painted.first);
       expect(find.textContaining('No se han guardado'), findsNothing);
@@ -1843,10 +1636,10 @@ void main() {
       app.shifts.failPaintWith = const ApiException(message: 'Sin conexión.');
       await eraseADay(tester);
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
       expect(
         find.text('No se han guardado los últimos días. Sin conexión.'),
         findsOneWidget,
@@ -1926,8 +1719,8 @@ void main() {
 
   group('tapping save twice before the first answers', () {
     for (final MapEntry(key: name, value: label) in {
-      'a new task': 'Crear tarea',
-      'a new event': 'Guardar cita',
+      'a new errand': 'Crear recado',
+      'a new errand from the calendar': 'Crear recado',
       'a new shift type': 'Crear turno',
     }.entries) {
       testWidgets('$name is saved once', (tester) async {
@@ -1943,8 +1736,8 @@ void main() {
         await tester.ensureVisible(find.text(label));
         await tester.pumpAndSettle();
 
-        final gate = app.tasks.saveGate = app.events.saveGate =
-            app.shifts.typeGate = Completer<void>();
+        final gate = app.errands.saveGate = app.shifts.typeGate =
+            Completer<void>();
         await tester.tap(find.text(label));
         await tester.tap(find.text(label));
         gate.complete();
@@ -1963,15 +1756,15 @@ void main() {
         await app.start(tester);
         final gate = await startSaving(tester, app);
 
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pump(const Duration(seconds: 1));
-        expect(_taskScreen('Borrador'), findsOneWidget);
+        expect(_errandScreen('Borrador'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
 
         gate.complete();
         await tester.pumpAndSettle();
-        expect(_taskScreen(_boiler), findsOneWidget);
-        expect(_taskScreen('Borrador'), findsNothing);
+        expect(_errandScreen(_boiler), findsOneWidget);
+        expect(_errandScreen('Borrador'), findsNothing);
         expect(find.byType(AlertDialog), findsNothing);
         expect(tester.takeException(), isNull);
       });
@@ -1982,15 +1775,15 @@ void main() {
         await app.start(tester);
         final gate = await startSaving(tester, app, error: _offline);
 
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pump();
         gate.complete();
         await tester.pumpAndSettle();
 
-        expect(_taskScreen('Borrador'), findsOneWidget);
+        expect(_errandScreen('Borrador'), findsOneWidget);
         expect(find.text('Sin conexión.'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
-        expect(_taskScreen(_boiler), findsNothing);
+        expect(_errandScreen(_boiler), findsNothing);
       });
 
       testWidgets('$name, just saved, does not ask while the form closes', (
@@ -2003,13 +1796,13 @@ void main() {
         gate.complete();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
-        expect(_taskScreen('Borrador'), findsOneWidget);
+        expect(_errandScreen('Borrador'), findsOneWidget);
 
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pumpAndSettle();
 
         expect(find.byType(AlertDialog), findsNothing);
-        expect(_taskScreen(_boiler), findsOneWidget);
+        expect(_errandScreen(_boiler), findsOneWidget);
       });
 
       testWidgets('$name, left with the back button meanwhile, opens it even '
@@ -2018,18 +1811,18 @@ void main() {
         final app = _App();
         await app.start(tester);
         final gate = await startSaving(tester, app, error: _offline);
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pump();
         await tester.tap(find.byType(BackButton));
         // The button shows a spinner: there is nothing to settle on.
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
-        expect(_taskScreen('Borrador'), findsNothing);
+        expect(_errandScreen('Borrador'), findsNothing);
 
         gate.complete();
         await tester.pumpAndSettle();
 
-        expect(_taskScreen(_boiler), findsOneWidget);
+        expect(_errandScreen(_boiler), findsOneWidget);
       });
 
       testWidgets('$name, left with the back button meanwhile, closes nothing '
@@ -2047,9 +1840,8 @@ void main() {
 
         expect(
           find.text(switch (name) {
-            'a new event' => 'Nueva cita',
             'a new shift type' => 'Nuevo turno',
-            _ => 'Nueva tarea',
+            _ => 'Nuevo recado',
           }),
           findsOneWidget,
         );
@@ -2063,16 +1855,16 @@ void main() {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
-      final gate = await _saves['a new task']!(tester, app, error: _offline);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      final gate = await _saves['a new errand']!(tester, app, error: _offline);
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pump();
-      app.messaging.opened.add(_taskPush(_breadId));
+      app.messaging.opened.add(_errandPush(_breadId));
       await tester.pump();
 
       gate.complete();
       await tester.pumpAndSettle();
 
-      expect(_taskScreen('Borrador'), findsOneWidget);
+      expect(_errandScreen('Borrador'), findsOneWidget);
       expect(find.text('Sin conexión.'), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
     });
@@ -2095,13 +1887,13 @@ void main() {
       app.container.invalidate(currentGroupProvider);
       await _tapSave(tester, 'Crear turno');
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pump();
       loading.complete();
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsNothing);
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
     testWidgets('is dropped if the session ends meanwhile, also for who signs '
@@ -2109,8 +1901,8 @@ void main() {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
-      final gate = await _saves['a new task']!(tester, app);
-      app.messaging.opened.add(_taskPush(_boilerId));
+      final gate = await _saves['a new errand']!(tester, app);
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pump();
 
       await app.session.handleSessionExpired();
@@ -2120,44 +1912,29 @@ void main() {
       gate.complete();
       await tester.pumpAndSettle();
 
-      expect(find.text('Nueva tarea'), findsOneWidget);
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(find.text('Nuevo recado'), findsOneWidget);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
-    testWidgets('an event opens over the calendar once saved', (tester) async {
-      usePhoneScreen(tester);
-      final app = _App();
-      await app.start(tester);
-      final gate = await _saves['a new task']!(tester, app);
-
-      app.messaging.opened.add(_eventPush());
-      await tester.pump();
-      gate.complete();
-      await tester.pumpAndSettle();
-
-      expect(_taskScreen('Tutoría de Pablo'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a task being deleted opens it once deleted', (tester) async {
+    testWidgets('an errand being deleted opens it once deleted', (tester) async {
       usePhoneScreen(tester);
       final app = _App();
       await app.start(tester);
       await tester.tap(find.text(_bread));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Eliminar tarea'));
+      await tester.tap(find.byTooltip('Eliminar recado'));
       await tester.pumpAndSettle();
-      final gate = app.tasks.saveGate = Completer<void>();
+      final gate = app.errands.saveGate = Completer<void>();
       await tester.tap(find.text('Eliminar'));
       await tester.pump();
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pump(const Duration(seconds: 1));
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(_errandScreen(_boiler), findsNothing);
       gate.complete();
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
     testWidgets('the sharing question of the first shift type is answered by '
@@ -2176,11 +1953,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('¿Compartir tus turnos'), findsOneWidget);
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsNothing);
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -2194,13 +1971,13 @@ void main() {
         await open(tester);
         await tester.enterText(find.byType(TextFormField).first, 'Borrador');
 
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pumpAndSettle();
         expect(find.text('¿Descartar los cambios?'), findsOneWidget);
         await tester.tap(find.text('Descartar'));
         await tester.pumpAndSettle();
 
-        expect(_taskScreen(_boiler), findsOneWidget);
+        expect(_errandScreen(_boiler), findsOneWidget);
       });
 
       testWidgets('untouched, opens a tap at once', (tester) async {
@@ -2210,11 +1987,11 @@ void main() {
         await open(tester);
         expect(find.byType(TextFormField), findsWidgets);
 
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pumpAndSettle();
 
         expect(find.byType(AlertDialog), findsNothing);
-        expect(_taskScreen(_boiler), findsOneWidget);
+        expect(_errandScreen(_boiler), findsOneWidget);
       });
 
       testWidgets('once left with edits, has nothing to ask about', (
@@ -2227,33 +2004,33 @@ void main() {
         await tester.enterText(find.byType(TextFormField).first, 'Borrador');
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
-        expect(_taskScreen('Borrador'), findsNothing);
+        expect(_errandScreen('Borrador'), findsNothing);
 
-        app.messaging.opened.add(_taskPush(_boilerId));
+        app.messaging.opened.add(_errandPush(_boilerId));
         await tester.pumpAndSettle();
 
         expect(find.byType(AlertDialog), findsNothing);
-        expect(_taskScreen(_boiler), findsOneWidget);
+        expect(_errandScreen(_boiler), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     });
   }
 
   group('unsaved changes guard', () {
-    testWidgets('dirty task form asks before navigating; cancelling keeps it', (
+    testWidgets('dirty errand form asks before navigating; cancelling keeps it', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
 
-      await tester.tap(find.text('Nueva tarea'));
+      await tester.tap(find.text('Nuevo recado'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextFormField).first,
         'Sin guardar',
       );
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(find.text('¿Descartar los cambios?'), findsOneWidget);
@@ -2261,23 +2038,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(TextFormField, 'Sin guardar'), findsOneWidget);
-      expect(_taskScreen(_boiler), findsNothing);
+      expect(_errandScreen(_boiler), findsNothing);
     });
 
-    testWidgets('dirty task form navigates when discarding via «Ver»', (
+    testWidgets('dirty errand form navigates when discarding via «Ver»', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
 
-      await tester.tap(find.text('Nueva tarea'));
+      await tester.tap(find.text('Nuevo recado'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextFormField).first,
         'Sin guardar',
       );
 
-      app.messaging.foreground.add(_taskPush(_boilerId));
+      app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ver'));
       await tester.pumpAndSettle();
@@ -2286,23 +2063,23 @@ void main() {
       await tester.tap(find.text('Descartar'));
       await tester.pumpAndSettle();
 
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
-    testWidgets('clean task form opens notification without asking', (
+    testWidgets('clean errand form opens notification without asking', (
       tester,
     ) async {
       final app = _App();
       await app.start(tester);
 
-      await tester.tap(find.text('Nueva tarea'));
+      await tester.tap(find.text('Nuevo recado'));
       await tester.pumpAndSettle();
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(find.text('¿Descartar los cambios?'), findsNothing);
-      expect(_taskScreen(_boiler), findsOneWidget);
+      expect(_errandScreen(_boiler), findsOneWidget);
     });
 
     testWidgets('a second tap while the discard dialog is open does not '
@@ -2310,16 +2087,16 @@ void main() {
       final app = _App();
       await app.start(tester);
 
-      await tester.tap(find.text('Nueva tarea'));
+      await tester.tap(find.text('Nuevo recado'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextFormField).first,
         'Sin guardar',
       );
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
-      app.messaging.opened.add(_taskPush(_breadId));
+      app.messaging.opened.add(_errandPush(_breadId));
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsOneWidget);
@@ -2327,55 +2104,29 @@ void main() {
       await tester.pumpAndSettle();
 
       // After discarding, the form is gone, so the queued second tap opens.
-      expect(_taskScreen(_bread), findsOneWidget);
+      expect(_errandScreen(_bread), findsOneWidget);
     });
 
     testWidgets('a second tap while the discard dialog is open does not ask '
         'again after «Seguir editando»', (tester) async {
       final app = _App();
       await app.start(tester);
-      await _openNewTask(tester);
+      await _openNewErrand(tester);
       await tester.enterText(find.byType(TextFormField).first, 'Sin guardar');
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
-      app.messaging.opened.add(_taskPush(_breadId));
+      app.messaging.opened.add(_errandPush(_breadId));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Seguir editando'));
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsNothing);
-      expect(_taskScreen('Sin guardar'), findsOneWidget);
+      expect(_errandScreen('Sin guardar'), findsOneWidget);
       // A later tap does ask.
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
-    });
-
-    testWidgets('dirty event form asks before navigating', (tester) async {
-      final app = _App();
-      await app.start(tester);
-
-      await tester.tap(find.text('Calendario'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Nueva cita'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(TextFormField).first,
-        'Cita borrador',
-      );
-
-      app.messaging.opened.add(_taskPush(_boilerId));
-      await tester.pumpAndSettle();
-
-      expect(find.text('¿Descartar los cambios?'), findsOneWidget);
-      await tester.tap(find.text('Seguir editando'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.widgetWithText(TextFormField, 'Cita borrador'),
-        findsOneWidget,
-      );
     });
 
     testWidgets('dirty shift type form asks before navigating', (tester) async {
@@ -2392,7 +2143,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, 'Guardia');
 
-      app.messaging.opened.add(_taskPush(_boilerId));
+      app.messaging.opened.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
       expect(find.text('¿Descartar los cambios?'), findsOneWidget);

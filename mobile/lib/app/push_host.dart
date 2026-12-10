@@ -11,10 +11,10 @@ import '../core/push/push_store.dart';
 import '../core/push/push_target.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../features/calendar/data/calendar_providers.dart';
+import '../features/errands/data/errands_providers.dart';
 import '../features/groups/data/groups_repository.dart';
 import '../features/me/data/me_dtos.dart';
 import '../features/me/data/me_repository.dart';
-import '../features/tasks/data/tasks_repository.dart';
 
 /// Screens the router holds the user on until the app is ready for a link.
 const _gateLocations = {'', '/loading', '/sign-in', '/error', '/onboarding'};
@@ -161,18 +161,10 @@ class _PushHostState extends ConsumerState<PushHost> {
     // Only the open group is on screen. Before the app is ready there is none.
     final groupId = ref.read(currentGroupIdProvider);
     if ((message.data['groupId'] ?? groupId) == groupId) {
-      switch (target) {
-        case TaskPushTarget(:final taskId):
-          unawaited(ref.read(tasksListProvider.notifier).refresh());
-          ref.invalidate(taskDetailProvider(taskId));
-          ref.invalidate(calendarMonthProvider);
-        case EventPushTarget(:final groupId, :final eventId):
-          ref.invalidate(calendarMonthProvider);
-          ref.invalidate(
-            eventDetailProvider((groupId: groupId, eventId: eventId)),
-          );
-        case null:
-          unawaited(ref.read(tasksListProvider.notifier).refresh());
+      unawaited(ref.read(errandsListProvider.notifier).refresh());
+      if (target != null) {
+        ref.invalidate(errandDetailProvider(target.errandId));
+        ref.invalidate(calendarMonthProvider);
       }
     }
     final text = [message.title, message.body].nonNulls.join('\n');
@@ -279,18 +271,8 @@ class _PushHostState extends ConsumerState<PushHost> {
       ref.read(selectedGroupIdProvider.notifier).select(target.groupId);
     }
     // Not a member any more: the screen shows its own "not found" state.
-    switch (target) {
-      case TaskPushTarget(:final taskId):
-        ref.invalidate(taskDetailProvider(taskId));
-        widget.router.go(target.location);
-      case EventPushTarget(:final groupId, :final eventId):
-        ref.invalidate(
-          eventDetailProvider((groupId: groupId, eventId: eventId)),
-        );
-        // The event route stands alone: the calendar goes underneath.
-        widget.router.go('/calendar');
-        unawaited(widget.router.push(target.location));
-    }
+    ref.invalidate(errandDetailProvider(target.errandId));
+    widget.router.go(target.location);
   }
 
   @override

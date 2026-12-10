@@ -7,7 +7,7 @@ import '../../../core/api/api_exception.dart';
 import '../../../core/config.dart';
 import '../../../core/demo/demo_store.dart';
 import '../../me/data/me_repository.dart';
-import '../../tasks/data/tasks_repository.dart';
+import '../../errands/data/errands_providers.dart';
 import 'group_dtos.dart';
 
 abstract interface class GroupsRepository {
@@ -297,7 +297,7 @@ class CurrentGroupNotifier extends AsyncNotifier<GroupDetail?> {
       rethrow;
     }
     state = AsyncData(updated);
-    ref.invalidate(tasksListProvider);
+    ref.invalidate(errandsListProvider);
     await _refreshMeOrThrow();
   }
 

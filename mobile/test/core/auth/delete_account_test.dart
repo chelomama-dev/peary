@@ -17,7 +17,7 @@ import 'package:peary/features/calendar/data/calendar_providers.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
 import 'package:peary/features/invitations/data/invitations_repository.dart';
 import 'package:peary/features/me/data/me_repository.dart';
-import 'package:peary/features/tasks/data/tasks_repository.dart';
+import 'package:peary/features/errands/data/errands_providers.dart';
 
 import '../../support/account_api.dart';
 import '../../support/fake_push.dart';
@@ -96,7 +96,7 @@ void main() {
       meProvider,
       currentGroupProvider,
       groupInvitationsProvider,
-      tasksListProvider,
+      errandsListProvider,
       myShiftTypesProvider,
     ]) {
       container.listen(provider, (_, _) {});

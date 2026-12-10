@@ -1,12 +1,12 @@
 import 'package:json_annotation/json_annotation.dart';
 
-import '../../tasks/data/task_dtos.dart';
+import '../../../core/models/user_ref.dart';
 
 part 'attachment_dtos.g.dart';
 
-/// Limits of `docs/api.md`: 10 MB each and 10 per task.
+/// Limits of `docs/api.md`: 10 MB each and 10 per errand.
 const int kAttachmentMaxBytes = 10485760;
-const int kAttachmentMaxPerTask = 10;
+const int kAttachmentMaxPerErrand = 10;
 
 /// The attachment object of `docs/api.md`.
 @JsonSerializable()
@@ -29,7 +29,7 @@ class Attachment {
   /// `image/jpeg`, `image/png`, `image/webp` or `application/pdf`.
   final String contentType;
   final int sizeBytes;
-  final TaskUserRef? uploadedBy;
+  final UserRef? uploadedBy;
   final DateTime uploadedAt;
 
   bool get isImage => contentType.startsWith('image/');

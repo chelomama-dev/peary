@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peary/core/api/api_exception.dart';
-import 'package:peary/features/calendar/data/event_validation.dart';
-import 'package:peary/features/calendar/data/form_errors.dart';
+import 'package:peary/features/errands/data/errand_validation.dart';
+import 'package:peary/core/api/form_errors.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
 import 'package:peary/features/calendar/data/shift_validation.dart';
 
@@ -13,27 +13,6 @@ const _manana = ShiftType(
   startTime: '07:00',
   endTime: '15:00',
 );
-
-EventDraft _draft({
-  String title = 'Tutoría de Pablo',
-  String startDate = '2026-12-03',
-  String? startTime = '17:00',
-  String endDate = '2026-12-03',
-  String? endTime = '17:45',
-  List<String> participantIds = const [],
-  int? reminder,
-  String? location,
-}) =>
-    EventDraft(
-      title: title,
-      startDate: startDate,
-      startTime: startTime,
-      endDate: endDate,
-      endTime: endTime,
-      participantIds: participantIds,
-      reminderMinutesBefore: reminder,
-      location: location,
-    );
 
 void main() {
   group('shift types', () {
@@ -109,107 +88,6 @@ void main() {
     });
   });
 
-  group('events', () {
-    test('the example is valid', () {
-      expect(validateEventDraft(_draft(reminder: 60)), isEmpty);
-    });
-
-    test('title is 1 to 200 characters', () {
-      expect(validateEventDraft(_draft(title: ' ')), contains('title'));
-      expect(validateEventDraft(_draft(title: 'a' * 201)), contains('title'));
-    });
-
-    test('location is up to 200 characters', () {
-      expect(
-        validateEventDraft(_draft(location: 'a' * 201)),
-        contains('location'),
-      );
-    });
-
-    test('start date between 2000 and 2100', () {
-      expect(
-        validateEventDraft(
-          _draft(startDate: '2101-01-01', endDate: '2101-01-01'),
-        ),
-        contains('startDate'),
-      );
-    });
-
-    test('end date is the start date or later, at most 366 days after', () {
-      expect(
-        validateEventDraft(_draft(endDate: '2026-12-02')),
-        contains('endDate'),
-      );
-      expect(
-        validateEventDraft(
-          _draft(startTime: null, endTime: null, endDate: '2027-12-05'),
-        ),
-        contains('endDate'),
-      );
-      expect(
-        validateEventDraft(
-          _draft(startTime: null, endTime: null, endDate: '2026-12-05'),
-        ),
-        isEmpty,
-      );
-    });
-
-    test('times are both or neither, on the missing one', () {
-      expect(
-        validateEventDraft(_draft(endTime: null)).keys,
-        contains('endTime'),
-      );
-      expect(
-        validateEventDraft(_draft(startTime: null)).keys,
-        contains('startTime'),
-      );
-    });
-
-    test('a timed event ends after it starts, also across midnight', () {
-      expect(
-        validateEventDraft(_draft(startTime: '18:00', endTime: '18:00')),
-        contains('endTime'),
-      );
-      expect(
-        validateEventDraft(
-          _draft(startTime: '22:00', endTime: '02:00', endDate: '2026-12-04'),
-        ),
-        isEmpty,
-      );
-    });
-
-    test('participants are members, once each, at most 20', () {
-      expect(
-        validateEventDraft(_draft(participantIds: ['a', 'a'])),
-        contains('participantIds'),
-      );
-      expect(
-        validateEventDraft(
-          _draft(participantIds: [for (var i = 0; i < 21; i++) 'u$i']),
-        ),
-        contains('participantIds'),
-      );
-      expect(
-        validateEventDraft(_draft(participantIds: ['x']), memberIds: {'a'}),
-        contains('participantIds'),
-      );
-    });
-
-    test('a reminder needs a start time and is up to a week', () {
-      expect(
-        validateEventDraft(
-          _draft(startTime: null, endTime: null, reminder: 10),
-        ),
-        contains('reminderMinutesBefore'),
-      );
-      expect(
-        validateEventDraft(_draft(reminder: 10081)),
-        contains('reminderMinutesBefore'),
-      );
-      expect(kEventReminderOptions, [null, 10, 60, 1440]);
-    });
-  });
-
   group('form errors', () {
     test('a 400 names the field in Spanish', () {
       const error = ApiException(
@@ -229,10 +107,10 @@ void main() {
             statusCode: 400,
             message: 'x',
             validationErrors: {
-              'EndTime': ['The event must end after it starts.'],
+              'EndTime': ['The errand must end after it starts.'],
             },
           ),
-          eventFieldErrorEs,
+          errandFieldErrorEs,
         ),
         'Revisa la hora de fin.',
       );

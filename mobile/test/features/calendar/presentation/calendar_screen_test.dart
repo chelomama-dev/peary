@@ -32,15 +32,16 @@ Widget _app(
           builder: (_, _) => CalendarScreen(now: kTestNow, clock: clock),
         ),
         GoRoute(
-          path: '/groups/:groupId/events/:eventId',
+          path: '/errands/new',
           builder: (_, state) => Scaffold(
-            body: Text('cita ${state.pathParameters['eventId']}'),
+            body: Text('nuevo ${state.uri.queryParameters['date']}'),
           ),
         ),
         GoRoute(
-          path: '/tasks/:taskId',
-          builder: (_, state) =>
-              Scaffold(body: Text('tarea ${state.pathParameters['taskId']}')),
+          path: '/errands/:errandId',
+          builder: (_, state) => Scaffold(
+            body: Text('recado ${state.pathParameters['errandId']}'),
+          ),
         ),
       ],
     );
@@ -86,7 +87,7 @@ void main() {
     );
   });
 
-  testWidgets("the agenda shows today's events and tasks", (tester) async {
+  testWidgets("the agenda shows today's errands, whole-day first", (tester) async {
     usePhoneScreen(tester);
     await tester.pumpWidget(_app(store));
     await tester.pumpAndSettle();
@@ -106,6 +107,50 @@ void main() {
           .first,
     );
     expect(find.text('Comprar pan y leche'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Comprar pan y leche')).dy,
+      lessThan(tester.getTopLeft(find.text('Revisión del coche')).dy),
+    );
+  });
+
+  testWidgets('a day shows the category of its errands and how many', (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    // Today has three: the first two categories and "+1".
+    Finder mark(String text) => find.descendant(
+      of: _day('2026-11-29'),
+      matching: find.text(text),
+    );
+    expect(mark('🛒'), findsOneWidget);
+    expect(mark('🚗'), findsOneWidget);
+    expect(mark('+1'), findsOneWidget);
+    expect(
+      tester.getSemantics(_day('2026-11-29')).label,
+      contains('3 recados'),
+    );
+    // Done errands count too: the calendar asks for every status.
+    expect(
+      tester.getSemantics(_day('2026-11-28')).label,
+      contains('recado'),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('"Nuevo recado" starts on the chosen day', (tester) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(_day('2026-11-30'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nuevo recado'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('nuevo 2026-11-30'), findsOneWidget);
   });
 
   testWidgets('only members who share show their shifts, in their colour', (
@@ -189,15 +234,17 @@ void main() {
     expect(find.text('Tutoría de Pablo'), findsOneWidget);
   });
 
-  testWidgets('tapping an event opens it', (tester) async {
+  testWidgets('tapping an errand opens it', (tester) async {
     usePhoneScreen(tester);
     await tester.pumpWidget(_app(store));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Revisión del coche'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Revisión del coche'));
     await tester.pumpAndSettle();
     expect(
-      find.text('cita 8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0db4'),
+      find.text('recado 8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0db4'),
       findsOneWidget,
     );
   });
@@ -228,8 +275,8 @@ void main() {
     await tester.pumpWidget(_app(store));
     await tester.pumpAndSettle();
 
-    // Saturday 5 December: no shifts shared, no events, no tasks.
-    await tester.tap(_day('2026-12-05'));
+    // Sunday 6 December: no shifts shared and no errands.
+    await tester.tap(_day('2026-12-06'));
     await tester.pumpAndSettle();
     expect(find.text('Día tranquilo'), findsOneWidget);
   });

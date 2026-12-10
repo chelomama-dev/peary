@@ -128,7 +128,7 @@ void main() {
       'turnos',
       'grupos en los que solo estás tú',
       'sin tu nombre',
-      'sin asignar',
+      'quedan para todos',
       'más tiempo en el grupo',
     ]) {
       expect(

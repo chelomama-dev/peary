@@ -1,10 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:peary/features/calendar/data/event_dtos.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
-import 'package:peary/features/tasks/data/task_dtos.dart';
+import 'package:peary/core/models/patch_field.dart';
 
 Map<String, dynamic> _roundTrip(Map<String, dynamic> json) =>
     jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
@@ -131,84 +130,6 @@ void main() {
       expect(lucia.typeById(lucia.days.single.shiftTypeId)?.code, 'N');
       expect(shifts.members.last.name, isNull);
       expect(_roundTrip(shifts.toJson()), json);
-    });
-  });
-
-  group('events', () {
-    const example = {
-      'eventId': '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b',
-      'title': 'Tutoría de Pablo',
-      'notes': 'Preguntar por la excursión',
-      'location': 'Colegio',
-      'startDate': '2026-12-03',
-      'startTime': '17:00',
-      'endDate': '2026-12-03',
-      'endTime': '17:45',
-      'participants': [
-        {'userId': '7c2e3d9f-6a1b-4d2f-8b8c-3e4f5a6b7c8d', 'name': 'Lucía'},
-      ],
-      'reminderMinutesBefore': 60,
-      'createdBy': {
-        'userId': '6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c',
-        'name': 'Roberto',
-      },
-      'createdAt': '2026-11-29T18:10:00.000Z',
-      'updatedAt': '2026-11-29T18:10:00.000Z',
-    };
-
-    test('round-trips the docs/api.md example', () {
-      final event = EventItem.fromJson(example);
-      expect(event.isAllDay, isFalse);
-      expect(event.participants.single.displayName, 'Lucía');
-      expect(event.coversDate('2026-12-03'), isTrue);
-      expect(event.coversDate('2026-12-04'), isFalse);
-      expect(_roundTrip(event.toJson()), example);
-    });
-
-    test('an event of a deleted account has no createdBy', () {
-      final json = {...example, 'createdBy': null};
-
-      final event = EventItem.fromJson(json);
-
-      expect(event.createdBy, isNull);
-      expect(_roundTrip(event.toJson()), json);
-    });
-
-    test('create sends the example body', () {
-      const request = CreateEventRequest(
-        title: 'Cena en casa de los abuelos',
-        startDate: '2026-12-24',
-        startTime: '21:00',
-        endDate: '2026-12-24',
-        endTime: '23:59',
-      );
-      expect(request.toJson(), {
-        'title': 'Cena en casa de los abuelos',
-        'notes': null,
-        'location': null,
-        'startDate': '2026-12-24',
-        'startTime': '21:00',
-        'endDate': '2026-12-24',
-        'endTime': '23:59',
-        'participantIds': <String>[],
-        'reminderMinutesBefore': null,
-      });
-    });
-
-    test('update sends only what changes; [] clears participants', () {
-      const request = UpdateEventRequest(
-        startTime: PatchField.value(null),
-        endTime: PatchField.value(null),
-        reminderMinutesBefore: PatchField.value(null),
-        participantIds: [],
-      );
-      expect(request.toJson(), {
-        'startTime': null,
-        'endTime': null,
-        'participantIds': <String>[],
-        'reminderMinutesBefore': null,
-      });
-      expect(const UpdateEventRequest().isEmpty, isTrue);
     });
   });
 
