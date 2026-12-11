@@ -339,8 +339,10 @@ class SecureTokenStorage implements TokenStorage {
 /// - on `invalid_grant` it waits a moment, re-reads the storage and, if the
 ///   refresh token changed meanwhile, uses that session (refreshing once more
 ///   if needed) before giving up;
-/// - a refresh never writes a session back once it was cleared (signed out
-///   in the app);
+/// - a refresh writes its result only over the session it started from (a
+///   compare-and-set on the refresh token): signed out, somebody else signed
+///   in, or refreshed meanwhile, what is stored wins and the result is
+///   dropped. `deletionPending` always comes from the store;
 /// - the background one is built with [mayEndSession] `false`: it never clears
 ///   the session, it only gives up. Ending it is the app's decision.
 class EntraAuthenticator implements Authenticator {
@@ -643,17 +645,29 @@ class EntraAuthenticator implements Authenticator {
     if (generation != _sessionGeneration) {
       return null;
     }
-    // Signed out in the app while this was under way: not written back.
-    if (await _readShared() == null) {
+    // A compare-and-set: written only over the session this refresh started
+    // from. The other isolate may have signed out, signed somebody else in
+    // or refreshed meanwhile; then what is stored wins and this is dropped.
+    final stored = await _readShared();
+    if (generation != _sessionGeneration) {
+      return null;
+    }
+    if (stored == null) {
+      // Signed out in the app while this was under way: not written back.
       _cachedSession = null;
       return null;
     }
-    if (generation != _sessionGeneration) {
-      return null;
+    if (stored.refreshToken != current.refreshToken) {
+      _cachedSession = stored;
+      return stored.isAccessTokenValid(_now(), _expiryLeeway)
+          ? stored.accessToken
+          : null;
     }
     final updated = await _saveTokenResult(
       result,
       previous: current,
+      // Marked meanwhile (deleting the account) or not, the store knows.
+      deletionPending: stored.deletionPending,
       expectedGeneration: generation,
     );
     return updated?.accessToken;
@@ -662,6 +676,7 @@ class EntraAuthenticator implements Authenticator {
   Future<StoredAuthSession?> _saveTokenResult(
     OidcTokenResult result, {
     StoredAuthSession? previous,
+    bool? deletionPending,
     int? expectedGeneration,
   }) async {
     if (expectedGeneration != null &&
@@ -685,7 +700,7 @@ class EntraAuthenticator implements Authenticator {
           ? result.idToken
           : previous?.idToken,
       expiresAtUtc: result.accessTokenExpirationDateTime?.toUtc(),
-      deletionPending: previous?.deletionPending ?? false,
+      deletionPending: deletionPending ?? previous?.deletionPending ?? false,
     );
     if (expectedGeneration == null) {
       _sessionGeneration++;

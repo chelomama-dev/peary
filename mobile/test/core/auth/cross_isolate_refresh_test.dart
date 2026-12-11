@@ -250,6 +250,44 @@ void main() {
     expect(storage.session, isNull);
   });
 
+  test('a refresh never overwrites the session of who signed in meanwhile',
+      () async {
+    final background = isolate(app: false);
+    provider.answerGate = Completer<void>();
+    final token = background.getAccessToken();
+    await Future<void>.delayed(Duration.zero);
+
+    // In the app, A signs out and B signs in while A's refresh is on its way.
+    await isolate(app: true).clearLocalSession();
+    storage.session = StoredAuthSession(
+      accessToken: 'access-b',
+      refreshToken: 'refresh-b',
+      idToken: 'id-b',
+      expiresAtUtc: now.add(const Duration(minutes: 50)),
+    );
+    provider.answerGate!.complete();
+
+    // A's answer is dropped: what is stored is B's, and B's it stays.
+    expect(await token, 'access-b');
+    expect(storage.session?.refreshToken, 'refresh-b');
+    expect(storage.session?.accessToken, 'access-b');
+  });
+
+  test('a refresh keeps a deletion marked while it was under way', () async {
+    final background = isolate(app: false);
+    provider.answerGate = Completer<void>();
+    final token = background.getAccessToken();
+    await Future<void>.delayed(Duration.zero);
+
+    // The app starts deleting the account meanwhile.
+    storage.session = storage.session!.withDeletionPending(true);
+    provider.answerGate!.complete();
+
+    expect(await token, 'access-1');
+    expect(storage.session?.refreshToken, 'refresh-1');
+    expect(storage.session?.deletionPending, isTrue);
+  });
+
   test('no refresh token: the background gives up without clearing',
       () async {
     storage.session = StoredAuthSession(
