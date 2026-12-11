@@ -59,7 +59,7 @@ internal sealed partial class AzureMapsTiles(
 
         var path = string.Create(
             CultureInfo.InvariantCulture,
-            $"map/tile?api-version={ApiVersion}&tilesetId={TilesetId}&zoom={zoom}&x={x}&y={y}&tileSize=256");
+            $"map/tile?api-version={ApiVersion}&tilesetId={TilesetId}&zoom={zoom}&x={x}&y={y}&tileSize=256&language=es-ES");
         using var response = await SendAsync(path, cancellationToken);
         var tile = new MapTile(
             await response.Content.ReadAsByteArrayAsync(cancellationToken),

@@ -483,7 +483,7 @@ asks. `202 Accepted` with no body; the app reads `/locations` again a few second
 
 ## Maps (v0.4)
 
-The map tiles come from Azure Maps (Render v2, `microsoft.base.road`) through the API, so no Azure credential
+The map tiles come from Azure Maps (Render v2, `microsoft.base.road`, labels in Spanish) through the API, so no Azure credential
 reaches the app ([ADR 0012](adr/0012-azure-maps-tiles-through-the-api.md)). Both endpoints need a user who belongs
 to at least one group (`403` otherwise) and are rate limited per user (`429` with `Retry-After` when exceeded).
 
@@ -833,3 +833,4 @@ Completing an errand that repeats, or reopening one, assigns nobody: the next er
   tile out of range is a `400` before the group check; `bounds` needs south ≤ north (west may be east of east, across
   the antimeridian); Azure Maps sends each copyright as HTML, and the API returns it as plain text (`©2026 TomTom`).
   The `503` and `429` carry a `detail` in Spanish.
+- 2026-12-11: the map tiles' labels are in Spanish (`es-ES`), as the owner asked.

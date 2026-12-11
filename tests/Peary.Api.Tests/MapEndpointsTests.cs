@@ -29,7 +29,7 @@ public class MapEndpointsTests(PearyApiFactory factory)
 
         var asked = Assert.Single(TileRequests(z, x, y));
         Assert.Equal(
-            $"/map/tile?api-version=2024-04-01&tilesetId=microsoft.base.road&zoom={z}&x={x}&y={y}&tileSize=256",
+            $"/map/tile?api-version=2024-04-01&tilesetId=microsoft.base.road&zoom={z}&x={x}&y={y}&tileSize=256&language=es-ES",
             asked.PathAndQuery);
         Assert.Equal($"Bearer {FakeAzureMaps.Token}", asked.Authorization);
         Assert.Equal(FakeAzureMaps.ClientId, asked.ClientId);
