@@ -12,11 +12,13 @@ import '../../../core/widgets/loading_view.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../groups/presentation/group_switcher.dart';
 import '../../me/data/me_repository.dart';
+import '../data/device_location.dart';
 import '../data/location_dtos.dart';
 import '../data/location_formatting.dart';
 import '../data/location_providers.dart';
 import '../data/location_repository.dart';
 import 'api_tile_provider.dart';
+import 'background_permission_screen.dart';
 import 'device_setup_screen.dart';
 import 'location_sharing.dart';
 
@@ -34,9 +36,21 @@ class MapScreen extends ConsumerStatefulWidget {
 class _MapScreenState extends ConsumerState<MapScreen> {
   bool _refreshing = false;
 
+  /// Once a minute: "hace N min" and the grey after an hour move on their
+  /// own, without anything new from the API.
+  late final Timer _ticker;
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
+    _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+    // Back from Settings, the permission may have changed.
+    _lifecycle = AppLifecycleListener(
+      onResume: () => ref.invalidate(locationAccessProvider),
+    );
     // Opening the map, or another group on it, asks for fresh positions.
     ref.listenManual<String?>(currentGroupIdProvider, (previous, next) {
       if (next == null || next == previous) return;
@@ -44,6 +58,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         if (mounted) unawaited(_refreshNow(quiet: true));
       });
     }, fireImmediately: true);
+  }
+
+  @override
+  void dispose() {
+    _ticker.cancel();
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _refreshNow({bool quiet = false}) async {
@@ -70,6 +91,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final now = ref.watch(mapClockProvider)();
     final myUserId = ref.watch(meProvider).value?.userId;
     final me = group == null ? null : myMembership(group, myUserId);
+    final iShare = me?.sharesLocation ?? false;
+    final access = iShare ? ref.watch(locationAccessProvider).value : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -95,8 +118,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
               child: Card(child: LocationSharingSwitch(group: group)),
             ),
-          if (me != null &&
-              me.sharesLocation &&
+          // With "while in use" it is only sent while Peary is open: that,
+          // not the battery, is why it is old.
+          if (iShare && access == LocationAccess.whileInUse)
+            const _BackgroundPermissionHint()
+          else if (iShare &&
+              access == LocationAccess.always &&
               locations.hasValue &&
               !locations.isLoading &&
               _myPositionIsStale(locations.value, myUserId, now))
@@ -130,8 +157,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 }
 
-/// I share, but my own position is missing or older than an hour: the
-/// background task is probably being stopped by the phone.
+/// I share with "Permitir todo el tiempo", but my own position is older than
+/// an hour: the background task is probably being stopped by the phone. No
+/// position at all is not stale: sharing was just turned on, or the phone
+/// has had no fix to send yet.
 bool _myPositionIsStale(
   GroupLocations? locations,
   String? myUserId,
@@ -143,7 +172,51 @@ bool _myPositionIsStale(
       return isLocationStale(member.capturedAt, now);
     }
   }
-  return true;
+  return false;
+}
+
+/// I share, but only "Mientras se usa la app": my position goes only while
+/// Peary is open.
+class _BackgroundPermissionHint extends ConsumerWidget {
+  const _BackgroundPermissionHint();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+      child: Card(
+        color: scheme.secondaryContainer,
+        child: ListTile(
+          key: const ValueKey('background-permission-hint'),
+          leading: Icon(
+            Icons.share_location_outlined,
+            color: scheme.onSecondaryContainer,
+          ),
+          title: Text(
+            'Solo se envía con Peary abierta',
+            style: TextStyle(color: scheme.onSecondaryContainer),
+          ),
+          subtitle: Text(
+            'Para que se envíe también con la app cerrada, elige «Permitir '
+            'todo el tiempo».',
+            style: TextStyle(color: scheme.onSecondaryContainer),
+          ),
+          trailing: TextButton(
+            onPressed: () async {
+              await Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<LocationAccess>(
+                  builder: (_) => const BackgroundPermissionScreen(),
+                ),
+              );
+              if (context.mounted) ref.invalidate(locationAccessProvider);
+            },
+            child: const Text('Permitir'),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _StaleHint extends StatelessWidget {

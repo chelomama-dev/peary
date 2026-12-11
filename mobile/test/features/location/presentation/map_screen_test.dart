@@ -31,8 +31,10 @@ void main() {
   late DemoStore store;
   late FakeLocationRepository repository;
   late FakeDeviceLocation device;
+  late DateTime clock;
 
   setUp(() {
+    clock = kTestNow;
     store = DemoStore(now: kTestNow);
     repository = FakeLocationRepository();
     device = FakeDeviceLocation(current: LocationAccess.always)
@@ -54,7 +56,7 @@ void main() {
         overrides: [
           locationRepositoryProvider.overrideWithValue(repository),
           deviceLocationProvider.overrideWithValue(device),
-          mapClockProvider.overrideWithValue(() => kTestNow),
+          mapClockProvider.overrideWithValue(() => clock),
           locationRefreshDelayProvider.overrideWithValue(Duration.zero),
         ],
       ),
@@ -176,7 +178,12 @@ void main() {
       DemoStore.casaGroupId,
       const UpdateMembershipRequest(sharesLocation: true),
     );
-    // The API has no position of mine: the phone isn't sending it.
+    // My last position is two hours old: the phone isn't sending it.
+    repository.locations = GroupLocations(
+      members: [
+        _at(DemoStore.currentUserId, 'Roberto', const Duration(hours: 2)),
+      ],
+    );
     await pumpMap(tester);
     await tester.pumpAndSettle();
 
@@ -212,6 +219,83 @@ void main() {
     expect(repository.calls, contains('put'));
     // Read again once both are done, so my own position shows too.
     expect(repository.calls.last, 'get ${DemoStore.casaGroupId}');
+  });
+
+  testWidgets('no battery hint before my first position', (tester) async {
+    store.updateMembership(
+      DemoStore.casaGroupId,
+      const UpdateMembershipRequest(sharesLocation: true),
+    );
+    // Just turned on: the API has nothing of mine yet.
+    await pumpMap(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('stale-location-hint')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('background-permission-hint')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('"while in use": the hint is "Permitir todo el tiempo"', (
+    tester,
+  ) async {
+    store.updateMembership(
+      DemoStore.casaGroupId,
+      const UpdateMembershipRequest(sharesLocation: true),
+    );
+    device.current = LocationAccess.whileInUse;
+    repository.locations = GroupLocations(
+      members: [
+        _at(DemoStore.currentUserId, 'Roberto', const Duration(hours: 2)),
+      ],
+    );
+    await pumpMap(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('stale-location-hint')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('background-permission-hint')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Permitir todo el tiempo'), findsWidgets);
+
+    // Granted in Settings: the hint goes.
+    await tester.tap(find.text('Permitir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Con la app cerrada'), findsOneWidget);
+    await tester.tap(find.text('Abrir ajustes'));
+    await tester.pumpAndSettle();
+    expect(device.current, LocationAccess.always);
+    expect(
+      find.byKey(const ValueKey('background-permission-hint')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('the ages stay current while the map is open', (tester) async {
+    repository.locations = GroupLocations(
+      members: [
+        _at(DemoStore.luciaUserId, 'Lucía', const Duration(minutes: 59)),
+      ],
+    );
+    await pumpMap(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('hace 59 min'), findsNWidgets(2));
+    final scheme = Theme.of(tester.element(find.byType(MapScreen))).colorScheme;
+    CircleAvatar avatar() => tester.widget<CircleAvatar>(
+      find.descendant(
+        of: find.byKey(const ValueKey('member-location-${DemoStore.luciaUserId}')),
+        matching: find.byType(CircleAvatar),
+      ),
+    );
+    expect(avatar().backgroundColor, scheme.primary);
+
+    clock = clock.add(const Duration(minutes: 2));
+    await tester.pump(const Duration(minutes: 1));
+
+    expect(find.text('hace 59 min'), findsNothing);
+    expect(avatar().backgroundColor, scheme.outline);
   });
 
   testWidgets('no hint when my position is fresh', (tester) async {

@@ -167,3 +167,9 @@ final deviceLocationProvider = Provider<DeviceLocation>((ref) {
   if (ref.watch(appConfigProvider).demoMode) return DemoDeviceLocation();
   return const GeolocatorDeviceLocation();
 });
+
+/// The location permission there is now, for what the screens show. Read it
+/// again (invalidate it) when it may have changed: back from Settings.
+final locationAccessProvider = FutureProvider.autoDispose<LocationAccess>(
+  (ref) => ref.watch(deviceLocationProvider).access(),
+);
