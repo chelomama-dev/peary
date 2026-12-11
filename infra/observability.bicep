@@ -33,6 +33,9 @@ param apiAppName string
 @description('Resource ID of the Service Bus namespace of the reminders queue (ADR 0005).')
 param serviceBusId string
 
+@description('Resource ID of the Azure Maps account (ADR 0012).')
+param mapsAccountId string
+
 @description('Optional email address for budget and operational alerts. Leave empty to skip Action Group, Budget, and Metric Alerts.')
 param alertEmail string = ''
 
@@ -203,6 +206,42 @@ resource apiFailedRequestsAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = i
           metricNamespace: 'microsoft.insights/components'
           operator: 'GreaterThanOrEqual'
           threshold: 10
+          timeAggregation: 'Count'
+          criterionType: 'StaticThresholdCriterion'
+        }
+      ]
+    }
+    actions: [
+      {
+        actionGroupId: opsActionGroup.id
+      }
+    ]
+  }
+}
+
+// The free tier is 5,000 tile transactions a month, one per 15 tiles: about 75,000 tiles, 2,500 a day
+// (Azure Retail Prices API, 2026-12-11). Warn when a day goes past that pace; the API caches tiles, so it shouldn't.
+resource mapsUsageAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = if (alertsEnabled) {
+  name: '${namePrefix}-maps-usage'
+  location: 'global'
+  properties: {
+    description: 'Triggers when Azure Maps gets more than 2,500 calls in a day, the pace that would exceed the monthly free tier.'
+    severity: 3
+    enabled: true
+    scopes: [
+      mapsAccountId
+    ]
+    evaluationFrequency: 'PT1H'
+    windowSize: 'P1D'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [
+        {
+          name: 'DailyUsage'
+          metricName: 'Usage'
+          metricNamespace: 'Microsoft.Maps/accounts'
+          operator: 'GreaterThan'
+          threshold: 2500
           timeAggregation: 'Count'
           criterionType: 'StaticThresholdCriterion'
         }
