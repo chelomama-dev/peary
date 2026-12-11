@@ -140,3 +140,42 @@ GET {{api}}/api/groups/{{groupId}}/events?from=2026-12-01&to=2026-12-31
 
 # The calendar's tasks: every task due in December, open or done
 GET {{api}}/api/groups/{{groupId}}/tasks?status=all&from=2026-12-01&to=2026-12-31
+
+###
+
+# Location (v0.4). Share my location with the group: nothing is stored until at least one group has it on
+PATCH {{api}}/api/groups/{{groupId}}/membership
+Content-Type: application/json
+
+{ "sharesLocation": true }
+
+###
+
+# My last position (made-up coordinates). "sharing": false means nothing was stored
+PUT {{api}}/api/me/location
+Content-Type: application/json
+
+{ "latitude": 10.5, "longitude": -20.25, "accuracy": 18.5, "capturedAt": "{{$datetime iso8601}}" }
+
+###
+
+GET {{api}}/api/groups/{{groupId}}/locations
+
+###
+
+# Asks the other sharing members' phones for a fresh position (a data-only push; needs Firebase configured)
+POST {{api}}/api/groups/{{groupId}}/locations/refresh
+
+###
+
+DELETE {{api}}/api/me/location
+
+###
+
+# Maps: need AzureMaps:ClientId in user secrets and an `az login` user with the Azure Maps Data Reader role.
+# Without them both answer 503
+GET {{api}}/api/maps/tiles/6/31/24
+
+###
+
+GET {{api}}/api/maps/attribution?zoom=6&bounds=-10,35,5,44
