@@ -16,6 +16,7 @@ import '../../invitations/presentation/pending_invitation_card.dart';
 import '../../me/data/me_dtos.dart';
 import '../../me/data/me_repository.dart';
 import '../../me/presentation/delete_account_action.dart';
+import '../../location/presentation/location_sharing.dart';
 import '../data/group_dtos.dart';
 import '../data/groups_repository.dart';
 import 'group_switcher.dart';
@@ -525,6 +526,8 @@ class _GroupScreenState extends ConsumerState<GroupScreen> {
                   busy: _savingSharing,
                   onChanged: (value) => _setSharesShifts(group, value),
                 ),
+                const SizedBox(height: 24),
+                LocationSharingCard(group: group, meUserId: me?.userId),
                 const SizedBox(height: 24),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(

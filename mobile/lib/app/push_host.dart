@@ -12,6 +12,8 @@ import '../core/push/push_target.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../features/calendar/data/calendar_providers.dart';
 import '../features/errands/data/errands_providers.dart';
+import '../features/location/data/location_providers.dart';
+import '../features/location/data/location_reporter.dart';
 import '../features/groups/data/groups_repository.dart';
 import '../features/me/data/me_dtos.dart';
 import '../features/me/data/me_repository.dart';
@@ -157,6 +159,11 @@ class _PushHostState extends ConsumerState<PushHost> {
 
   void _onForeground(PushMessage message) {
     if (!mounted || _authStatus != AuthStatus.signedIn) return;
+    if (isLocationRequest(message.data)) {
+      // Answered quietly: no snackbar, nothing refreshed on screen.
+      unawaited(ref.read(locationReporterProvider).report());
+      return;
+    }
     final target = PushTarget.fromData(message.data);
     // Only the open group is on screen. Before the app is ready there is none.
     final groupId = ref.read(currentGroupIdProvider);

@@ -7,6 +7,8 @@ import '../../features/attachments/data/attachment_session.dart';
 import '../../features/calendar/data/calendar_providers.dart';
 import '../../features/groups/data/groups_repository.dart';
 import '../../features/invitations/data/invitations_repository.dart';
+import '../../features/location/data/location_providers.dart';
+import '../../features/location/data/location_task_scheduler.dart';
 import '../../features/me/data/me_repository.dart';
 import '../../features/errands/data/errands_providers.dart';
 import '../api/api_client.dart';
@@ -153,6 +155,8 @@ class AuthController extends AsyncNotifier<AuthState> {
     // First, while the token is still valid: stop this user's notifications
     // to this phone and cancel any in-flight attachment transfers. Best effort.
     ref.read(attachmentSessionProvider).end();
+    // My position goes with the session, and the task that sends it stops.
+    await ref.read(locationSignOutProvider).run();
     await ref.read(pushRegistrationProvider).signOut();
     try {
       await authenticator.signOut(idTokenHint: idTokenHint);
@@ -274,6 +278,9 @@ class AuthController extends AsyncNotifier<AuthState> {
       ),
     );
     ref.read(attachmentSessionProvider).end();
+    // Nobody to send a position for. Signing out deleted it already; an
+    // expired session or a deleted account can't call the API.
+    unawaited(ref.read(locationTaskSchedulerProvider).stop());
     ref.read(meProvider.notifier).reset();
     ref.invalidate(selectedGroupIdProvider);
     ref.invalidate(currentGroupIdProvider);
@@ -286,6 +293,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     ref.invalidate(errandDetailProvider, asReload: true);
     ref.invalidate(myShiftTypesProvider, asReload: true);
     ref.invalidate(calendarMonthProvider);
+    ref.invalidate(groupLocationsProvider, asReload: true);
   }
 }
 
