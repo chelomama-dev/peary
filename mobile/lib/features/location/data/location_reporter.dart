@@ -51,9 +51,14 @@ DateTime clampCapturedAt(DateTime capturedAt, DateTime now) {
   return utc.isAfter(nowUtc) ? nowUtc : utc;
 }
 
-/// Whether the background task should be running, from `GET /api/me`.
-bool shouldRunBackgroundTask({required bool sharesWithAnyGroup}) =>
-    sharesWithAnyGroup;
+/// Whether the background task should be running: `GET /api/me` says I
+/// share with some group, and Android lets it read the location with the
+/// app closed. With "while in use" it would only wake up to do nothing.
+bool shouldRunBackgroundTask({
+  required bool sharesWithAnyGroup,
+  required LocationAccess access,
+}) =>
+    sharesWithAnyGroup && canReadLocation(access, inBackground: true);
 
 /// Sends my position once: one fix, one `PUT /api/me/location` (ADR 0011).
 ///

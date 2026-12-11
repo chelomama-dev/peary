@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -82,6 +83,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.location.calls, ['put']);
     expect(app.scheduler.calls, ['start']);
+  });
+
+  testWidgets('"while in use": no task, it sends only with the app open', (
+    tester,
+  ) async {
+    final app = _App()..shareIn(DemoStore.playaGroupId, true);
+    app.device.current = LocationAccess.whileInUse;
+    await app.start(tester);
+
+    expect(app.scheduler.running, isFalse);
+    expect(app.scheduler.calls, isNot(contains('start')));
+    expect(app.location.calls, ['put']);
+
+    // "Permitir todo el tiempo" granted in Settings, then back to Peary.
+    app.device.current = LocationAccess.always;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(app.scheduler.calls.last, 'start');
+  });
+
+  testWidgets('"always" taken away: the task stops when the app comes back', (
+    tester,
+  ) async {
+    final app = _App()..shareIn(DemoStore.playaGroupId, true);
+    await app.start(tester);
+    expect(app.scheduler.calls, ['start']);
+
+    app.device.current = LocationAccess.whileInUse;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(app.scheduler.calls, ['start', 'stop']);
   });
 
   testWidgets('turned off in the last group: the task stops', (tester) async {

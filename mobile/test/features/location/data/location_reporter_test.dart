@@ -72,9 +72,15 @@ void main() {
       expect(clampCapturedAt(earlier, now), earlier);
     });
 
-    test('the task runs while I share with some group', () {
-      expect(shouldRunBackgroundTask(sharesWithAnyGroup: true), isTrue);
-      expect(shouldRunBackgroundTask(sharesWithAnyGroup: false), isFalse);
+    test('the task runs while I share with some group, with "always"', () {
+      bool run(bool shares, LocationAccess access) => shouldRunBackgroundTask(
+        sharesWithAnyGroup: shares,
+        access: access,
+      );
+      expect(run(true, LocationAccess.always), isTrue);
+      expect(run(true, LocationAccess.whileInUse), isFalse);
+      expect(run(true, LocationAccess.denied), isFalse);
+      expect(run(false, LocationAccess.always), isFalse);
     });
   });
 
