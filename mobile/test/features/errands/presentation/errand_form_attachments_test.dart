@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -86,6 +87,8 @@ void main() {
       ..willPick(AttachmentSource.gallery, 'foto-20261129-100000.jpg', 4096);
   });
 
+  Future<Uint8List> Function(Uint8List) processPhoto = (bytes) async => bytes;
+
   Future<void> open(WidgetTester tester) async {
     usePhoneScreen(tester);
     await tester.pumpWidget(
@@ -96,7 +99,9 @@ void main() {
         overrides: [
           attachmentsRepositoryProvider.overrideWithValue(attachments),
           attachmentPickerProvider.overrideWithValue(picker),
-          photoProcessorProvider.overrideWithValue((bytes) async => bytes),
+          photoProcessorProvider.overrideWithValue(
+            (bytes) => processPhoto(bytes),
+          ),
         ],
       ),
     );
@@ -216,5 +221,27 @@ void main() {
 
     expect(find.text('10/10'), findsOneWidget);
     expect(find.text('Añadir'), findsNothing);
+  });
+
+  testWidgets("can't be created while a photo is being prepared", (
+    tester,
+  ) async {
+    final ready = Completer<Uint8List>();
+    processPhoto = (_) => ready.future;
+    await open(tester);
+
+    await scrollAndTap(tester, find.text('Añadir'));
+    await tester.tap(find.text('Elegir foto'));
+    await tester.pump();
+    await tester.pump();
+
+    final button = find.widgetWithText(FilledButton, 'Crear recado');
+    await tester.ensureVisible(button);
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+
+    ready.complete(_bytes('foto.jpg', 4096));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+    expect(find.text('foto-20261129-100000.jpg'), findsOneWidget);
   });
 }

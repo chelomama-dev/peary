@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +14,7 @@ import '../../../core/widgets/unsaved_changes_guard.dart';
 import '../../attachments/data/attachment_dtos.dart';
 import '../../attachments/data/attachment_picker.dart';
 import '../../attachments/data/attachment_preparer.dart';
+import '../../attachments/data/attachment_session.dart';
 import '../../attachments/data/attachments_repository.dart';
 import '../../attachments/data/photo_processor.dart';
 import '../../attachments/presentation/errand_attachments_section.dart';
@@ -290,6 +293,9 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
     // The file being prepared would be lost once the errand is created.
     if (_preparing || !_validate(group, assigneeId)) return;
     final notifier = ref.read(errandsListProvider.notifier);
+    // Read now: if the user leaves while it saves, `ref` can't be used, and
+    // the files must still reach the errand.
+    final upload = _pendingUploader(notifier);
     await save(() async {
       final original = this.original;
       if (original == null) {
@@ -308,7 +314,7 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
             reminder: draft.reminder,
           ),
         );
-        final failed = await _uploadPending(created.errandId);
+        final failed = await upload(created.errandId);
         if (!mounted) return;
         if (failed > 0) {
           _showSnackBar(
@@ -334,24 +340,40 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
     }, onError: _showError);
   }
 
-  /// Uploads [_pending] to the errand just created, one by one. Returns how
-  /// many failed: the errand is there already, so a failure doesn't undo it.
-  Future<int> _uploadPending(String errandId) async {
+  /// Uploads what is in [_pending] now to the errand about to be created,
+  /// one by one, and returns how many failed: the errand is there already, so
+  /// a failure doesn't undo it. It doesn't use `ref` once called, and stops
+  /// when the session ends (sign out).
+  Future<int> Function(String errandId) _pendingUploader(
+    ErrandsListNotifier notifier,
+  ) {
+    final files = _pending;
     final groupId = ref.read(currentGroupIdProvider);
-    if (_pending.isEmpty) return 0;
-    if (groupId == null) return _pending.length;
     final repository = ref.read(attachmentsRepositoryProvider);
-    var failed = 0;
-    for (final file in _pending) {
-      try {
-        await repository.upload(groupId, errandId, file);
-      } catch (_) {
-        failed++;
+    final session = ref.read(attachmentSessionProvider);
+    return (errandId) async {
+      if (files.isEmpty) return 0;
+      if (groupId == null) return files.length;
+      var failed = 0;
+      for (final (index, file) in files.indexed) {
+        final token = session.newToken();
+        try {
+          await repository.upload(groupId, errandId, file, cancelToken: token);
+        } catch (_) {
+          if (token.isCancelled) return files.length - index;
+          failed++;
+        } finally {
+          session.release(token);
+        }
       }
-    }
-    // The list shows how many attachments each errand has.
-    await ref.read(errandsListProvider.notifier).refresh();
-    return failed;
+      try {
+        // The list shows how many attachments each errand has.
+        await notifier.refresh();
+      } catch (_) {
+        // A later refresh shows them.
+      }
+      return failed;
+    };
   }
 
   /// Picks a file for the new errand and keeps it until it is saved.
@@ -385,7 +407,7 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
       if (mounted) _showSnackBar('No se ha podido preparar el archivo.');
     } finally {
       if (mounted) setState(() => _preparing = false);
-      await picked.discard();
+      unawaited(picked.discard().catchError((Object _) {}));
     }
   }
 
@@ -857,7 +879,10 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
               const SizedBox(height: 24),
               if (!isDone)
                 FilledButton(
-                  onPressed: saving ? null : () => _save(group, assigneeId),
+                  // Not while a file is prepared: it would be left out.
+                  onPressed: saving || _preparing
+                      ? null
+                      : () => _save(group, assigneeId),
                   child: saving
                       ? const SizedBox(
                           height: 18,
