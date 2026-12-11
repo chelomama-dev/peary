@@ -277,11 +277,19 @@ abstract interface class TokenStorage {
 class SecureTokenStorage implements TokenStorage {
   const SecureTokenStorage([
     this._storage = const FlutterSecureStorage(),
+    this._clearOnReadError = true,
   ]);
+
+  /// For the background isolate: it must never end the session, not even an
+  /// unreadable one, which the app will deal with when it opens.
+  const SecureTokenStorage.readOnlyOnError([
+    this._storage = const FlutterSecureStorage(),
+  ]) : _clearOnReadError = false;
 
   static const String _sessionKey = 'peary_auth_session_v1';
 
   final FlutterSecureStorage _storage;
+  final bool _clearOnReadError;
 
   @override
   Future<StoredAuthSession?> read() async {
@@ -290,13 +298,13 @@ class SecureTokenStorage implements TokenStorage {
       if (raw == null || raw.isEmpty) return null;
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) {
-        await clear();
+        if (_clearOnReadError) await clear();
         return null;
       }
       return StoredAuthSession.fromJson(decoded);
     } on Object {
       // Corrupted JSON or invalidated keystore key: clear and treat as signed out.
-      await clear();
+      if (_clearOnReadError) await clear();
       return null;
     }
   }
@@ -321,6 +329,20 @@ class SecureTokenStorage implements TokenStorage {
 
 /// [Authenticator] backed by Microsoft Entra External ID via OpenID Connect
 /// (`flutter_appauth`) and encrypted token storage (`flutter_secure_storage`).
+///
+/// **Two isolates share the stored session**: the app's and the background
+/// location task's (ADR 0011). Each deduplicates its own refreshes, but they
+/// can't lock each other out, and Entra may rotate the refresh token on every
+/// use. So, to never sign the user out because the other isolate won a race:
+/// - before refreshing, it re-reads the stored session and uses it if the
+///   other isolate already refreshed;
+/// - on `invalid_grant` it waits a moment, re-reads the storage and, if the
+///   refresh token changed meanwhile, uses that session (refreshing once more
+///   if needed) before giving up;
+/// - a refresh never writes a session back once it was cleared (signed out
+///   in the app);
+/// - the background one is built with [mayEndSession] `false`: it never clears
+///   the session, it only gives up. Ending it is the app's decision.
 class EntraAuthenticator implements Authenticator {
   EntraAuthenticator({
     required this._config,
@@ -328,7 +350,17 @@ class EntraAuthenticator implements Authenticator {
     required this._tokenStorage,
     DateTime Function()? now,
     this._expiryLeeway = const Duration(minutes: 2),
+    this.mayEndSession = true,
+    this._rotationGrace = const Duration(seconds: 2),
   }) : _now = now ?? (() => DateTime.now().toUtc());
+
+  /// `false` in the background isolate: a refresh that fails gives up without
+  /// clearing the stored session.
+  final bool mayEndSession;
+
+  /// How long to wait, after `invalid_grant`, for the other isolate to finish
+  /// writing the session it may have just refreshed.
+  final Duration _rotationGrace;
 
   static const _endSessionTimeout = Duration(seconds: 30);
 
@@ -428,7 +460,7 @@ class EntraAuthenticator implements Authenticator {
     }
 
     if (!session.hasRefreshToken) {
-      await clearLocalSession();
+      if (mayEndSession) await clearLocalSession();
       return null;
     }
 
@@ -438,7 +470,7 @@ class EntraAuthenticator implements Authenticator {
     }
 
     final generation = _sessionGeneration;
-    final refreshFuture = _refreshSession(session, generation);
+    final refreshFuture = _refreshShared(session, generation);
     _inFlightRefresh = refreshFuture;
     try {
       return await refreshFuture;
@@ -512,39 +544,119 @@ class EntraAuthenticator implements Authenticator {
     return _cachedSession;
   }
 
-  Future<String?> _refreshSession(
-    StoredAuthSession current,
+  /// What the other isolate may have stored since this one read it.
+  Future<StoredAuthSession?> _readShared() async {
+    try {
+      return await _tokenStorage.read();
+    } on Object {
+      return null;
+    }
+  }
+
+  static bool _sameSession(StoredAuthSession a, StoredAuthSession b) =>
+      a.accessToken == b.accessToken && a.refreshToken == b.refreshToken;
+
+  Future<String?> _refreshShared(
+    StoredAuthSession cached,
     int generation,
   ) async {
+    var current = cached;
+    final stored = await _readShared();
+    if (generation != _sessionGeneration) return null;
+    if (stored == null) {
+      // Cleared from the app: there is nothing left to refresh with.
+      _cachedSession = null;
+      return null;
+    }
+    if (!_sameSession(stored, cached)) {
+      // The other isolate refreshed: its token is the newest there is, even
+      // when the cached one was just refused.
+      _cachedSession = stored;
+      if (stored.isAccessTokenValid(_now(), _expiryLeeway)) {
+        return stored.accessToken;
+      }
+      if (!stored.hasRefreshToken) return null;
+      current = stored;
+    }
+
     try {
-      final result = await _run(
-        () => _oidcClient.refreshToken(
-          clientId: _config.clientId,
-          redirectUrl: _config.redirectUri,
-          discoveryUrl: _config.discoveryUrl,
-          refreshToken: current.refreshToken!,
-          scopes: _config.scopes,
-        ),
-      );
-      if (generation != _sessionGeneration) {
-        return null;
-      }
-      final updated = await _saveTokenResult(
-        result,
-        previous: current,
-        expectedGeneration: generation,
-      );
-      return updated?.accessToken;
+      return await _refreshSession(current, generation);
     } on AuthException catch (error) {
-      if (generation != _sessionGeneration) {
-        return null;
+      // Signed out or in again meanwhile: whatever it was, it is not this
+      // session's any more.
+      if (generation != _sessionGeneration) return null;
+      if (!error.isSessionExpired) rethrow;
+      final recovered = await _recoverRotated(current, generation);
+      if (recovered != null || generation != _sessionGeneration) {
+        return recovered;
       }
-      if (error.isSessionExpired) {
-        await clearLocalSession();
+      if (mayEndSession) await clearLocalSession();
+      return null;
+    }
+  }
+
+  /// `invalid_grant`: the other isolate may have used, and rotated, the same
+  /// refresh token a moment ago. Its session is used if it shows up; at most
+  /// one more refresh.
+  Future<String?> _recoverRotated(
+    StoredAuthSession refused,
+    int generation,
+  ) async {
+    await Future<void>.delayed(_rotationGrace);
+    if (generation != _sessionGeneration) return null;
+    final stored = await _readShared();
+    if (generation != _sessionGeneration) return null;
+    if (stored == null ||
+        !stored.hasRefreshToken ||
+        stored.refreshToken == refused.refreshToken) {
+      return null;
+    }
+    _cachedSession = stored;
+    if (stored.isAccessTokenValid(_now(), _expiryLeeway)) {
+      return stored.accessToken;
+    }
+    try {
+      return await _refreshSession(stored, generation);
+    } on AuthException catch (error) {
+      if (generation != _sessionGeneration || error.isSessionExpired) {
         return null;
       }
       rethrow;
     }
+  }
+
+  /// One refresh with [current]'s refresh token. Throws [AuthException] as
+  /// the identity provider does; the caller decides what ends the session.
+  Future<String?> _refreshSession(
+    StoredAuthSession current,
+    int generation,
+  ) async {
+    final result = await _run(
+      () => _oidcClient.refreshToken(
+        clientId: _config.clientId,
+        redirectUrl: _config.redirectUri,
+        discoveryUrl: _config.discoveryUrl,
+        refreshToken: current.refreshToken!,
+        scopes: _config.scopes,
+      ),
+    );
+    if (generation != _sessionGeneration) {
+      return null;
+    }
+    // Signed out in the app while this was under way: not written back.
+    if (await _readShared() == null) {
+      _cachedSession = null;
+      return null;
+    }
+    if (generation != _sessionGeneration) {
+      return null;
+    }
+    final updated = await _saveTokenResult(
+      result,
+      previous: current,
+      expectedGeneration: generation,
+    );
+    return updated?.accessToken;
   }
 
   Future<StoredAuthSession?> _saveTokenResult(
