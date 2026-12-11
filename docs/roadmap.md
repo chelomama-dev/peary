@@ -72,7 +72,8 @@ place for the group's documents. Up to 10 per errand, 10 MB each, in Blob Storag
 [ADR 0006](adr/0006-attachments-go-through-the-api.md).
 
 - [x] Photos and PDFs on an errand: add, see and delete them (built in v0.1 for tasks, moved to errands in PR #55)
-- [ ] Attach files while creating an errand, not only once it exists: chosen in the form, uploaded when it is saved
+- [x] Attach files while creating an errand, not only once it exists: chosen in the form, uploaded when it is saved
+      (tried on the phone on 2026-12-11)
 
 ## v0.4: Places and location
 
