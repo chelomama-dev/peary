@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -143,6 +145,12 @@ void main() {
     expect(dryer.top - car.top, closeTo(9 * 56, 1));
     expect(find.text('10:00–11:00 · Taller Hermanos Gil'), findsOneWidget);
 
+    // Where it opens depends on "now" in the group's zone, which moves with
+    // the machine's zone: bring the block to the middle before tapping it.
+    unawaited(
+      Scrollable.ensureVisible(tester.element(_errand(_carId)), alignment: 0.5),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(_errand(_carId));
     await tester.pumpAndSettle();
     expect(find.text('recado $_carId'), findsOneWidget);
