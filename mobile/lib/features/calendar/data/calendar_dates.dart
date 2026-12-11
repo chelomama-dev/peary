@@ -64,6 +64,13 @@ class MonthGrid {
   /// Number of days before the 1st (0 when the month starts on Monday).
   int get leadingDays => daysBetween(first, month);
 
+  /// The rows the month really uses: 4 (a February that starts on Monday),
+  /// 5 or 6. The full-screen month shows only these.
+  int get weeksNeeded {
+    final days = daysBetween(month, addMonths(month, 1));
+    return ((leadingDays + days) / 7).ceil();
+  }
+
   bool isInMonth(DateTime date) =>
       date.year == month.year && date.month == month.month;
 
