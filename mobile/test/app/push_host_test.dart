@@ -603,21 +603,22 @@ void main() {
       await app.start(tester);
       await tester.tap(find.text('Calendario'));
       await tester.pumpAndSettle();
+      final today = formatApiDate(todayInTimeZone('Europe/Madrid'));
+      final cell = find.byKey(ValueKey('calendar-day-$today'));
+      final before = tester.getSemantics(cell).label;
       app.store.createErrand(
         DemoStore.casaGroupId,
-        CreateErrandRequest(
-          title: 'Sacar la basura',
-          date: formatApiDate(todayInTimeZone('Europe/Madrid')),
-        ),
+        CreateErrandRequest(title: 'Sacar la basura', date: today),
       );
 
       app.messaging.foreground.add(_errandPush(_boilerId));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Sacar la basura', skipOffstage: false),
-        findsOneWidget,
-      );
+      // The month counts it, and its day shows it.
+      expect(tester.getSemantics(cell).label, isNot(before));
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sacar la basura'), findsOneWidget);
     });
 
     for (final type in ['errandAssigned', 'somethingNew']) {
@@ -1524,8 +1525,11 @@ void main() {
       app.errands.readError = null;
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
-      expect(find.text('Dentista'), findsOneWidget);
       expect(find.text(notice), findsNothing);
+      final today = formatApiDate(todayInTimeZone('Europe/Madrid'));
+      await tester.tap(find.byKey(ValueKey('calendar-day-$today')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Dentista'), findsOneWidget);
     });
 
   });
@@ -1561,7 +1565,15 @@ void main() {
     ) async {
       final app = await openCalendar(tester);
 
-      await tester.fling(find.text('L').first, const Offset(0, 400), 1000);
+      await tester.fling(
+        find.byKey(
+          ValueKey(
+            'calendar-day-${formatApiDate(todayInTimeZone('Europe/Madrid'))}',
+          ),
+        ),
+        const Offset(0, 400),
+        1000,
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Casa'), findsNothing);
@@ -1577,7 +1589,15 @@ void main() {
       await tester.pumpAndSettle();
       app.errands.readError = _offline;
 
-      await tester.fling(find.text('L').first, const Offset(0, 400), 1000);
+      await tester.fling(
+        find.byKey(
+          ValueKey(
+            'calendar-day-${formatApiDate(todayInTimeZone('Europe/Madrid'))}',
+          ),
+        ),
+        const Offset(0, 400),
+        1000,
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Sin conexión.'), findsOneWidget);
