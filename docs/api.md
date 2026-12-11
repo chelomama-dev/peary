@@ -42,10 +42,21 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `PUT /api/me/shifts` | Paint or clear my shifts on some days | Yes |
 | `PATCH /api/groups/{groupId}/membership` | My settings in a group (share my shifts) | Yes |
 | `GET /api/groups/{groupId}/shifts` | The shifts of the members who share them | Yes |
+| **v0.4: location** | | |
+| `PUT /api/me/location` | Send my current position | No |
+| `DELETE /api/me/location` | Delete my position | No |
+| `GET /api/groups/{groupId}/locations` | The last position of the members who share it | No |
+| `POST /api/groups/{groupId}/locations/refresh` | Ask the members' phones for a fresh position | No |
+| `GET /api/maps/tiles/{z}/{x}/{y}` | A map tile (Azure Maps, through the API) | No |
+| `GET /api/maps/attribution` | The copyright text the map must show | No |
 
 The calendar (v0.2) shows the errands of a month (`from`, `to` and `status=all`) with the shifts, and adds
 `sharesShifts` to the members of a group. Tasks (`/tasks`) and appointments (`/events`) were replaced by errands on
 2026-12-10 ([ADR 0010](adr/0010-tasks-and-appointments-become-errands.md)).
+
+Location (v0.4) shows each member's last position on a map, per group, only while they share it there
+([ADR 0011](adr/0011-last-known-location-shared-per-group.md)); the map tiles come from Azure Maps through the API
+([ADR 0012](adr/0012-azure-maps-tiles-through-the-api.md)).
 
 ## Conventions
 
@@ -104,7 +115,8 @@ The app calls it right after signing in and when it comes back to the foreground
       "groupId": "0c9a7e52-3b1f-4d6a-8e2c-1f2a3b4c5d6e",
       "name": "Casa",
       "role": "admin",
-      "memberCount": 4
+      "memberCount": 4,
+      "sharesLocation": false
     }
   ],
   "invitations": [
@@ -122,6 +134,8 @@ The app calls it right after signing in and when it comes back to the foreground
 - `email`: *nullable*, `null` only if the token had no `email` claim (the tenant always issues it, so the app
   shouldn't see it in practice).
 - `role`: `admin` or `member`.
+- `groups[].sharesLocation` (v0.4): whether the user shares their location with that group. The app keeps its
+  background location task only while at least one is `true`.
 - `invitations[].invitedBy`: *nullable*, the inviter's name, `null` if their token had none (the app then shows
   "Alguien").
 - `groups` is ordered by name; `invitations` lists only open (not expired) invitations sent to the user's email,
@@ -158,7 +172,7 @@ changes).
 Deletes the caller's account for good ([ADR 0007](adr/0007-account-deletion.md)). `204 No Content`, also if it was
 already deleted.
 
-- **Deleted**: the user (name, email), their shift types and shifts, their phones (devices), their memberships and
+- **Deleted**: the user (name, email), their shift types and shifts, their position, their phones (devices), their memberships and
   settings in every group, and every group where they were the only member, with all its errands, invitations
   and attachments.
 - **Kept without author**: in groups shared with others, the errands and attachments they created stay, and they
@@ -249,6 +263,52 @@ change.
 1 to 366 days per request, each date once, between `2000-01-01` and `2100-12-31`. All or nothing: if a
 `shiftTypeId` isn't one of the caller's types, nothing changes and it's a `400` on that day. `204 No Content`.
 
+### My location (v0.4)
+
+The user's **last position**, one per user and overwritten each time: no history is kept
+([ADR 0011](adr/0011-last-known-location-shared-per-group.md)). It is stored only while the user shares their
+location with at least one group (`sharesLocation`).
+
+`PUT /api/me/location`
+
+```json
+{
+  "latitude": 40.4168,
+  "longitude": -3.7038,
+  "accuracy": 18.5,
+  "capturedAt": "2026-12-11T17:46:00Z"
+}
+```
+
+| Field | Rules |
+|---|---|
+| `latitude` | -90 to 90 |
+| `longitude` | -180 to 180 |
+| `accuracy` | metres, 0 to 100,000 (the radius the phone reports) |
+| `capturedAt` | UTC, when the phone got the fix; at most 5 minutes in the future (clock skew) |
+
+`200 OK`:
+
+```json
+{ "sharing": true }
+```
+
+- `sharing: false` means the user shares with no group: **nothing was stored**, and the app cancels its background
+  task. That way a phone learns it should stop even when sharing was turned off from another phone or the user
+  was removed from the group.
+- A `capturedAt` earlier than the stored one is ignored (a late background run never overwrites a newer fix); still
+  `200` with `sharing`.
+- `400` on any field out of range, missing, or a `capturedAt` too far in the future.
+
+The app sends it from a background task about every 15 minutes (Android may stretch it), when the app opens, when
+sharing is turned on, and when it gets a `locationRequest` push.
+
+`DELETE /api/me/location` → `204 No Content`, also if there was none. The app calls it when signing out.
+
+The position is also deleted, with no call, when the user stops sharing with their last group (by turning it off,
+leaving, being removed or the group being deleted), when their account is deleted, and when it hasn't been updated
+for **24 hours**.
+
 ## Groups
 
 ### The group object
@@ -266,6 +326,7 @@ change.
       "email": "roberto@example.com",
       "role": "admin",
       "sharesShifts": false,
+      "sharesLocation": true,
       "joinedAt": "2026-11-25T17:46:00Z"
     },
     {
@@ -274,6 +335,7 @@ change.
       "email": "lucia@example.com",
       "role": "member",
       "sharesShifts": true,
+      "sharesLocation": true,
       "joinedAt": "2026-11-26T09:12:00Z"
     }
   ],
@@ -285,6 +347,8 @@ change.
   are ordered by `joinedAt`.
 - `members[].sharesShifts` (v0.2): whether that member shares their work shifts with this group. `false` by
   default; only the member changes it ([ADR 0004](adr/0004-shifts-belong-to-the-user.md)).
+- `members[].sharesLocation` (v0.4): whether that member shares their location with this group. `false` by default;
+  only the member changes it ([ADR 0011](adr/0011-last-known-location-shared-per-group.md)).
 
 ### Create a group
 
@@ -324,7 +388,8 @@ An admin can remove anyone; any member can remove themselves (leave). `204 No Co
 
 - `409` if the caller is the last admin and other members remain: they must make someone else admin first.
 - If the last member leaves, the group and all its data are deleted.
-- Errands assigned to the person who leaves become for everyone. Their shifts stop being shared with the group.
+- Errands assigned to the person who leaves become for everyone. Their shifts and their location stop being shared
+  with the group (and their position is deleted if it was their last group sharing it).
 
 ### My settings in a group (v0.2)
 
@@ -333,10 +398,11 @@ An admin can remove anyone; any member can remove themselves (leave). `204 No Co
 The caller's own settings in the group; any member can change theirs, nobody can change anyone else's.
 
 ```json
-{ "sharesShifts": true }
+{ "sharesShifts": true, "sharesLocation": true }
 ```
 
-`200 OK` with the group object. `sharesShifts` isn't nullable: `null` means "not sent".
+`200 OK` with the group object. Neither field is nullable: `null` means "not sent". Turning `sharesLocation` off
+in the user's last group that had it on deletes their position.
 
 ### The group's shifts (v0.2)
 
@@ -372,6 +438,68 @@ types they use in the range:
 
 `name` is *nullable*, as in the group object. A member who shares but has no shifts in the range comes with empty
 lists.
+
+### The group's locations (v0.4)
+
+`GET /api/groups/{groupId}/locations`
+
+The last position of the members who share their location with this group (`sharesLocation`) and have one from
+the last 24 hours, the caller included if they do. Members in the order of the group object. `200 OK`:
+
+```json
+{
+  "members": [
+    {
+      "userId": "6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c",
+      "name": "Roberto",
+      "latitude": 40.4168,
+      "longitude": -3.7038,
+      "accuracy": 18.5,
+      "capturedAt": "2026-12-11T17:46:00Z"
+    },
+    {
+      "userId": "7c2e3d9f-6a1b-4d2f-8b8c-3e4f5a6b7c8d",
+      "name": "Lucía",
+      "latitude": 40.4531,
+      "longitude": -3.6883,
+      "accuracy": 65,
+      "capturedAt": "2026-12-11T17:21:00Z"
+    }
+  ]
+}
+```
+
+`name` is *nullable*, as in the group object. The app shows how old each position is ("hace 12 min") and greys out
+those older than an hour.
+
+### Ask for fresh locations (v0.4)
+
+`POST /api/groups/{groupId}/locations/refresh`
+
+The app calls it when the map opens and from "Actualizar ahora". The API sends a `locationRequest` push (data only,
+nothing shown) to the phones of the members who share their location with this group and whose position is
+missing or older than **5 minutes**, the caller excluded. Each member gets **at most one every 5 minutes**, whoever
+asks. `202 Accepted` with no body; the app reads `/locations` again a few seconds later.
+
+## Maps (v0.4)
+
+The map tiles come from Azure Maps (Render v2, `microsoft.base.road`) through the API, so no Azure credential
+reaches the app ([ADR 0012](adr/0012-azure-maps-tiles-through-the-api.md)). Both endpoints need a user who belongs
+to at least one group (`403` otherwise) and are rate limited per user (`429` with `Retry-After` when exceeded).
+
+`GET /api/maps/tiles/{z}/{x}/{y}` → `200 OK`, `image/png`, a 256 px tile in the usual web map (XYZ) scheme, `z`
+from 0 to 20. `Cache-Control: private, max-age=604800`: the app may keep tiles for a week. `400` out of range,
+`503` if Azure Maps isn't configured or doesn't answer.
+
+`GET /api/maps/attribution?zoom=12&bounds=-3.80,40.35,-3.60,40.50` (`bounds`: west, south, east, north) →
+`200 OK`:
+
+```json
+{ "copyrights": ["© 2026 TomTom", "© 2026 Microsoft Corporation"] }
+```
+
+The map shows them joined, in a corner, as Azure Maps requires. The examples are made up: the real text comes from
+Azure Maps.
 
 ## Invitations
 
@@ -627,6 +755,7 @@ Sent with FCM to every registered device of the recipients. The `data` payload l
 |---|---|---|
 | An errand is assigned to you by someone else | the assignee | `{ "type": "errandAssigned", "groupId": "…", "errandId": "…" }` |
 | An errand's reminder time arrives | the assignee, or every member if it's for everyone | `{ "type": "errandReminder", "groupId": "…", "errandId": "…" }` |
+| A member opens the map (v0.4) | the members asked for a fresh position | `{ "type": "locationRequest" }` |
 
 The title and body come already written in Spanish. For `errandAssigned`, the title is the group's name and the body
 "Lucía te ha asignado: Recoger la secadora" ("Alguien te ha asignado: …" if the name is `null`).
@@ -643,7 +772,9 @@ Reminders ([ADR 0005](adr/0005-reminders-with-service-bus-scheduled-messages.md)
   moves it; moved to a later time, it is sent again.
 - It can be a minute or two late. If it would be more than an hour late, it isn't sent. Very rarely it may arrive twice.
 
-Every push uses the Android channel `peary_default`, which the app creates.
+Every push uses the Android channel `peary_default`, which the app creates. `locationRequest` is the exception: it is
+**data only** (no title, no body, nothing shown), high priority, and the app answers it in the background with
+`PUT /api/me/location`.
 
 Completing an errand that repeats, or reopening one, assigns nobody: the next errand keeps its assignee and sends no
 `errandAssigned`. Sending is best effort: a push that fails never fails the request that caused it.
@@ -691,3 +822,7 @@ Completing an errand that repeats, or reopening one, assigns nobody: the next er
   whole-day reminder says "hoy", "mañana" or "el dd/MM" with no time; `dayBefore` on a timed errand is 24 real hours
   before. Converting the old data: an appointment that already ended is `done` with `completedBy` `null`, a reminder
   over 2 hours becomes `dayBefore`, and the old reminder messages of tasks and events are dropped.
+- 2026-12-11: v0.4 location ([ADR 0011](adr/0011-last-known-location-shared-per-group.md),
+  [ADR 0012](adr/0012-azure-maps-tiles-through-the-api.md)): `/api/me/location`, `sharesLocation` in the
+  membership, the group object and `/api/me`'s groups, the group's locations and their refresh, the
+  `locationRequest` push, and the map tiles and attribution through the API. Not implemented yet.
