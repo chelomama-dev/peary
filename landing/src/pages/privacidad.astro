@@ -19,7 +19,7 @@ const sections = [
 <Legal
   title="Política de privacidad"
   description="Qué datos guarda Peary, para qué, quién más los ve, cuánto tiempo y cómo ejercer tus derechos."
-  updated="2 de diciembre de 2026"
+  updated="11 de diciembre de 2026"
   lede="Peary guarda lo justo para que tu familia o tu piso se organice. No hay anuncios, no vendemos datos y no seguimos lo que haces. Aquí tienes los detalles, sin letra pequeña."
 >
   <nav class="toc" aria-labelledby="toc-title" slot="toc">
@@ -80,6 +80,20 @@ const sections = [
   </ul>
   <p>Todo esto sirve para una sola cosa: que funcione Peary y que tu grupo lo vea.</p>
 
+  <h3>Tu ubicación, solo si la compartes</h3>
+  <p>
+    Compartir tu ubicación está <strong>desactivado</strong> por defecto, y lo activas tú en cada grupo. Mientras lo
+    compartes con al menos un grupo, la app envía tu posición (latitud, longitud, su precisión en metros y la hora a
+    la que se tomó) más o menos cada 15 minutos, también con la app cerrada, y cuando alguien de ese grupo abre el
+    mapa. Para eso necesita el permiso de ubicación de Android, también «Permitir todo el tiempo» si quieres que se
+    envíe con la app cerrada.
+  </p>
+  <p>
+    Guardamos <strong>solo la última posición</strong>: cada envío sustituye al anterior, así que no hay historial
+    de dónde has estado. Sirve para una sola cosa: que los miembros de los grupos con los que la compartes vean en
+    el mapa dónde estás.
+  </p>
+
   <h3>Tu móvil, para los avisos</h3>
   <p>
     Para mandarte notificaciones guardamos el token de notificaciones push que Google Firebase asigna a tu móvil,
@@ -95,8 +109,8 @@ const sections = [
 
   <h3>Lo que no hacemos</h3>
   <p>
-    Peary no usa tu ubicación, no lee tus contactos, no tiene publicidad, no te hace perfiles y no vende ni cede tus
-    datos a nadie. La app no incluye herramientas de analítica ni de seguimiento.
+    Peary no usa tu ubicación si no la compartes, no guarda un historial de dónde has estado, no lee tus contactos,
+    no tiene publicidad, no te hace perfiles y no vende ni cede tus datos a nadie. La app no incluye herramientas de analítica ni de seguimiento.
   </p>
 
   <h2 id="base">Por qué podemos tratarlos</h2>
@@ -113,12 +127,18 @@ const sections = [
       <strong>Por interés legítimo</strong> de tu grupo en invitar a otras personas (artículo 6.1.f del RGPD): el
       correo de quien recibe una invitación, que se borra al aceptarla, rechazarla o caducar a los 7 días.
     </li>
+
+    <li>
+      <strong>Con tu consentimiento</strong> (artículo 6.1.a del RGPD): tu ubicación. Lo das al activar «Compartir
+      mi ubicación» en un grupo, y lo retiras cuando quieras desactivándolo, sin que afecte a lo demás.
+    </li>
   </ul>
 
   <h2 id="quien-ve">Quién más los ve</h2>
   <p>
     <strong>Los miembros de tus grupos</strong> ven lo que compartes en cada grupo: tu nombre y correo, los recados,
-    los adjuntos y, si decides compartirlos en ese grupo, tus turnos. Nadie de fuera del grupo los ve.
+    los adjuntos y, si decides compartirlos en ese grupo, tus turnos y tu última ubicación. Nadie de fuera del grupo
+    los ve.
   </p>
   <p>
     Para que Peary funcione usamos estos proveedores, que tratan los datos solo por cuenta nuestra (son
@@ -128,13 +148,16 @@ const sections = [
     <dt>Microsoft</dt>
     <dd>
       Microsoft Entra External ID para crear la cuenta e iniciar sesión, y Microsoft Azure para el servidor, la base
-      de datos, los archivos adjuntos, la programación de recordatorios y los registros técnicos, en regiones de
-      Azure situadas en la Unión Europea.
+      de datos, los archivos adjuntos, la programación de recordatorios, el fondo del mapa (Azure Maps) y los
+      registros técnicos, en regiones de Azure situadas en la Unión Europea. Para dibujar el mapa, nuestro servidor
+      pide a Azure Maps las zonas que estás mirando, sin decirle quién eres ni dónde están los miembros.
     </dd>
     <dt>Google</dt>
     <dd>
       Firebase Cloud Messaging, para hacer llegar las notificaciones a tu móvil Android. El texto del aviso (por
-      ejemplo, el título del recado y quién te lo asignó) pasa por sus servidores.
+      ejemplo, el título del recado y quién te lo asignó) pasa por sus servidores. Cuando alguien abre el mapa,
+      también lo usamos para pedir a los móviles que comparten su ubicación que la actualicen; ese mensaje no lleva
+      ningún dato tuyo, y tu posición va directamente a nuestro servidor, no a Google.
     </dd>
     <dt>Cloudflare</dt>
     <dd>Para servir esta web.</dd>
@@ -157,6 +180,11 @@ const sections = [
     cuenta.
   </p>
   <p>
+    Tu ubicación dura menos: se borra en cuanto dejas de compartirla con tu último grupo (al desactivarla, salir
+    del grupo o que te saquen de él), al cerrar sesión en la app, y en cualquier caso a las <strong>24 horas</strong>
+    sin actualizarse.
+  </p>
+  <p>
     Los registros técnicos y las copias de seguridad se guardan un máximo de 30 días, tengas o no la cuenta.
   </p>
   <p>
@@ -165,8 +193,8 @@ const sections = [
     <a href="/eliminar-cuenta">Eliminar tu cuenta</a>.
   </p>
   <p>
-    También puedes borrar en cualquier momento cada recado, turno o archivo que hayas creado, o salir de un
-    grupo.
+    También puedes borrar en cualquier momento cada recado, turno o archivo que hayas creado, dejar de compartir tu
+    ubicación o salir de un grupo.
   </p>
 
   <h2 id="derechos">Tus derechos</h2>
