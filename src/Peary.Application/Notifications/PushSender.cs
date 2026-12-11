@@ -1,8 +1,21 @@
 namespace Peary.Application.Notifications;
 
-/// <summary>A push as the app receives it: what it shows, and the data to open the right screen.</summary>
-/// <param name="Title">In Spanish, like <paramref name="Body"/> (docs/api.md, "Push notifications").</param>
-public sealed record PushMessage(string Title, string Body, IReadOnlyDictionary<string, string> Data);
+/// <summary>
+/// A push as the app receives it: what it shows, and the data to open the right screen. A data-only one
+/// (<see cref="DataOnly"/>) shows nothing and wakes the app in the background instead.
+/// </summary>
+/// <param name="Title">In Spanish, like <paramref name="Body"/> (docs/api.md, "Push notifications"). Null only in a
+/// data-only message.</param>
+public sealed record PushMessage(string? Title, string? Body, IReadOnlyDictionary<string, string> Data)
+{
+    /// <summary>A message with no notification: no title, no body, nothing shown (e.g. <c>locationRequest</c>).</summary>
+    public static PushMessage DataOnly(IReadOnlyDictionary<string, string> data) => new(null, null, data);
+
+    // A title with no body (or the other way round) would be a notification missing half its text
+    public bool IsDataOnly { get; } = (Title is null) == (Body is null)
+        ? Title is null
+        : throw new ArgumentException("A push has both a title and a body, or neither (data-only).");
+}
 
 /// <summary>What became of a push to one phone.</summary>
 public enum PushOutcome

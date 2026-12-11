@@ -18,6 +18,8 @@ namespace Microsoft.Extensions.Hosting;
 public static class Extensions
 {
     private const string HealthEndpointPath = "/health";
+    private const string MapsEndpointPath = "/api/maps";
+    private const string AzureMapsHost = "atlas.microsoft.com";
     private const string AlivenessEndpointPath = "/alive";
 
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
@@ -70,13 +72,18 @@ public static class Extensions
                 tracing.AddSource(builder.Environment.ApplicationName)
                     .AddAspNetCoreInstrumentation(tracing =>
                         // Exclude health check requests from tracing
+                        // Exclude health checks, and the map tiles: their paths say which area a member is looking at,
+                        // usually around other members (ADR 0012), and there are dozens per map opened
                         tracing.Filter = context =>
                             !context.Request.Path.StartsWithSegments(HealthEndpointPath)
                             && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath)
+                            && !context.Request.Path.StartsWithSegments(MapsEndpointPath)
                     )
                     // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
                     //.AddGrpcClientInstrumentation()
-                    .AddHttpClientInstrumentation();
+                    // The same for the calls to Azure Maps, whose query string carries the area
+                    .AddHttpClientInstrumentation(http =>
+                        http.FilterHttpRequestMessage = request => request.RequestUri?.Host != AzureMapsHost);
             });
 
         builder.AddOpenTelemetryExporters();

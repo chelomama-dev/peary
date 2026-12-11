@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Peary.Application.Common;
+using Peary.Application.Maps;
 using Peary.Domain.Common;
 
 namespace Peary.Api.Common;
@@ -40,6 +41,12 @@ internal sealed class ProblemExceptionHandler(IProblemDetailsService problemDeta
             BadHttpRequestException badRequest => new Microsoft.AspNetCore.Mvc.ProblemDetails
             {
                 Status = badRequest.StatusCode,
+            },
+            // Azure Maps isn't configured or didn't answer (ADR 0012): the map has no background, the rest works
+            MapsUnavailableException => new Microsoft.AspNetCore.Mvc.ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Detail = "El mapa no está disponible ahora mismo.",
             },
             DomainException or ConflictException => new Microsoft.AspNetCore.Mvc.ProblemDetails
             {

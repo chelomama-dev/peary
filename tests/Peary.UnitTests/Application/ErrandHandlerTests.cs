@@ -503,7 +503,7 @@ public class ErrandHandlerTests
             Guid.NewGuid(), D("Otra casa", null, _luis, null, null, ErrandRecurrence.None, null), _luis, Now);
         _store.Errands.Add(elsewhere);
 
-        await new RemoveMemberHandler(_context, _store, _store, _store, _time).HandleAsync(_luis, CancellationToken.None);
+        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time).HandleAsync(_luis, CancellationToken.None);
 
         Assert.False(group.IsMember(_luis));
         Assert.Null(theirs.AssigneeId);
@@ -548,7 +548,7 @@ public class ErrandHandlerTests
         await new GroupAccess(_caller, _store, _context).EnterAsync(group.Id, false, CancellationToken.None);
         AddErrand(D("Tarea", null, _caller.ObjectId, null, null, ErrandRecurrence.None, null));
 
-        await new RemoveMemberHandler(_context, _store, _store, _store, _time)
+        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time)
             .HandleAsync(_caller.ObjectId, CancellationToken.None);
 
         Assert.Empty(_store.Groups);

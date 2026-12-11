@@ -37,6 +37,9 @@ public interface IGroupRepository
     /// <summary>Every group the user is a member of, with their members, read-only.</summary>
     Task<IReadOnlyList<Group>> ListForUserAsync(Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>Whether the user is a member of at least one group.</summary>
+    Task<bool> BelongsToAnyGroupAsync(Guid userId, CancellationToken cancellationToken);
+
     /// <summary>The user's membership in the group, or null if they aren't a member or the group doesn't exist.</summary>
     Task<GroupMember?> FindMembershipAsync(Guid groupId, Guid userId, CancellationToken cancellationToken);
 
@@ -172,7 +175,7 @@ public interface IAccountRepository
     Task AnonymiseAuthorshipAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Deletes what is only theirs: shifts, shift types, devices and the user row. Their memberships must be gone first.
+    /// Deletes what is only theirs: shifts, shift types, their position, devices and the user row. Their memberships must be gone first.
     /// </summary>
     Task DeletePersonalDataAsync(Guid userId, CancellationToken cancellationToken);
 

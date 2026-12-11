@@ -2,10 +2,12 @@ using Peary.Application.Abstractions;
 using Peary.Application.Attachments;
 using Peary.Application.Common;
 using Peary.Application.Errands;
+using Peary.Application.Locations;
 using Peary.Domain.Devices;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
 using Peary.Domain.Errands;
+using Peary.Domain.Locations;
 using Peary.Domain.Users;
 
 namespace Peary.UnitTests.Application;
@@ -13,7 +15,7 @@ namespace Peary.UnitTests.Application;
 /// <summary>In-memory stand-ins for the repositories: the handlers' rules, without a database.</summary>
 internal sealed class FakeStore
     : IUserRepository, IGroupRepository, IInvitationRepository, IDeviceRepository, IErrandRepository,
-        IAttachmentRepository, IAccountRepository, IUnitOfWork
+        IAttachmentRepository, IAccountRepository, ILocationRepository, IUnitOfWork
 {
     public List<User> Users { get; } = [];
     public List<Group> Groups { get; } = [];
@@ -21,6 +23,7 @@ internal sealed class FakeStore
     public List<Device> Devices { get; } = [];
     public List<Errand> Errands { get; } = [];
     public List<ErrandAttachment> Attachments { get; } = [];
+    public List<UserLocation> Locations { get; } = [];
     public int Saves { get; private set; }
 
     Task<User?> IUserRepository.GetAsync(Guid userId, CancellationToken cancellationToken) =>
@@ -49,6 +52,9 @@ internal sealed class FakeStore
 
     public Task<IReadOnlyList<Group>> ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Group>>([.. Groups.Where(g => g.IsMember(userId))]);
+
+    public Task<bool> BelongsToAnyGroupAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult(Groups.Exists(g => g.IsMember(userId)));
 
     public Task<GroupMember?> FindMembershipAsync(Guid groupId, Guid userId, CancellationToken cancellationToken) =>
         Task.FromResult(Groups.Find(g => g.Id == groupId)?.FindMember(userId));
@@ -196,8 +202,37 @@ internal sealed class FakeStore
         AccountCalls.Add($"delete {userId} after {Saves} saves");
         Users.RemoveAll(u => u.Id == userId);
         Devices.RemoveAll(d => d.UserId == userId);
+        Locations.RemoveAll(l => l.UserId == userId);
         return Task.CompletedTask;
     }
+
+    Task<UserLocation?> ILocationRepository.GetAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult(Locations.Find(l => l.UserId == userId));
+
+    public void Add(UserLocation location) => Locations.Add(location);
+
+    public Task<bool> SharesWithAnyGroupAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult(Groups.Exists(g => g.FindMember(userId)?.SharesLocation == true));
+
+    public async Task<bool> DeleteIfSharedWithNoGroupAsync(Guid userId, CancellationToken cancellationToken) =>
+        !await SharesWithAnyGroupAsync(userId, cancellationToken) && Locations.RemoveAll(l => l.UserId == userId) > 0;
+
+    Task ILocationRepository.DeleteAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        Locations.RemoveAll(l => l.UserId == userId);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<UserLocation>> ListSharedWithGroupAsync(
+        Guid groupId, DateTime capturedSince, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<UserLocation>>(
+        [
+            .. Locations.Where(l => l.CapturedAt >= capturedSince
+                && Groups.Find(g => g.Id == groupId)?.FindMember(l.UserId)?.SharesLocation == true),
+        ]);
+
+    public Task<int> DeleteCapturedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken) =>
+        Task.FromResult(Locations.RemoveAll(l => l.CapturedAt < cutoff));
 
     public Task<PendingIdentityDeletion?> FindPendingIdentityDeletionAsync(
         Guid userId, CancellationToken cancellationToken) =>

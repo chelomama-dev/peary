@@ -25,5 +25,11 @@ public sealed class GroupMember
     /// </summary>
     public bool SharesShifts { get; internal set; }
 
+    /// <summary>
+    /// Whether this member shares their last known position with this group (ADR 0011). Off by default; only the
+    /// member changes it.
+    /// </summary>
+    public bool SharesLocation { get; internal set; }
+
     public bool IsAdmin => Role == GroupRole.Admin;
 }

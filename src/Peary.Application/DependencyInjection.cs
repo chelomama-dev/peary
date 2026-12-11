@@ -5,6 +5,8 @@ using Peary.Application.Common;
 using Peary.Application.Devices;
 using Peary.Application.Groups;
 using Peary.Application.Invitations;
+using Peary.Application.Locations;
+using Peary.Application.Maps;
 using Peary.Application.Notifications;
 using Peary.Application.Reminders;
 using Peary.Application.Shifts;
@@ -71,8 +73,21 @@ public static class DependencyInjection
         services.AddScoped<PaintShiftsHandler>();
         services.AddScoped<ListGroupShiftsHandler>();
 
+        services.AddScoped<PutMyLocationHandler>();
+        services.AddScoped<DeleteMyLocationHandler>();
+        services.AddScoped<ListGroupLocationsHandler>();
+        services.AddScoped<RequestFreshLocationsHandler>();
+        services.AddScoped<PurgeStaleLocationsHandler>();
+        // In memory: the API runs as a single replica (ADR 0008)
+        services.AddSingleton<LocationRequestThrottle>();
+
+        services.AddScoped<MapAccess>();
+        services.AddScoped<GetMapTileHandler>();
+        services.AddScoped<GetMapAttributionHandler>();
+
         // Sends nothing unless the host has a push service (AddPushNotifications), registered before this
         services.TryAddScoped<IErrandNotifier, NoErrandNotifications>();
+        services.TryAddScoped<ILocationRequester, NoLocationRequests>();
 
         // Schedules nothing unless the host has a queue (AddReminders), registered before this
         services.TryAddScoped<IReminderScheduler, NoReminders>();
@@ -87,6 +102,7 @@ public static class DependencyInjection
     {
         services.AddScoped<UserPush>();
         services.AddScoped<IErrandNotifier, ErrandPushNotifier>();
+        services.AddScoped<ILocationRequester, LocationPushRequester>();
         return services;
     }
 

@@ -11,7 +11,7 @@ public sealed record MeResponse(
     IReadOnlyList<MyGroupResponse> Groups,
     IReadOnlyList<MyInvitationResponse> Invitations);
 
-public sealed record MyGroupResponse(Guid GroupId, string Name, string Role, int MemberCount);
+public sealed record MyGroupResponse(Guid GroupId, string Name, string Role, int MemberCount, bool SharesLocation);
 
 public sealed record MyInvitationResponse(
     Guid InvitationId, InvitationGroupResponse Group, string? InvitedBy, DateTime ExpiresAt);
@@ -36,8 +36,12 @@ public sealed class GetMeHandler(
         var groupResponses = myGroups
             .OrderBy(g => g.Name, StringComparer.InvariantCultureIgnoreCase)
             .ThenBy(g => g.Id)
-            .Select(g => new MyGroupResponse(
-                g.Id, g.Name, GroupRoles.ToContract(g.FindMember(me.Id)!.Role), g.Members.Count))
+            .Select(g =>
+            {
+                var membership = g.FindMember(me.Id)!;
+                return new MyGroupResponse(
+                    g.Id, g.Name, GroupRoles.ToContract(membership.Role), g.Members.Count, membership.SharesLocation);
+            })
             .ToList();
 
         var myGroupIds = myGroups.Select(g => g.Id).ToHashSet();

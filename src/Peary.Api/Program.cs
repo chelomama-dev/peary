@@ -20,6 +20,9 @@ builder.Services.AddExceptionHandler<ProblemExceptionHandler>();
 // Entra External ID tokens on every endpoint by default; a made-up user in local development (see Authentication)
 builder.AddPearyAuthentication();
 
+// Per user, so behind authentication: the map tiles (ADR 0012)
+builder.AddMapsRateLimit();
+
 // In Azure, TLS terminates at the Container Apps ingress, which forwards plain HTTP plus X-Forwarded-* headers.
 // Without this the app would think every request is HTTP and log the ingress IP instead of the client's.
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -42,6 +45,7 @@ app.UseStatusCodePages();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapDefaultEndpoints();
 
@@ -56,6 +60,8 @@ api.MapInvitationEndpoints(group);
 api.MapErrandEndpoints(group);
 api.MapAttachmentEndpoints(group);
 api.MapShiftEndpoints(group);
+api.MapLocationEndpoints(group);
+api.MapMapEndpoints();
 
 if (app.Environment.IsDevelopment())
 {
