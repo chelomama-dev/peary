@@ -82,10 +82,10 @@ GDPR). The owner brought step 2 ahead of step 1 on 2026-12-11.
 
 1. [ ] Places on a map (home, school, work) and arrive/leave events from the phone's native geofencing: "Roberto
        is at work since 9:12" on the home screen, with very little battery
-2. [ ] The last known position of each member on a map, shared per group only while each person allows it, sent
+2. [x] The last known position of each member on a map, shared per group only while each person allows it, sent
        from the background every 15 minutes and refreshed when someone opens the map, over Azure Maps tiles
        ([ADR 0011](adr/0011-last-known-location-shared-per-group.md),
-       [ADR 0012](adr/0012-azure-maps-tiles-through-the-api.md))
+       [ADR 0012](adr/0012-azure-maps-tiles-through-the-api.md)). Built on 2026-12-11 (PRs #62, #64, #63)
    - [ ] Tried for a day on a family Xiaomi/Poco once Peary is in Azure
 3. [ ] Continuous tracking, only if 1 and 2 turn out not to be enough
 
