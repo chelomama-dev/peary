@@ -70,23 +70,20 @@ class GroupLocationsNotifier extends AsyncNotifier<GroupLocations?> {
   }
 
   /// Opening the map and "Actualizar ahora": sends my own position if I
-  /// share, asks the others' phones for theirs, reads what there is now and
-  /// again a few seconds later. Returns the error of the read, if any.
+  /// share and, at the same time, asks the others' phones for theirs (my
+  /// fix can take up to 20 s; theirs shouldn't wait for it). Then reads what
+  /// there is now and again a few seconds later. Returns the error of the
+  /// read, if any.
   Future<Object?> refreshNow() async {
     final groupId = ref.read(currentGroupIdProvider);
     if (groupId == null) return null;
     final repository = ref.read(locationRepositoryProvider);
     final me = ref.read(meProvider).value;
-    if (me?.sharesLocationAnywhere ?? false) {
-      await ref.read(locationReporterProvider).report();
-      if (!ref.mounted) return null;
-    }
-    try {
-      await repository.requestFreshLocations(groupId);
-    } on Object catch (error) {
-      // The map still shows what there is.
-      debugPrint('Fresh locations not requested: ${error.runtimeType}');
-    }
+    await Future.wait([
+      if (me?.sharesLocationAnywhere ?? false)
+        ref.read(locationReporterProvider).report(),
+      _requestFresh(repository, groupId),
+    ]);
     if (!ref.mounted) return null;
     final error = await reload();
     _reread?.cancel();
@@ -94,6 +91,18 @@ class GroupLocationsNotifier extends AsyncNotifier<GroupLocations?> {
       if (ref.mounted) unawaited(reload());
     });
     return error;
+  }
+
+  Future<void> _requestFresh(
+    LocationRepository repository,
+    String groupId,
+  ) async {
+    try {
+      await repository.requestFreshLocations(groupId);
+    } on Object catch (error) {
+      // The map still shows what there is.
+      debugPrint('Fresh locations not requested: ${error.runtimeType}');
+    }
   }
 
   /// Reads the positions again, keeping the ones shown while it does.

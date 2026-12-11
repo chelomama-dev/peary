@@ -169,7 +169,7 @@ void main() {
     expect(repository.calls, ['refresh $casa', 'get $casa', 'get $casa']);
   });
 
-  testWidgets('when I share, my position goes first; stale: the hint', (
+  testWidgets('when I share, my position goes too; stale: the hint', (
     tester,
   ) async {
     store.updateMembership(
@@ -180,15 +180,38 @@ void main() {
     await pumpMap(tester);
     await tester.pumpAndSettle();
 
-    expect(repository.calls.take(3), [
-      'get ${DemoStore.casaGroupId}',
+    expect(repository.calls.first, 'get ${DemoStore.casaGroupId}');
+    expect(repository.calls.skip(1).take(2), unorderedEquals([
       'put',
       'refresh ${DemoStore.casaGroupId}',
-    ]);
+    ]));
     expect(find.byKey(const ValueKey('stale-location-hint')), findsOneWidget);
     await tester.tap(find.text('Revisar'));
     await tester.pumpAndSettle();
     expect(find.text('Que funcione en tu móvil'), findsOneWidget);
+  });
+
+  testWidgets('the others are asked without waiting for my own fix', (
+    tester,
+  ) async {
+    store.updateMembership(
+      DemoStore.casaGroupId,
+      const UpdateMembershipRequest(sharesLocation: true),
+    );
+    device.fixGate = Completer<void>();
+    await pumpMap(tester);
+    await tester.pump();
+    await tester.pump();
+
+    // My GPS is still looking: their phones are already asked.
+    expect(repository.calls, contains('refresh ${DemoStore.casaGroupId}'));
+    expect(repository.calls, isNot(contains('put')));
+
+    device.fixGate!.complete();
+    await tester.pumpAndSettle();
+    expect(repository.calls, contains('put'));
+    // Read again once both are done, so my own position shows too.
+    expect(repository.calls.last, 'get ${DemoStore.casaGroupId}');
   });
 
   testWidgets('no hint when my position is fresh', (tester) async {

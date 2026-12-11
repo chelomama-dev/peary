@@ -19,6 +19,9 @@ class FakeDeviceLocation implements DeviceLocation {
   LocationAccess afterBackground;
   bool serviceEnabled = true;
   Object? fixError;
+
+  /// While set, a fix waits for it (the GPS takes its time).
+  Completer<void>? fixGate;
   PositionFix? fix = PositionFix(
     latitude: 40.4168,
     longitude: -3.7038,
@@ -56,6 +59,7 @@ class FakeDeviceLocation implements DeviceLocation {
   @override
   Future<PositionFix?> currentFix({required Duration timeLimit}) async {
     calls.add('currentFix');
+    await fixGate?.future;
     if (fixError case final error?) throw error;
     return fix;
   }
