@@ -886,7 +886,7 @@ void main() {
   });
 
   group('ErrandFormScreen & ErrandsScreen integration', () {
-    testWidgets('new errand hides attachments; done errand shows attachments',
+    testWidgets('new errand keeps files for later; done errand shows attachments',
         (tester) async {
       final doneErrand = _sampleErrand(id: 'errand-done', status: ErrandStatus.done);
       final repo = _FakeAttachmentsRepository(initial: [_sampleAttachment()]);
@@ -898,10 +898,11 @@ void main() {
         groupsRepositoryProvider.overrideWithValue(_FakeGroupsRepository()),
       ];
 
-      // New errand: no Adjuntos section
+      // New errand: files are chosen now and uploaded on save
       await tester.pumpWidget(_wrap(const ErrandFormScreen(), overrides: overrides));
       await tester.pumpAndSettle();
-      expect(find.text('Adjuntos'), findsNothing);
+      expect(find.text('Fotos o PDF. Se suben al guardar.'), findsOneWidget);
+      expect(repo.uploadCalls, 0);
 
       // Done errand: shows Adjuntos section and allows adding
       await tester.pumpWidget(

@@ -36,11 +36,8 @@ the web.
       bring the account back), keeping only the `oid` for the token's lifetime (2026-12-10: `401`, two days)
 - [x] Graph app registration `peary-graph` in the `getpeary` tenant (`User.ReadWrite.All`, `User.DeleteRestore.All`),
       for ADR 0007. Working locally on 2026-12-11; production still needs its secret in Key Vault (`infra/README.md`)
-- [ ] The app tells a deleted account's `401` apart from an expired session ("Esta cuenta se ha eliminado") and
+- [x] The app tells a deleted account's `401` apart from an expired session ("Esta cuenta se ha eliminado") and
       ends the browser session too, so signing in again doesn't look like a loop (from PR #52's review)
-- [ ] Admin tool to delete an account requested by email
-- [ ] Play Console: Data safety, App access with a reviewer account (an ordinary email + password one, ADR 0009) and
-      a demo group, the account deletion URL
 
 ## v0.2: Calendar
 
@@ -55,7 +52,7 @@ v0.1's push and Azure are still open, and its reminders reach the phone once pus
 
 From the owner's first use (2026-12-01), for later:
 
-- [ ] The month view feels small: make better use of the screen
+- [x] The month view feels small: make better use of the screen
 - [x] Some things that should show up as tasks aren't marked in the calendar: tasks changed in the tasks tab
       didn't reach the calendar until a pull to refresh (fixed 2026-12-02; to confirm on the phone)
 
@@ -68,12 +65,15 @@ From the owner's use (2026-12-10), next:
 Later, if real use asks for it: rotation patterns (M-M-T-T-N-N-L-L), worked hours per month, pay per hour,
 holidays, repeating appointments, several shifts in one day.
 
-## v0.3: Shopping and receipts
+## v0.3: Documents in Recados
 
-- [ ] Shopping list as a kind of task: items ticked off in real time (SignalR)
-- [ ] Group documents: bills, warranties, receipts, with tags and search
-- [ ] Read receipts with Azure AI Document Intelligence (prebuilt receipt model): shop, date, total, lines
-- [ ] Spending at a glance: per month, per person, per shop, from the receipts
+Files only live inside an errand: a photo or a PDF always belongs to one, never on its own, so there is no separate
+place for the group's documents. Up to 10 per errand, 10 MB each, in Blob Storage (Azurite locally),
+[ADR 0006](adr/0006-attachments-go-through-the-api.md).
+
+- [x] Photos and PDFs on an errand: add, see and delete them (built in v0.1 for tasks, moved to errands in PR #55)
+- [x] Attach files while creating an errand, not only once it exists: chosen in the form, uploaded when it is saved
+      (tried on the phone on 2026-12-11)
 
 ## v0.4: Places and location
 

@@ -9,13 +9,14 @@ import '../../errands/data/errands_providers.dart';
 import '../data/attachment_cache.dart';
 import '../data/attachment_dtos.dart';
 import '../data/attachment_picker.dart';
+import '../data/attachment_preparer.dart';
 import '../data/attachment_session.dart';
 import '../data/attachments_repository.dart';
 import '../data/pdf_opener.dart';
 import '../data/photo_processor.dart';
 
-const String kInvalidOrTooLargeAttachmentMessage =
-    'El archivo no es válido o supera los 10 MB.';
+export '../data/attachment_preparer.dart'
+    show kInvalidOrTooLargeAttachmentMessage;
 
 typedef ErrandAttachmentsKey = ({String groupId, String errandId});
 
@@ -114,37 +115,13 @@ class ErrandAttachmentsController extends AsyncNotifier<ErrandAttachmentsState> 
         AttachmentUploadProgress(fileName: picked.fileName, progress: null),
       );
 
-      final AttachmentFile file;
-      if (source.isPhoto) {
-        final raw = await picked.read();
-        if (!ref.mounted || token.isCancelled) return null;
-        final processed = await ref.read(photoProcessorProvider)(raw);
-        if (!ref.mounted || token.isCancelled) return null;
-        if (processed.isEmpty || processed.length > kAttachmentMaxBytes) {
-          return kInvalidOrTooLargeAttachmentMessage;
-        }
-        file = AttachmentFile(
-          fileName: picked.fileName,
-          contentType: 'image/jpeg',
-          bytes: processed,
-        );
-      } else {
-        final length = await picked.length();
-        if (!ref.mounted || token.isCancelled) return null;
-        if (length <= 0 || length > kAttachmentMaxBytes) {
-          return kInvalidOrTooLargeAttachmentMessage;
-        }
-        final bytes = await picked.read();
-        if (!ref.mounted || token.isCancelled) return null;
-        if (bytes.isEmpty || bytes.length > kAttachmentMaxBytes) {
-          return kInvalidOrTooLargeAttachmentMessage;
-        }
-        file = AttachmentFile(
-          fileName: picked.fileName,
-          contentType: 'application/pdf',
-          bytes: bytes,
-        );
-      }
+      final file = await prepareAttachment(
+        picked,
+        source,
+        processPhoto: ref.read(photoProcessorProvider),
+        cancelled: () => !ref.mounted || token.isCancelled,
+      );
+      if (file == null) return null;
 
       _setUpload(
         AttachmentUploadProgress(fileName: file.fileName, progress: 0),
@@ -181,6 +158,8 @@ class ErrandAttachmentsController extends AsyncNotifier<ErrandAttachmentsState> 
       }
       unawaited(ref.read(errandsListProvider.notifier).refresh());
       return null;
+    } on AttachmentPickException catch (error) {
+      return error.message;
     } on UnreadablePhotoException {
       return 'No se ha podido leer la foto.';
     } on ApiException catch (error) {
