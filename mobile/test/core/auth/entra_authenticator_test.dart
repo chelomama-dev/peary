@@ -15,6 +15,9 @@ class _InMemoryTokenStorage implements TokenStorage {
   Future<StoredAuthSession?> read() async => session;
 
   @override
+  Future<StoredAuthSession?> readOrThrow() async => session;
+
+  @override
   Future<void> write(StoredAuthSession value) async {
     writeCount++;
     session = value;

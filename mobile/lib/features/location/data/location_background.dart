@@ -42,12 +42,12 @@ Future<ReportOutcome?> reportLocationFromBackground() async {
     final entra = config.entra;
     if (config.demoMode || entra == null) return null;
 
-    final storage = const SecureTokenStorage.readOnlyOnError();
+    const storage = SecureTokenStorage();
     final scheduler = WorkmanagerLocationTaskScheduler(
       callbackDispatcher: locationTaskDispatcher,
       initializeFirst: false,
     );
-    final session = await storage.read();
+    final session = await storage.readOrThrow().catchError((_) => null);
     if (session == null) {
       // Signed out: the app cancels the task then, but it may have missed it.
       await scheduler.stop();

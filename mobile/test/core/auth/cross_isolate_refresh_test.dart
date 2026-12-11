@@ -10,8 +10,30 @@ class _SharedStorage implements TokenStorage {
   StoredAuthSession? session;
   int clears = 0;
 
+  /// How many of the next reads fail, as a keystore does now and then.
+  int failingReads = 0;
+
+  bool _fails() {
+    if (failingReads == 0) return false;
+    failingReads--;
+    return true;
+  }
+
+  /// Like [SecureTokenStorage.read]: an unreadable session is cleared.
   @override
-  Future<StoredAuthSession?> read() async => session;
+  Future<StoredAuthSession?> read() async {
+    if (_fails()) {
+      await clear();
+      return null;
+    }
+    return session;
+  }
+
+  @override
+  Future<StoredAuthSession?> readOrThrow() async {
+    if (_fails()) throw Exception('keystore');
+    return session;
+  }
 
   @override
   Future<void> write(StoredAuthSession value) async => session = value;
@@ -286,6 +308,39 @@ void main() {
     expect(await token, 'access-1');
     expect(storage.session?.refreshToken, 'refresh-1');
     expect(storage.session?.deletionPending, isTrue);
+  });
+
+  test('a failed re-read before refreshing keeps the session', () async {
+    final app = isolate(app: true);
+    expect(await app.isSignedIn(), isTrue);
+    storage.failingReads = 1;
+
+    expect(await app.getAccessToken(), 'access-1');
+    expect(storage.clears, 0);
+    expect(storage.session?.refreshToken, 'refresh-1');
+  });
+
+  test('a failed re-read after refreshing keeps the session too', () async {
+    final app = isolate(app: true);
+    expect(await app.isSignedIn(), isTrue);
+    provider.answerGate = Completer<void>();
+    final token = app.getAccessToken();
+    await Future<void>.delayed(Duration.zero);
+    storage.failingReads = 1;
+    provider.answerGate!.complete();
+
+    expect(await token, 'access-1');
+    expect(storage.clears, 0);
+    expect(storage.session?.refreshToken, 'refresh-1');
+  });
+
+  test('the background never clears a session it could not read', () async {
+    final background = isolate(app: false);
+    storage.failingReads = 1;
+
+    expect(await background.getAccessToken(), isNull);
+    expect(storage.clears, 0);
+    expect(storage.session?.refreshToken, 'refresh-0');
   });
 
   test('no refresh token: the background gives up without clearing',

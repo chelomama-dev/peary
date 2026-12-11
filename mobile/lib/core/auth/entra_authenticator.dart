@@ -268,7 +268,15 @@ class StoredAuthSession {
 
 /// Thin mockable seam around secure token persistence.
 abstract interface class TokenStorage {
+  /// The stored session, `null` if there is none. One that can't be read
+  /// (corrupted, or the keystore key is gone) is cleared and reads as none.
   Future<StoredAuthSession?> read();
+
+  /// The stored session, `null` if there is none. Never clears anything:
+  /// throws if it can't be read, so a transient keystore error is not
+  /// mistaken for signing out.
+  Future<StoredAuthSession?> readOrThrow();
+
   Future<void> write(StoredAuthSession session);
   Future<void> clear();
 }
@@ -277,36 +285,32 @@ abstract interface class TokenStorage {
 class SecureTokenStorage implements TokenStorage {
   const SecureTokenStorage([
     this._storage = const FlutterSecureStorage(),
-    this._clearOnReadError = true,
   ]);
-
-  /// For the background isolate: it must never end the session, not even an
-  /// unreadable one, which the app will deal with when it opens.
-  const SecureTokenStorage.readOnlyOnError([
-    this._storage = const FlutterSecureStorage(),
-  ]) : _clearOnReadError = false;
 
   static const String _sessionKey = 'peary_auth_session_v1';
 
   final FlutterSecureStorage _storage;
-  final bool _clearOnReadError;
 
   @override
   Future<StoredAuthSession?> read() async {
     try {
-      final raw = await _storage.read(key: _sessionKey);
-      if (raw == null || raw.isEmpty) return null;
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) {
-        if (_clearOnReadError) await clear();
-        return null;
-      }
-      return StoredAuthSession.fromJson(decoded);
+      return await readOrThrow();
     } on Object {
       // Corrupted JSON or invalidated keystore key: clear and treat as signed out.
-      if (_clearOnReadError) await clear();
+      await clear();
       return null;
     }
+  }
+
+  @override
+  Future<StoredAuthSession?> readOrThrow() async {
+    final raw = await _storage.read(key: _sessionKey);
+    if (raw == null || raw.isEmpty) return null;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('The stored session is not an object.');
+    }
+    return StoredAuthSession.fromJson(decoded);
   }
 
   @override
@@ -541,17 +545,31 @@ class EntraAuthenticator implements Authenticator {
 
   Future<StoredAuthSession?> _loadSession() async {
     if (_loaded) return _cachedSession;
-    _cachedSession = await _tokenStorage.read();
+    _cachedSession = mayEndSession
+        ? await _tokenStorage.read()
+        : await _readWithoutEnding();
     _loaded = true;
     return _cachedSession;
   }
 
-  /// What the other isolate may have stored since this one read it.
-  Future<StoredAuthSession?> _readShared() async {
+  /// The background can't end the session, not even an unreadable one: the
+  /// app deals with that when it opens. Unreadable is no session for now.
+  Future<StoredAuthSession?> _readWithoutEnding() async {
     try {
-      return await _tokenStorage.read();
+      return await _tokenStorage.readOrThrow();
     } on Object {
       return null;
+    }
+  }
+
+  /// What the other isolate may have stored since this one read it. Never
+  /// clears it: unreadable for a moment, it is taken as unchanged, so the
+  /// cached session goes on.
+  Future<StoredAuthSession?> _readShared() async {
+    try {
+      return await _tokenStorage.readOrThrow();
+    } on Object {
+      return _cachedSession;
     }
   }
 
