@@ -43,12 +43,12 @@ API or the app do, and each side uses only what it describes ([AGENTS.md](../AGE
 | `PATCH /api/groups/{groupId}/membership` | My settings in a group (share my shifts) | Yes |
 | `GET /api/groups/{groupId}/shifts` | The shifts of the members who share them | Yes |
 | **v0.4: location** | | |
-| `PUT /api/me/location` | Send my current position | No |
-| `DELETE /api/me/location` | Delete my position | No |
-| `GET /api/groups/{groupId}/locations` | The last position of the members who share it | No |
-| `POST /api/groups/{groupId}/locations/refresh` | Ask the members' phones for a fresh position | No |
-| `GET /api/maps/tiles/{z}/{x}/{y}` | A map tile (Azure Maps, through the API) | No |
-| `GET /api/maps/attribution` | The copyright text the map must show | No |
+| `PUT /api/me/location` | Send my current position | Yes |
+| `DELETE /api/me/location` | Delete my position | Yes |
+| `GET /api/groups/{groupId}/locations` | The last position of the members who share it | Yes |
+| `POST /api/groups/{groupId}/locations/refresh` | Ask the members' phones for a fresh position | Yes |
+| `GET /api/maps/tiles/{z}/{x}/{y}` | A map tile (Azure Maps, through the API) | Yes |
+| `GET /api/maps/attribution` | The copyright text the map must show | Yes |
 
 The calendar (v0.2) shows the errands of a month (`from`, `to` and `status=all`) with the shifts, and adds
 `sharesShifts` to the members of a group. Tasks (`/tasks`) and appointments (`/events`) were replaced by errands on
@@ -826,3 +826,10 @@ Completing an errand that repeats, or reopening one, assigns nobody: the next er
   [ADR 0012](adr/0012-azure-maps-tiles-through-the-api.md)): `/api/me/location`, `sharesLocation` in the
   membership, the group object and `/api/me`'s groups, the group's locations and their refresh, the
   `locationRequest` push, and the map tiles and attribution through the API. Not implemented yet.
+- 2026-12-11: v0.4 location implemented, with these readings (from the location API PR): `capturedAt` must carry
+  its offset (`Z` or `+01:00`, `400` without one) and is stored in UTC; only an **earlier** `capturedAt` is ignored
+  (an equal one overwrites); the 24 hours and the 5 minutes count from `capturedAt`; the refresh's "one every 5
+  minutes" is kept in the API's memory (one replica, ADR 0008), so a restart may send one more. On the maps, a
+  tile out of range is a `400` before the group check; `bounds` needs south ≤ north (west may be east of east, across
+  the antimeridian); Azure Maps sends each copyright as HTML, and the API returns it as plain text (`©2026 TomTom`).
+  The `503` and `429` carry a `detail` in Spanish.
