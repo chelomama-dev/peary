@@ -34,8 +34,8 @@ the web.
 - [x] Delete the account from the app ([ADR 0007](adr/0007-account-deletion.md)), 2026-12-02
 - [x] Refuse to re-create a user whose deletion is pending (a sign-in or a token from before the deletion must not
       bring the account back), keeping only the `oid` for the token's lifetime (2026-12-10: `401`, two days)
-- [ ] Graph app registration in the `getpeary` tenant (`User.ReadWrite.All`, `User.DeleteRestore.All`), for ADR 0007.
-      Required before going live: without it a deleted account's email is refused for good
+- [x] Graph app registration `peary-graph` in the `getpeary` tenant (`User.ReadWrite.All`, `User.DeleteRestore.All`),
+      for ADR 0007. Working locally on 2026-12-11; production still needs its secret in Key Vault (`infra/README.md`)
 - [ ] The app tells a deleted account's `401` apart from an expired session ("Esta cuenta se ha eliminado") and
       ends the browser session too, so signing in again doesn't look like a loop (from PR #52's review)
 - [ ] Admin tool to delete an account requested by email
