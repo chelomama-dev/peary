@@ -100,4 +100,19 @@ void main() {
       );
     });
   });
+
+  group('nowInTimeZone', () {
+    test('is the wall time of the zone', () {
+      final now = nowInTimeZone(
+        'Europe/Madrid',
+        now: DateTime.utc(2026, 12, 11, 9, 41),
+      );
+      expect(now, DateTime(2026, 12, 11, 10, 41));
+    });
+
+    test('falls back to the device time for an unknown zone', () {
+      final instant = DateTime.utc(2026, 12, 11, 9, 41);
+      expect(nowInTimeZone('Invalid/Zone', now: instant), instant.toLocal());
+    });
+  });
 }
