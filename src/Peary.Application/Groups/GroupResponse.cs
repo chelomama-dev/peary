@@ -12,7 +12,13 @@ public sealed record GroupResponse(
     DateTime CreatedAt);
 
 public sealed record MemberResponse(
-    Guid UserId, string? Name, string? Email, string Role, bool SharesShifts, DateTime JoinedAt);
+    Guid UserId,
+    string? Name,
+    string? Email,
+    string Role,
+    bool SharesShifts,
+    bool SharesLocation,
+    DateTime JoinedAt);
 
 /// <summary>Builds the group object of the contract, as one of its members sees it.</summary>
 public sealed class GroupResponseBuilder(IUserRepository users)
@@ -29,7 +35,13 @@ public sealed class GroupResponseBuilder(IUserRepository users)
             {
                 var user = people.GetValueOrDefault(m.UserId);
                 return new MemberResponse(
-                    m.UserId, user?.Name, user?.Email, GroupRoles.ToContract(m.Role), m.SharesShifts, m.JoinedAt);
+                    m.UserId,
+                    user?.Name,
+                    user?.Email,
+                    GroupRoles.ToContract(m.Role),
+                    m.SharesShifts,
+                    m.SharesLocation,
+                    m.JoinedAt);
             })
             .ToList();
 

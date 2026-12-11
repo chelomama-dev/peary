@@ -55,6 +55,7 @@ internal sealed class AccountRepository(PearyDbContext db) : IAccountRepository
     {
         await db.Shifts.Where(s => s.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.ShiftTypes.Where(t => t.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.UserLocations.Where(l => l.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.Devices.Where(d => d.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(cancellationToken);
     }
@@ -103,6 +104,9 @@ internal sealed class GroupRepository(PearyDbContext db) : IGroupRepository
         await db.Groups.AsNoTracking()
             .Where(g => g.Members.Any(m => m.UserId == userId))
             .ToListAsync(cancellationToken);
+
+    public Task<bool> BelongsToAnyGroupAsync(Guid userId, CancellationToken cancellationToken) =>
+        db.GroupMembers.AnyAsync(m => m.UserId == userId, cancellationToken);
 
     public Task<GroupMember?> FindMembershipAsync(Guid groupId, Guid userId, CancellationToken cancellationToken) =>
         db.GroupMembers.AsNoTracking()

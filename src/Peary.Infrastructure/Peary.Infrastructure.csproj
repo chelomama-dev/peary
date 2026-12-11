@@ -12,6 +12,9 @@
     <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />
     <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" Version="17.0.0" />
     <PackageReference Include="FirebaseAdmin" Version="3.7.1" />
+    <!-- IHttpClientFactory for the Azure Maps proxy (ADR 0012). Part of the ASP.NET Core shared framework the API
+         already runs on; pinned with the other 10.0 packages -->
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
     <!-- Pin: keep every project on the same EF Core version as EF Design in the Api, whatever Aspire pulls. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />

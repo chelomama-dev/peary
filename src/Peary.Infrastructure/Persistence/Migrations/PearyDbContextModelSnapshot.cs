@@ -259,6 +259,9 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(16)");
 
+                    b.Property<bool>("SharesLocation")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("SharesShifts")
                         .HasColumnType("bit");
 
@@ -301,6 +304,34 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Invitations", (string)null);
+                });
+
+            modelBuilder.Entity("Peary.Domain.Locations.UserLocation", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<double>("Accuracy")
+                        .HasColumnType("float");
+
+                    b.Property<DateTime>("CapturedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("float");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("float");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("CapturedAt");
+
+                    b.ToTable("UserLocations", (string)null);
                 });
 
             modelBuilder.Entity("Peary.Domain.Shifts.Shift", b =>
@@ -483,6 +514,15 @@ namespace Peary.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("InvitedById")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Peary.Domain.Locations.UserLocation", b =>
+                {
+                    b.HasOne("Peary.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Peary.Domain.Shifts.Shift", b =>

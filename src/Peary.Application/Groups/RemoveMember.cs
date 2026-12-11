@@ -1,4 +1,5 @@
 using Peary.Application.Common;
+using Peary.Application.Locations;
 
 namespace Peary.Application.Groups;
 
@@ -11,6 +12,7 @@ public sealed class RemoveMemberHandler(
     GroupContext context,
     IGroupRepository groups,
     IErrandRepository errands,
+    ILocationRepository locations,
     IUnitOfWork unitOfWork,
     TimeProvider time)
 {
@@ -41,6 +43,10 @@ public sealed class RemoveMemberHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // Their location stops being shared with the group with the membership; if it was the last group that had
+        // it, the position goes too (ADR 0011)
+        await locations.StoppedSharingAsync(userId, cancellationToken);
     }
 }
 

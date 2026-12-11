@@ -4,10 +4,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Peary.Application.Attachments;
 using Peary.Application.Common;
+using Peary.Application.Locations;
 using Peary.Application.Reminders;
 using Peary.Infrastructure.Attachments;
 using Peary.Infrastructure.BackgroundJobs;
 using Peary.Infrastructure.Identity;
+using Peary.Infrastructure.Maps;
 using Peary.Infrastructure.Notifications;
 using Peary.Infrastructure.Persistence;
 using Peary.Infrastructure.Persistence.Repositories;
@@ -39,13 +41,16 @@ public static class DependencyInjection
         builder.Services.AddScoped<IShiftTypeRepository, ShiftTypeRepository>();
         builder.Services.AddScoped<IShiftRepository, ShiftRepository>();
         builder.Services.AddScoped<IReminderRepository, ReminderRepository>();
+        builder.Services.AddScoped<ILocationRepository, LocationRepository>();
 
         builder.Services.AddHostedService<ExpiredInvitationsPurger>();
+        builder.Services.AddHostedService<StaleLocationsPurger>();
 
         builder.AddBlobAttachments();
         builder.AddFirebasePushNotifications();
         builder.AddServiceBusReminders();
         builder.AddIdentityDeletion();
+        builder.AddAzureMaps();
 
         return builder;
     }

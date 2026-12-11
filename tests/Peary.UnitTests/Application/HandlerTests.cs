@@ -139,7 +139,7 @@ public class HandlerTests
         var group = await EnterNewGroupAsync(admin, GroupRole.Member);
 
         await Assert.ThrowsAsync<ForbiddenException>(
-            () => new RemoveMemberHandler(_context, _store, _store, _store, _time).HandleAsync(admin, CancellationToken.None));
+            () => new RemoveMemberHandler(_context, _store, _store, _store, _store, _time).HandleAsync(admin, CancellationToken.None));
         Assert.Equal(2, group.Members.Count);
     }
 
@@ -150,7 +150,7 @@ public class HandlerTests
         _store.Groups.Add(group);
         await new GroupAccess(_caller, _store, _context).EnterAsync(group.Id, false, CancellationToken.None);
 
-        await new RemoveMemberHandler(_context, _store, _store, _store, _time).HandleAsync(_caller.ObjectId, CancellationToken.None);
+        await new RemoveMemberHandler(_context, _store, _store, _store, _store, _time).HandleAsync(_caller.ObjectId, CancellationToken.None);
 
         Assert.Empty(_store.Groups);
         Assert.Equal(1, _store.Saves);
@@ -162,7 +162,7 @@ public class HandlerTests
         await EnterNewGroupAsync(Guid.NewGuid(), GroupRole.Member, callerIsCreator: true);
 
         await Assert.ThrowsAsync<NotFoundException>(
-            () => new RemoveMemberHandler(_context, _store, _store, _store, _time).HandleAsync(Guid.NewGuid(), CancellationToken.None));
+            () => new RemoveMemberHandler(_context, _store, _store, _store, _store, _time).HandleAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
     [Fact]

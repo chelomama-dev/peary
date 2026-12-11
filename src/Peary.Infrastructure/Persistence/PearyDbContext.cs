@@ -5,6 +5,7 @@ using Peary.Application.Common;
 using Peary.Domain.Devices;
 using Peary.Domain.Groups;
 using Peary.Domain.Invitations;
+using Peary.Domain.Locations;
 using Peary.Domain.Shifts;
 using Peary.Domain.Errands;
 using Peary.Domain.Users;
@@ -31,6 +32,8 @@ public sealed class PearyDbContext(DbContextOptions<PearyDbContext> options) : D
     public DbSet<ShiftType> ShiftTypes => Set<ShiftType>();
 
     public DbSet<Shift> Shifts => Set<Shift>();
+
+    public DbSet<UserLocation> UserLocations => Set<UserLocation>();
 
     public DbSet<PendingIdentityDeletion> PendingIdentityDeletions => Set<PendingIdentityDeletion>();
 

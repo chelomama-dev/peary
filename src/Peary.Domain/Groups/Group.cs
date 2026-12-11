@@ -85,6 +85,13 @@ public sealed class Group
         member.SharesShifts = share;
     }
 
+    /// <summary>The member's own choice of sharing their location with this group (ADR 0011).</summary>
+    public void ShareLocation(Guid userId, bool share)
+    {
+        var member = FindMember(userId) ?? throw new InvalidOperationException($"User {userId} is not a member.");
+        member.SharesLocation = share;
+    }
+
     /// <summary>
     /// Takes a member out of the group. Returns true when nobody is left, and then the caller must delete the group
     /// and all its data.
