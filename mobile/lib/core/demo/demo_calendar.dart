@@ -9,6 +9,7 @@ mixin _DemoCalendar {
   String _nextId(String prefix);
   GroupDetail getGroup(String groupId);
   Map<String, GroupDetail> get _groups;
+  void _forgetMyLocationIfNotShared();
 
   static const String mananaTypeId = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
   static const String tardeTypeId = '4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f70';
@@ -317,12 +318,16 @@ mixin _DemoCalendar {
       members: [
         for (final member in group.members)
           member.userId == DemoStore.currentUserId
-              ? member.copyWith(sharesShifts: request.sharesShifts)
+              ? member.copyWith(
+                  sharesShifts: request.sharesShifts,
+                  sharesLocation: request.sharesLocation,
+                )
               : member,
       ],
       createdAt: group.createdAt,
     );
     _groups[groupId] = updated;
+    _forgetMyLocationIfNotShared();
     return updated;
   }
 

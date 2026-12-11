@@ -17,16 +17,19 @@ import '../../features/errands/data/errand_validation.dart';
 import '../../features/errands/data/errands_repository.dart';
 import '../../features/groups/data/group_dtos.dart';
 import '../../features/invitations/data/invitation_dtos.dart';
+import '../../features/location/data/location_dtos.dart';
 import '../../features/me/data/me_dtos.dart';
 
 part 'demo_attachments.dart';
 part 'demo_calendar.dart';
 part 'demo_errands.dart';
+part 'demo_location.dart';
 
 /// Shared in-memory store backing the demo repositories when `DEMO=true`.
 ///
 /// All fixtures are made up and shaped after the examples in `docs/api.md`.
-class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
+class DemoStore
+    with _DemoCalendar, _DemoErrands, _DemoAttachments, _DemoLocation {
   DemoStore({
     DateTime? now,
     DateTime Function()? clock,
@@ -37,6 +40,7 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
     _seedErrands(withGroups: !startWithoutGroups);
     _seedAttachments();
     _seedCalendar();
+    _seedLocations();
   }
 
   static const String currentUserId = '6b1d2c8e-5f0a-4c1e-9a7b-2d3e4f5a6b7c';
@@ -98,6 +102,7 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
             role: GroupRole.member,
             joinedAt: nowUtc.subtract(const Duration(days: 29)),
             sharesShifts: true,
+            sharesLocation: true,
           ),
           GroupMember(
             userId: pabloUserId,
@@ -105,6 +110,7 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
             email: 'pablo@example.com',
             role: GroupRole.member,
             joinedAt: nowUtc.subtract(const Duration(days: 20)),
+            sharesLocation: true,
           ),
         ],
       );
@@ -189,6 +195,9 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
             name: g.name,
             role: g.myRole,
             memberCount: g.members.length,
+            sharesLocation: g.members.any(
+              (m) => m.userId == currentUserId && m.sharesLocation,
+            ),
           ),
         )
         .toList()
@@ -383,6 +392,7 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
 
   void _deleteGroup(String groupId) {
     _groups.remove(groupId);
+    _forgetMyLocationIfNotShared();
     _groupInvitationsByGroup.remove(groupId);
     for (final errand in _errandsByGroup.remove(groupId) ?? const <Errand>[]) {
       _forgetErrand(errand.errandId);
@@ -406,6 +416,7 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
       members: remainingMembers,
       createdAt: group.createdAt,
     );
+    _forgetMyLocationIfNotShared();
   }
 
   /// Deletes the demo user's account as `docs/api.md` says: their own data
@@ -423,6 +434,7 @@ class DemoStore with _DemoCalendar, _DemoErrands, _DemoAttachments {
     _anonymiseInvitations();
     _anonymiseUploads();
     _deleteMyCalendarData();
+    deleteMyLocation();
   }
 
   /// If the current user is the only admin of [group], the member who has been

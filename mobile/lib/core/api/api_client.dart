@@ -392,6 +392,16 @@ class ApiClient {
     });
   }
 
+  Future<Map<String, dynamic>> putJson(
+    String path, {
+    Object? data,
+  }) async {
+    return _guard(() async {
+      final response = await dio.put<Map<String, dynamic>>(path, data: data);
+      return _requireJsonMap(response);
+    });
+  }
+
   Future<void> putNoContent(
     String path, {
     Object? data,

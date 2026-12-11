@@ -11,6 +11,7 @@ class GroupSummary {
     required this.name,
     required this.role,
     required this.memberCount,
+    this.sharesLocation = false,
   });
 
   factory GroupSummary.fromJson(Map<String, dynamic> json) =>
@@ -20,6 +21,10 @@ class GroupSummary {
   final String name;
   final GroupRole role;
   final int memberCount;
+
+  /// Whether the user shares their location with this group (v0.4).
+  @JsonKey(defaultValue: false)
+  final bool sharesLocation;
 
   Map<String, dynamic> toJson() => _$GroupSummaryToJson(this);
 }
@@ -98,6 +103,10 @@ class MeResponse {
     }
     return 'Sin nombre';
   }
+
+  /// The user shares their location with at least one group: the background
+  /// task runs only while this is true (docs/api.md, "Get the signed-in user").
+  bool get sharesLocationAnywhere => groups.any((g) => g.sharesLocation);
 
   Map<String, dynamic> toJson() => _$MeResponseToJson(this);
 }
