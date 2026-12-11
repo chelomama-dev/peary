@@ -64,29 +64,48 @@ Page<void> calendarDayPage(
     transitionsBuilder: (context, animation, secondaryAnimation, child) =>
         GrowFromRect(
           animation: animation,
-          from: extra is Rect ? extra : null,
+          from: extra is DayOpenOrigin ? extra : null,
+          openedDay: date,
           child: child,
         ),
   );
 }
 
+/// Where the day view grows from: the tapped cell's rect on a screen of
+/// [screen] size.
+class DayOpenOrigin {
+  const DayOpenOrigin({required this.rect, required this.screen});
+
+  final Rect rect;
+  final Size screen;
+}
+
 /// A container transform: the [from] rect (on screen) grows to fill the
-/// route while the page fades in over it; reversed on the way back.
-class GrowFromRect extends StatelessWidget {
+/// route while the page fades in over it; reversed on the way back. Once the
+/// rect no longer holds [openedDay] (the view swiped to another day, or the
+/// screen changed size) it fades instead.
+class GrowFromRect extends ConsumerWidget {
   const GrowFromRect({
     super.key,
     required this.animation,
     required this.from,
     required this.child,
+    this.openedDay,
   });
 
   final Animation<double> animation;
-  final Rect? from;
+  final DayOpenOrigin? from;
+  final DateTime? openedDay;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final from = this.from;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final focus = ref.watch(calendarFocusDayProvider);
+    final opened = openedDay;
+    final sameDay =
+        focus == null || opened == null || isSameDate(focus, opened);
+    final sameScreen = this.from?.screen == MediaQuery.sizeOf(context);
+    final from = sameDay && sameScreen ? this.from?.rect : null;
     final curved = CurvedAnimation(
       parent: animation,
       curve: Curves.fastOutSlowIn,
@@ -195,6 +214,7 @@ class _CalendarDayScreenState extends ConsumerState<CalendarDayScreen> {
   }
 
   void _goTo(DateTime day) {
+    if (!_pages.hasClients) return;
     final page = daysBetween(kCalendarFirstDay, day);
     if ((page - (_pages.page ?? page).round()).abs() > 1) {
       _pages.jumpToPage(page);
@@ -286,7 +306,7 @@ class _CalendarDayScreenState extends ConsumerState<CalendarDayScreen> {
           IconButton(
             tooltip: 'Ir a hoy',
             icon: const Icon(Icons.today_outlined),
-            onPressed: isToday ? null : () => _goTo(today),
+            onPressed: isToday || group == null ? null : () => _goTo(today),
           ),
         ],
       ),
@@ -722,11 +742,15 @@ class _TimelineState extends State<_Timeline> {
                           left: 0,
                           width: _Timeline.gutter - 8,
                           height: 16,
-                          child: Text(
-                            '${hour.toString().padLeft(2, '0')}:00',
-                            textAlign: TextAlign.right,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
+                          // Past 1.3x the label no longer fits its 16 dp.
+                          child: MediaQuery.withClampedTextScaling(
+                            maxScaleFactor: 1.3,
+                            child: Text(
+                              '${hour.toString().padLeft(2, '0')}:00',
+                              textAlign: TextAlign.right,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ),
@@ -801,6 +825,7 @@ class _TimelineState extends State<_Timeline> {
       key: ValueKey(
         shift != null
             ? 'calendar-day-shift-${shift.member.userId}-${entry.start}'
+                  '${entry.continuesFromPreviousDay ? '-continued' : ''}'
             : 'calendar-day-errand-${errand!.errandId}',
       ),
       top: top + 1,

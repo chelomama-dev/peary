@@ -35,9 +35,10 @@ Widget _app(
 
 Finder _day(String date) => find.byKey(ValueKey('calendar-day-$date'));
 Finder _errand(String id) => find.byKey(ValueKey('calendar-day-errand-$id'));
-Finder _shift(String userId, String start) {
+Finder _shift(String userId, String start, {bool continued = false}) {
   final minutes = parseMinutes(start);
-  return find.byKey(ValueKey('calendar-day-shift-$userId-$minutes'));
+  final suffix = continued ? '-continued' : '';
+  return find.byKey(ValueKey('calendar-day-shift-$userId-$minutes$suffix'));
 }
 
 int parseMinutes(String time) =>
@@ -201,7 +202,7 @@ void main() {
       const Offset(0, 2000),
     );
     await tester.pumpAndSettle();
-    final morning = tester.getRect(_shift(_lucia, '00:00'));
+    final morning = tester.getRect(_shift(_lucia, '00:00', continued: true));
     expect(morning.height, closeTo(7 * 56, 3));
     expect(find.text('23:00–07:00 (+1)'), findsOneWidget);
   });
@@ -233,6 +234,63 @@ void main() {
 
     // Android back.
     await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Diciembre de 2026'), findsOneWidget);
+  });
+
+  testWidgets('a day of the next month opens without turning the month', (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+
+    // November's last row holds 1 to 6 December.
+    await tester.tap(_day('2026-12-02'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('Noviembre de 2026', skipOffstage: false), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Miércoles, 2 de diciembre'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Noviembre de 2026'), findsOneWidget);
+  });
+
+  testWidgets('after a swipe, back fades instead of shrinking into the cell', (
+    tester,
+  ) async {
+    usePhoneScreen(tester);
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+    await tester.tap(_day('2026-11-30'));
+    await tester.pumpAndSettle();
+    await tester.fling(
+      find.byKey(const ValueKey('calendar-day-timeline')),
+      const Offset(-300, 0),
+      1000,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // The 30 November cell isn't where 1 December is: no growing rect.
+    expect(
+      find.descendant(
+        of: find.byType(GrowFromRect),
+        matching: find.byType(ClipRRect),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(GrowFromRect),
+        matching: find.byType(FadeTransition),
+      ),
+      findsWidgets,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Diciembre de 2026'), findsOneWidget);
   });

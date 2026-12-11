@@ -135,9 +135,21 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   /// The day a new errand starts on: today in today's month, else the 1st.
   DateTime get _newErrandDay => monthOf(_today) == _month ? _today : _month;
 
+  /// The day last opened and the month that was on screen then: a leading
+  /// or trailing day opens without turning the month behind it.
+  DateTime? _openedDay;
+  DateTime? _openedFromMonth;
+
   void _openDay(DateTime day, Rect? from) {
+    _openedDay = day;
+    _openedFromMonth = _month;
     ref.read(calendarFocusDayProvider.notifier).focus(day);
-    context.push(calendarDayLocation(day), extra: from);
+    context.push(
+      calendarDayLocation(day),
+      extra: from == null
+          ? null
+          : DayOpenOrigin(rect: from, screen: MediaQuery.sizeOf(context)),
+    );
   }
 
   @override
@@ -146,9 +158,12 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     ref.listen(currentGroupProvider, (_, _) => _syncToday());
     // The day view swiped into another month: show it on the way back.
     ref.listen(calendarFocusDayProvider, (_, day) {
-      if (day != null && monthOf(day) != _month) {
-        _goToMonth(monthOf(day), animate: false);
-      }
+      if (day == null) return;
+      final opened = _openedDay;
+      final target = opened != null && isSameDate(day, opened)
+          ? (_openedFromMonth ?? monthOf(day))
+          : monthOf(day);
+      if (target != _month) _goToMonth(target, animate: false);
     });
 
     return Scaffold(

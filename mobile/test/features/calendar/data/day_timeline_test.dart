@@ -30,6 +30,14 @@ const _untilMidnight = ShiftType(
   startTime: '16:00',
   endTime: '00:00',
 );
+const _fullDay = ShiftType(
+  shiftTypeId: 'g',
+  name: 'Guardia',
+  code: 'G',
+  color: '#E76F51',
+  startTime: '08:00',
+  endTime: '08:00',
+);
 const _off = ShiftType(
   shiftTypeId: 'l',
   name: 'Libre',
@@ -70,7 +78,7 @@ CalendarMonthData _data(
       MemberShifts(
         userId: 'u1',
         name: 'Lucía',
-        shiftTypes: const [_morning, _night, _untilMidnight, _off],
+        shiftTypes: const [_morning, _night, _untilMidnight, _fullDay, _off],
         days: [
           for (final entry in lucia.entries)
             ShiftDay(date: entry.key, shiftTypeId: entry.value),
@@ -216,6 +224,16 @@ void main() {
         previousDay: jan,
       );
       expect((day.timed.single.start, day.timed.single.end), (0, 360));
+    });
+
+    test('a 24-hour shift from 08:00 to 08:00 runs into the next morning', () {
+      final data = _data(dec, lucia: {'2026-12-10': 'g'});
+      final first = buildDayTimeline(DateTime(2026, 12, 10), day: data);
+      expect((first.timed.single.start, first.timed.single.end), (480, 1440));
+      expect(first.timed.single.continuesNextDay, isTrue);
+      final next = buildDayTimeline(DateTime(2026, 12, 11), day: data);
+      expect((next.timed.single.start, next.timed.single.end), (0, 480));
+      expect(next.timed.single.continuesFromPreviousDay, isTrue);
     });
 
     test('a shift that ends at midnight does not spill into the next day', () {
