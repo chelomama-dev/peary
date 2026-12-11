@@ -76,6 +76,9 @@ class FakeLocationRepository implements LocationRepository {
   final sent = <MyLocationRequest>[];
   final calls = <String>[];
   bool sharing = true;
+
+  /// Runs on each PUT, before it answers.
+  void Function()? onSend;
   Object? sendError;
   Object? getError;
   Completer<void>? getGate;
@@ -84,6 +87,7 @@ class FakeLocationRepository implements LocationRepository {
   @override
   Future<bool> sendMyLocation(MyLocationRequest request) async {
     calls.add('put');
+    onSend?.call();
     if (sendError case final error?) throw error;
     sent.add(request);
     return sharing;

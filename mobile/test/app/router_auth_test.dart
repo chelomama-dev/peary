@@ -390,12 +390,12 @@ void main() {
     expect(find.text('Iniciar sesión'), findsNothing);
     expect(find.text('Configuración incompleta'), findsNothing);
 
-    // Calendario sits between Recados and Grupo.
+    // Calendario and Mapa sit between Recados and Grupo.
     final labels = tester
         .widgetList<NavigationDestination>(find.byType(NavigationDestination))
         .map((d) => d.label)
         .toList();
-    expect(labels, ['Recados', 'Calendario', 'Grupo']);
+    expect(labels, ['Recados', 'Calendario', 'Mapa', 'Grupo']);
     await tester.tap(find.text('Calendario'));
     await tester.pumpAndSettle();
     expect(find.text('Nuevo recado'), findsOneWidget);

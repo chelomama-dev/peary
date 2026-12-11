@@ -102,7 +102,9 @@ class _Adapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    requests.add('${options.method} ${options.headers['Authorization']}');
+    requests.add(
+      '${options.method} ${options.path} ${options.headers['Authorization']}',
+    );
     await gate?.future;
     return ResponseBody.fromString('', 401);
   }
@@ -307,7 +309,12 @@ void main() {
 
     await controller().signOut();
 
-    expect(adapter.requests, ['DELETE Bearer access-1']);
+    // My position, then this phone's push registration.
+    expect(adapter.requests, [
+      'DELETE /api/me/location Bearer access-1',
+      startsWith('DELETE /api/me/devices/'),
+    ]);
+    expect(adapter.requests.last, endsWith(' Bearer access-1'));
     expect(oidc.refreshes, 0);
     expect(oidc.endedSessions, ['id-1']);
     expect(states, [signedOut]);
@@ -344,7 +351,8 @@ void main() {
     gate.complete();
     await Future.wait([first, second]);
 
-    expect(adapter.requests, hasLength(1));
+    // One sign-out: my position and the push registration, once each.
+    expect(adapter.requests, hasLength(2));
     expect(oidc.endedSessions, ['id-1']);
   });
 

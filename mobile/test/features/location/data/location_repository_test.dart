@@ -41,20 +41,20 @@ class _Adapter implements HttpClientAdapter {
 }
 
 ResponseBody _json(Object body, {int status = 200}) => ResponseBody.fromString(
-      jsonEncode(body),
-      status,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
+  jsonEncode(body),
+  status,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
 
 ApiClient _client(_Adapter adapter) => ApiClient(
-      createDio(
-        baseUrl: 'http://localhost:5080',
-        authenticator: FakeAuthenticator(accessToken: 'token-123'),
-        httpClientAdapter: adapter,
-      ),
-    );
+  createDio(
+    baseUrl: 'http://localhost:5080',
+    authenticator: FakeAuthenticator(accessToken: 'token-123'),
+    httpClientAdapter: adapter,
+  ),
+);
 
 /// The examples of docs/api.md, "The group's locations (v0.4)".
 const _locationsExample = {
@@ -158,17 +158,17 @@ void main() {
     });
 
     test('the membership PATCH sends only what changes', () {
+      expect(const UpdateMembershipRequest(sharesLocation: true).toJson(), {
+        'sharesLocation': true,
+      });
+      expect(const UpdateMembershipRequest(sharesShifts: false).toJson(), {
+        'sharesShifts': false,
+      });
       expect(
-        const UpdateMembershipRequest(sharesLocation: true).toJson(),
-        {'sharesLocation': true},
-      );
-      expect(
-        const UpdateMembershipRequest(sharesShifts: false).toJson(),
-        {'sharesShifts': false},
-      );
-      expect(
-        const UpdateMembershipRequest(sharesShifts: true, sharesLocation: true)
-            .toJson(),
+        const UpdateMembershipRequest(
+          sharesShifts: true,
+          sharesLocation: true,
+        ).toJson(),
         {'sharesShifts': true, 'sharesLocation': true},
       );
     });
@@ -179,13 +179,13 @@ void main() {
       final adapter = _Adapter((_) => _json({'sharing': false}));
       final sharing = await HttpLocationRepository(_client(adapter))
           .sendMyLocation(
-        MyLocationRequest(
-          latitude: 40.4168,
-          longitude: -3.7038,
-          accuracy: 18.5,
-          capturedAt: DateTime.utc(2026, 12, 11, 17, 46),
-        ),
-      );
+            MyLocationRequest(
+              latitude: 40.4168,
+              longitude: -3.7038,
+              accuracy: 18.5,
+              capturedAt: DateTime.utc(2026, 12, 11, 17, 46),
+            ),
+          );
       expect(sharing, isFalse);
       final request = adapter.requests.single;
       expect(request.method, 'PUT');
@@ -240,9 +240,9 @@ void main() {
       );
       final group = await HttpGroupsRepository(_client(adapter))
           .updateMembership(
-        'g1',
-        const UpdateMembershipRequest(sharesLocation: true),
-      );
+            'g1',
+            const UpdateMembershipRequest(sharesLocation: true),
+          );
       expect(group.members.single.sharesLocation, isTrue);
       expect(adapter.requests.single.path, '/api/groups/g1/membership');
       expect(adapter.requests.single.data, {'sharesLocation': true});
@@ -250,24 +250,26 @@ void main() {
   });
 
   group('HttpMapsRepository', () {
-    test('gets tiles as bytes through the API client, with the token',
-        () async {
-      final adapter = _Adapter(
-        (_) => ResponseBody.fromBytes(
-          [1, 2, 3],
-          200,
-          headers: {
-            Headers.contentTypeHeader: ['image/png'],
-          },
-        ),
-      );
-      final bytes =
-          await HttpMapsRepository(_client(adapter)).getTile(12, 2005, 1544);
-      expect(bytes, [1, 2, 3]);
-      final request = adapter.requests.single;
-      expect(request.path, '/api/maps/tiles/12/2005/1544');
-      expect(request.options.headers['Authorization'], 'Bearer token-123');
-    });
+    test(
+      'gets tiles as bytes through the API client, with the token',
+      () async {
+        final adapter = _Adapter(
+          (_) => ResponseBody.fromBytes(
+            [1, 2, 3],
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['image/png'],
+            },
+          ),
+        );
+        final bytes = await HttpMapsRepository(_client(adapter))
+            .getTile(12, 2005, 1544);
+        expect(bytes, [1, 2, 3]);
+        final request = adapter.requests.single;
+        expect(request.path, '/api/maps/tiles/12/2005/1544');
+        expect(request.options.headers['Authorization'], 'Bearer token-123');
+      },
+    );
 
     test('asks for the attribution with zoom and bounds', () async {
       final adapter = _Adapter(
@@ -275,11 +277,11 @@ void main() {
           'copyrights': ['© 2026 TomTom', '© 2026 Microsoft Corporation'],
         }),
       );
-      final attribution =
-          await HttpMapsRepository(_client(adapter)).getAttribution(
-        zoom: 12,
-        bounds: (west: -3.8, south: 40.35, east: -3.6, north: 40.5),
-      );
+      final attribution = await HttpMapsRepository(_client(adapter))
+          .getAttribution(
+            zoom: 12,
+            bounds: (west: -3.8, south: 40.35, east: -3.6, north: 40.5),
+          );
       expect(attribution.copyrights, hasLength(2));
       final request = adapter.requests.single;
       expect(request.path, '/api/maps/attribution');
@@ -295,11 +297,11 @@ void main() {
     late DemoLocationRepository repository;
     final now = DateTime.utc(2026, 12, 11, 18);
     MyLocationRequest fix(DateTime at) => MyLocationRequest(
-          latitude: 40.4168,
-          longitude: -3.7038,
-          accuracy: 18.5,
-          capturedAt: at,
-        );
+      latitude: 40.4168,
+      longitude: -3.7038,
+      accuracy: 18.5,
+      capturedAt: at,
+    );
 
     setUp(() {
       store = DemoStore(now: now);
@@ -307,18 +309,20 @@ void main() {
     });
 
     test('shows the members who share, in the group order', () async {
-      final locations =
-          await repository.getGroupLocations(DemoStore.casaGroupId);
-      expect(
-        locations.members.map((m) => m.userId),
-        [DemoStore.luciaUserId, DemoStore.pabloUserId],
+      final locations = await repository.getGroupLocations(
+        DemoStore.casaGroupId,
       );
+      expect(locations.members.map((m) => m.userId), [
+        DemoStore.luciaUserId,
+        DemoStore.pabloUserId,
+      ]);
     });
 
     test('stores nothing while I share with no group', () async {
       expect(await repository.sendMyLocation(fix(now)), isFalse);
-      final locations =
-          await repository.getGroupLocations(DemoStore.casaGroupId);
+      final locations = await repository.getGroupLocations(
+        DemoStore.casaGroupId,
+      );
       expect(
         locations.members.map((m) => m.userId),
         isNot(contains(DemoStore.currentUserId)),

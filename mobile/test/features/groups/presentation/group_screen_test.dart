@@ -620,6 +620,9 @@ void main() {
     expect(find.text('Casa de la playa'), findsAtLeastNWidgets(1));
 
     await tester.scrollUntilVisible(find.text('Salir del grupo'), 300);
+    // Clear of the navigation bar, now that the location card is above it.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Salir del grupo'));
     await tester.pumpAndSettle();
 

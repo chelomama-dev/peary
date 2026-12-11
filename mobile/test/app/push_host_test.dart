@@ -21,10 +21,14 @@ import 'package:peary/features/errands/data/errands_repository.dart';
 import 'package:peary/features/groups/data/group_dtos.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
 import 'package:peary/features/invitations/data/invitations_repository.dart';
+import 'package:peary/features/location/data/device_location.dart';
+import 'package:peary/features/location/data/location_repository.dart';
+import 'package:peary/features/location/data/location_task_scheduler.dart';
 import 'package:peary/features/me/data/me_dtos.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 
 import '../features/calendar/presentation/calendar_test_app.dart';
+import '../support/fake_location.dart';
 import '../support/fake_push.dart';
 
 const _boiler = 'Revisar la presión de la caldera';
@@ -196,6 +200,9 @@ class _App {
   late final _GatedGroupsRepository groups;
   late final _CountingErrandsRepository errands;
   late final RecordingShiftsRepository shifts;
+  final location = FakeLocationRepository();
+  final device = FakeDeviceLocation(current: LocationAccess.whileInUse);
+  final scheduler = FakeLocationTaskScheduler();
   late ProviderContainer container;
 
   Future<void> start(WidgetTester tester, {bool settle = true}) async {
@@ -219,6 +226,9 @@ class _App {
             DemoInvitationsRepository(store),
           ),
           shiftsRepositoryProvider.overrideWithValue(shifts),
+          locationRepositoryProvider.overrideWithValue(location),
+          deviceLocationProvider.overrideWithValue(device),
+          locationTaskSchedulerProvider.overrideWithValue(scheduler),
         ],
         child: Consumer(
           builder: (context, ref, _) {
@@ -569,6 +579,42 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('a locationRequest is answered quietly, with no notice', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      final errandReads = app.errands.getCalls;
+
+      app.messaging.foreground.add(
+        const PushMessage(id: 'loc-1', data: {'type': 'locationRequest'}),
+      );
+      await tester.pumpAndSettle();
+
+      expect(app.location.calls, ['put']);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(app.errands.getCalls, errandReads);
+
+      // And errand pushes still work as before.
+      app.messaging.foreground.add(_errandPush(_boilerId));
+      await tester.pumpAndSettle();
+      expect(find.text('Lucía te ha asignado\nUn recado'), findsOneWidget);
+    });
+
+    testWidgets('a locationRequest when signed out sends nothing', (
+      tester,
+    ) async {
+      final app = _App(signedIn: false);
+      await app.start(tester);
+
+      app.messaging.foreground.add(
+        const PushMessage(data: {'type': 'locationRequest'}),
+      );
+      await tester.pumpAndSettle();
+
+      expect(app.location.calls, isEmpty);
     });
 
     testWidgets('nothing is shown when signed out', (tester) async {

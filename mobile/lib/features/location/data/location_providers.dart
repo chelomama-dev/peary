@@ -38,6 +38,11 @@ class LocationSignOut {
 
   Future<void> run() async {
     await _ref.read(locationTaskSchedulerProvider).stop();
+    // Nothing is stored for somebody who shares with no group (the API
+    // deletes it with the last one), so only then is there a call to make.
+    // Not knowing, it is made. Never loaded here: that would be a call too.
+    final me = _ref.read(meProvider.exists) ? _ref.read(meProvider).value : null;
+    if (me != null && !me.sharesLocationAnywhere) return;
     try {
       await _ref
           .read(locationRepositoryProvider)

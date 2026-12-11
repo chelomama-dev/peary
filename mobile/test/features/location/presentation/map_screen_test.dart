@@ -16,15 +16,14 @@ import 'package:peary/features/location/presentation/map_screen.dart';
 import '../../../support/fake_location.dart';
 import '../../calendar/presentation/calendar_test_app.dart';
 
-MemberLocation _at(String userId, String name, Duration age) =>
-    MemberLocation(
-      userId: userId,
-      name: name,
-      latitude: 40.4531,
-      longitude: -3.6883,
-      accuracy: 65,
-      capturedAt: kTestNow.toUtc().subtract(age),
-    );
+MemberLocation _at(String userId, String name, Duration age) => MemberLocation(
+  userId: userId,
+  name: name,
+  latitude: 40.4531,
+  longitude: -3.6883,
+  accuracy: 65,
+  capturedAt: kTestNow.toUtc().subtract(age),
+);
 
 void main() {
   setUpAll(() => initializeDateFormatting(kSpanishLocale));
@@ -106,11 +105,11 @@ void main() {
 
     final scheme = Theme.of(tester.element(find.byType(MapScreen))).colorScheme;
     CircleAvatar avatarOf(String userId) => tester.widget<CircleAvatar>(
-          find.descendant(
-            of: find.byKey(ValueKey('member-location-$userId')),
-            matching: find.byType(CircleAvatar),
-          ),
-        );
+      find.descendant(
+        of: find.byKey(ValueKey('member-location-$userId')),
+        matching: find.byType(CircleAvatar),
+      ),
+    );
     expect(avatarOf(DemoStore.pabloUserId).backgroundColor, scheme.outline);
     expect(avatarOf(DemoStore.luciaUserId).backgroundColor, scheme.primary);
   });
@@ -127,10 +126,7 @@ void main() {
       find.textContaining('Activa «Compartir mi ubicación con este grupo»'),
       findsOneWidget,
     );
-    expect(
-      find.text('Compartir mi ubicación con este grupo'),
-      findsOneWidget,
-    );
+    expect(find.text('Compartir mi ubicación con este grupo'), findsOneWidget);
   });
 
   testWidgets('error with "Reintentar"', (tester) async {

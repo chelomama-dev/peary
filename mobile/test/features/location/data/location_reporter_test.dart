@@ -13,12 +13,12 @@ void main() {
   late FakeLocationTaskScheduler scheduler;
 
   LocationReporter reporter({required bool inBackground}) => LocationReporter(
-        device: device,
-        repository: repository,
-        scheduler: scheduler,
-        inBackground: inBackground,
-        now: () => now,
-      );
+    device: device,
+    repository: repository,
+    scheduler: scheduler,
+    inBackground: inBackground,
+    now: () => now,
+  );
 
   setUp(() {
     device = FakeDeviceLocation(current: LocationAccess.always);
@@ -27,29 +27,31 @@ void main() {
   });
 
   group('decisions', () {
-    test('the background needs "always"; the app is fine with "while in use"',
-        () {
-      expect(
-        canReadLocation(LocationAccess.always, inBackground: true),
-        isTrue,
-      );
-      expect(
-        canReadLocation(LocationAccess.whileInUse, inBackground: true),
-        isFalse,
-      );
-      expect(
-        canReadLocation(LocationAccess.whileInUse, inBackground: false),
-        isTrue,
-      );
-      expect(
-        canReadLocation(LocationAccess.denied, inBackground: false),
-        isFalse,
-      );
-      expect(
-        canReadLocation(LocationAccess.deniedForever, inBackground: false),
-        isFalse,
-      );
-    });
+    test(
+      'the background needs "always"; the app is fine with "while in use"',
+      () {
+        expect(
+          canReadLocation(LocationAccess.always, inBackground: true),
+          isTrue,
+        );
+        expect(
+          canReadLocation(LocationAccess.whileInUse, inBackground: true),
+          isFalse,
+        );
+        expect(
+          canReadLocation(LocationAccess.whileInUse, inBackground: false),
+          isTrue,
+        );
+        expect(
+          canReadLocation(LocationAccess.denied, inBackground: false),
+          isFalse,
+        );
+        expect(
+          canReadLocation(LocationAccess.deniedForever, inBackground: false),
+          isFalse,
+        );
+      },
+    );
 
     test('only a locationRequest push is one', () {
       expect(isLocationRequest({'type': 'locationRequest'}), isTrue);
@@ -65,10 +67,7 @@ void main() {
     });
 
     test('a fix from the future is sent as now', () {
-      expect(
-        clampCapturedAt(now.add(const Duration(minutes: 3)), now),
-        now,
-      );
+      expect(clampCapturedAt(now.add(const Duration(minutes: 3)), now), now);
       final earlier = now.subtract(const Duration(minutes: 3));
       expect(clampCapturedAt(earlier, now), earlier);
     });
@@ -128,17 +127,13 @@ void main() {
     });
 
     test('a 401 is "not signed in", other errors keep the task', () async {
-      repository.sendError =
-          const ApiException(statusCode: 401, message: 'No');
+      repository.sendError = const ApiException(statusCode: 401, message: 'No');
       expect(
         await reporter(inBackground: true).report(),
         ReportOutcome.notSignedIn,
       );
       repository.sendError = const ApiException(message: 'Sin red');
-      expect(
-        await reporter(inBackground: true).report(),
-        ReportOutcome.failed,
-      );
+      expect(await reporter(inBackground: true).report(), ReportOutcome.failed);
       expect(scheduler.calls, isEmpty);
     });
 
