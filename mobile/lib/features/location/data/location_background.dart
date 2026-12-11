@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/auth/authenticator.dart';
 import '../../../core/auth/entra_authenticator.dart';
 import '../../../core/config.dart';
 import 'device_location.dart';
@@ -47,15 +48,6 @@ Future<ReportOutcome?> reportLocationFromBackground() async {
       callbackDispatcher: locationTaskDispatcher,
       initializeFirst: false,
     );
-    final session = await storage.readOrThrow().catchError((_) => null);
-    if (session == null) {
-      // Signed out: the app cancels the task then, but it may have missed it.
-      await scheduler.stop();
-      return ReportOutcome.notSignedIn;
-    }
-    // The account may be gone: nothing may be sent with this session.
-    if (session.deletionPending) return ReportOutcome.notSignedIn;
-
     final authenticator = EntraAuthenticator(
       config: entra,
       oidcClient: const FlutterAppAuthOidcClient(),
@@ -65,14 +57,58 @@ Future<ReportOutcome?> reportLocationFromBackground() async {
     final client = ApiClient(
       createDio(baseUrl: config.apiBaseUrl, authenticator: authenticator),
     );
-    return await LocationReporter(
-      device: const GeolocatorDeviceLocation(),
-      repository: HttpLocationRepository(client),
+    return await runBackgroundReport(
+      storage: storage,
       scheduler: scheduler,
-      inBackground: true,
-    ).report();
+      authenticator: authenticator,
+      reporter: LocationReporter(
+        device: const GeolocatorDeviceLocation(),
+        repository: HttpLocationRepository(client),
+        scheduler: scheduler,
+        inBackground: true,
+      ),
+    );
   } on Object catch (error) {
     debugPrint('Background location failed: ${error.runtimeType}');
     return ReportOutcome.failed;
   }
+}
+
+/// One background run, once it is known it can be sent: a session, not
+/// being deleted, and an access token. Only then a fix, which takes up to
+/// 20 s of GPS. Never clears the session (ending it is the app's decision).
+@visibleForTesting
+Future<ReportOutcome> runBackgroundReport({
+  required TokenStorage storage,
+  required LocationTaskScheduler scheduler,
+  required Authenticator authenticator,
+  required LocationReporter reporter,
+}) async {
+  final StoredAuthSession? session;
+  try {
+    session = await storage.readOrThrow();
+  } on Object catch (error) {
+    // Unreadable for now is not signed out: the task stays, and the next
+    // run tries again.
+    debugPrint('Background session not read: ${error.runtimeType}');
+    return ReportOutcome.failed;
+  }
+  if (session == null) {
+    // Signed out: the app cancels the task then, but it may have missed it.
+    await scheduler.stop();
+    return ReportOutcome.notSignedIn;
+  }
+  // The account may be gone: nothing may be sent with this session.
+  if (session.deletionPending) return ReportOutcome.notSignedIn;
+
+  final String? token;
+  try {
+    token = await authenticator.getAccessToken();
+  } on Object catch (error) {
+    debugPrint('Background token not refreshed: ${error.runtimeType}');
+    return ReportOutcome.failed;
+  }
+  // Expired, or the account is gone: the app signs out when it opens.
+  if (token == null) return ReportOutcome.notSignedIn;
+  return reporter.report();
 }
