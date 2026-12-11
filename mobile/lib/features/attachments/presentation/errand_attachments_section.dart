@@ -33,33 +33,7 @@ class ErrandAttachmentsSection extends ConsumerWidget {
   }
 
   Future<void> _showAddSheet(BuildContext context, WidgetRef ref) async {
-    final source = await showModalBottomSheet<AttachmentSource>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Hacer foto'),
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(AttachmentSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Elegir foto'),
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(AttachmentSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.picture_as_pdf_outlined),
-              title: const Text('Elegir PDF'),
-              onTap: () => Navigator.of(sheetContext).pop(AttachmentSource.pdf),
-            ),
-          ],
-        ),
-      ),
-    );
+    final source = await showAttachmentSourceSheet(context);
     if (source == null || !context.mounted) return;
     final error = await ref
         .read(errandAttachmentsProvider(_key).notifier)
@@ -317,6 +291,37 @@ class _AttachmentTile extends StatelessWidget {
     );
   }
 }
+
+/// Asks where the file comes from: camera, photos or a PDF. `null` if the
+/// user backs out.
+Future<AttachmentSource?> showAttachmentSourceSheet(BuildContext context) =>
+    showModalBottomSheet<AttachmentSource>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Hacer foto'),
+              onTap: () =>
+                  Navigator.of(sheetContext).pop(AttachmentSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Elegir foto'),
+              onTap: () =>
+                  Navigator.of(sheetContext).pop(AttachmentSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('Elegir PDF'),
+              onTap: () => Navigator.of(sheetContext).pop(AttachmentSource.pdf),
+            ),
+          ],
+        ),
+      ),
+    );
 
 String formatAttachmentSize(int bytes) {
   if (bytes < 1024) return '$bytes B';

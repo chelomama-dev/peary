@@ -9,7 +9,13 @@ import '../../../core/models/user_ref.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../../core/widgets/unsaved_changes_guard.dart';
+import '../../attachments/data/attachment_dtos.dart';
+import '../../attachments/data/attachment_picker.dart';
+import '../../attachments/data/attachment_preparer.dart';
+import '../../attachments/data/attachments_repository.dart';
+import '../../attachments/data/photo_processor.dart';
 import '../../attachments/presentation/errand_attachments_section.dart';
+import '../../attachments/presentation/pending_attachments_section.dart';
 import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../data/errand_dtos.dart';
@@ -78,6 +84,12 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
 
   /// Problems found on the client, by contract field name.
   Map<String, String> _errors = const {};
+
+  /// Files for a new errand, uploaded once it is created.
+  List<AttachmentFile> _pending = const [];
+
+  /// A file for [_pending] is being read or shrunk.
+  bool _preparing = false;
 
   @override
   void initState() {
@@ -163,7 +175,8 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
     }
     if (widget.isEditing) return false;
     final draft = _draft();
-    return draft.title.isNotEmpty ||
+    return _pending.isNotEmpty ||
+        draft.title.isNotEmpty ||
         draft.notes != null ||
         draft.location != null ||
         draft.category != ErrandCategory.other ||
@@ -274,13 +287,14 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
   }
 
   Future<void> _save(GroupDetail? group, String? assigneeId) async {
-    if (!_validate(group, assigneeId)) return;
+    // The file being prepared would be lost once the errand is created.
+    if (_preparing || !_validate(group, assigneeId)) return;
     final notifier = ref.read(errandsListProvider.notifier);
     await save(() async {
       final original = this.original;
       if (original == null) {
         final draft = _draft();
-        await notifier.createErrand(
+        final created = await notifier.createErrand(
           CreateErrandRequest(
             title: draft.title,
             category: draft.category,
@@ -294,6 +308,19 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
             reminder: draft.reminder,
           ),
         );
+        final failed = await _uploadPending(created.errandId);
+        if (!mounted) return;
+        if (failed > 0) {
+          _showSnackBar(
+            failed == 1
+                ? 'Recado guardado, pero un adjunto no se ha podido subir. '
+                      'Ábrelo para volver a añadirlo.'
+                : 'Recado guardado, pero $failed adjuntos no se han podido '
+                      'subir. Ábrelo para volver a añadirlos.',
+          );
+          close();
+          return;
+        }
       } else {
         final changes = _changes(original, assigneeId);
         if (!changes.isEmpty) {
@@ -305,6 +332,61 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
       _showSnackBar('Recado guardado.');
       close();
     }, onError: _showError);
+  }
+
+  /// Uploads [_pending] to the errand just created, one by one. Returns how
+  /// many failed: the errand is there already, so a failure doesn't undo it.
+  Future<int> _uploadPending(String errandId) async {
+    final groupId = ref.read(currentGroupIdProvider);
+    if (_pending.isEmpty) return 0;
+    if (groupId == null) return _pending.length;
+    final repository = ref.read(attachmentsRepositoryProvider);
+    var failed = 0;
+    for (final file in _pending) {
+      try {
+        await repository.upload(groupId, errandId, file);
+      } catch (_) {
+        failed++;
+      }
+    }
+    // The list shows how many attachments each errand has.
+    await ref.read(errandsListProvider.notifier).refresh();
+    return failed;
+  }
+
+  /// Picks a file for the new errand and keeps it until it is saved.
+  Future<void> _addPending() async {
+    final source = await showAttachmentSourceSheet(context);
+    if (source == null || !mounted) return;
+    final PickedAttachment? picked;
+    try {
+      picked = await ref.read(attachmentPickerProvider).pick(source);
+    } on AttachmentPickException catch (error) {
+      if (mounted) _showSnackBar(error.message);
+      return;
+    }
+    if (picked == null || !mounted) return;
+    setState(() => _preparing = true);
+    try {
+      final file = await prepareAttachment(
+        picked,
+        source,
+        processPhoto: ref.read(photoProcessorProvider),
+        cancelled: () => !mounted,
+      );
+      if (file == null || !mounted) return;
+      if (_pending.length >= kAttachmentMaxPerErrand) return;
+      setState(() => _pending = [..._pending, file]);
+    } on AttachmentPickException catch (error) {
+      if (mounted) _showSnackBar(error.message);
+    } on UnreadablePhotoException {
+      if (mounted) _showSnackBar('No se ha podido leer la foto.');
+    } catch (_) {
+      if (mounted) _showSnackBar('No se ha podido preparar el archivo.');
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+      await picked.discard();
+    }
   }
 
   /// Marks it as done, saving first what was changed on screen.
@@ -731,6 +813,19 @@ class _ErrandFormScreenState extends ConsumerState<ErrandFormScreen>
               if (group != null) ...[
                 const SizedBox(height: 8),
                 Text('Zona horaria del grupo: ${group.timeZone}', style: muted),
+              ],
+              if (!widget.isEditing) ...[
+                const SizedBox(height: 24),
+                const Divider(),
+                const SizedBox(height: 12),
+                PendingAttachmentsSection(
+                  files: _pending,
+                  preparing: _preparing,
+                  enabled: !saving,
+                  onAdd: _addPending,
+                  onRemove: (index) =>
+                      setState(() => _pending = [..._pending]..removeAt(index)),
+                ),
               ],
               if (original != null) ...[
                 if (ref.watch(currentGroupIdProvider) case final groupId?) ...[
