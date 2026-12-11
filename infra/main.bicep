@@ -58,6 +58,10 @@ param enableKeyVaultPurgeProtection bool = true
 @description('Daily ingestion cap in GB for Log Analytics (decimal string). 0.15 GB/day stays inside the 5 GB monthly free allowance.')
 param logAnalyticsDailyQuotaGb string = '0.15'
 
+@description('Region of the Azure Maps account (ADR 0012). Maps accounts exist in a few regions only; on 2026-12-11 the EU ones were westeurope and northeurope.')
+@allowed(['westeurope', 'northeurope'])
+param mapsLocation string = 'westeurope'
+
 @description('Email address for the budget and the operational alerts. Empty skips the action group, budget and alerts.')
 param alertEmail string = ''
 
@@ -86,6 +90,7 @@ var storageBlobDataContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 var serviceBusDataSenderRoleId = '69a216fc-b8fb-44d8-bc22-1f3c2cd27a39'
 var serviceBusDataReceiverRoleId = '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0'
 var monitoringMetricsPublisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
+var azureMapsDataReaderRoleId = '423170ca-a8f6-4b0f-8487-9e4eb8f49bfa'
 
 // ---------------------------------------------------------------------------
 // Logs: 30 days at most, as the privacy policy says
@@ -300,6 +305,32 @@ resource apiBlobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 }
 
 // ---------------------------------------------------------------------------
+// Azure Maps Gen2 for the map tiles (ADR 0012), keyless: the API reads it with its managed identity
+// ---------------------------------------------------------------------------
+
+resource maps 'Microsoft.Maps/accounts@2023-06-01' = {
+  name: '${namePrefix}-maps-${uniqueSuffix}'
+  location: mapsLocation
+  sku: {
+    name: 'G2'
+  }
+  kind: 'Gen2'
+  properties: {
+    disableLocalAuth: true
+  }
+}
+
+resource apiMapsReaderRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(maps.id, apiIdentity.id, azureMapsDataReaderRoleId)
+  scope: maps
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', azureMapsDataReaderRoleId)
+    principalId: apiIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Service Bus Basic with the reminders queue (ADR 0005), keyless
 // ---------------------------------------------------------------------------
 
@@ -426,6 +457,11 @@ var baseEnv = [
   {
     name: 'Entra__Audience'
     value: entraAudience
+  }
+  {
+    // Sent as x-ms-client-id with the managed identity's token (ADR 0012)
+    name: 'AzureMaps__ClientId'
+    value: maps.properties.uniqueId
   }
 ]
 
@@ -564,6 +600,7 @@ module observability './observability.bicep' = {
     keyVaultName: keyVault.name
     sqlDatabaseId: sqlDatabase.id
     serviceBusId: serviceBus.id
+    mapsAccountId: maps.id
     apiAppId: deployApi ? apiApp.id : ''
     apiAppName: '${namePrefix}-api'
     alertEmail: alertEmail
@@ -583,6 +620,7 @@ output sqlDatabaseName string = sqlDatabase.name
 output keyVaultName string = keyVault.name
 output storageAccountName string = storageAccount.name
 output serviceBusNamespace string = serviceBus.name
+output mapsAccountName string = maps.name
 output apiIdentityName string = apiIdentity.name
 output apiIdentityClientId string = apiIdentity.properties.clientId
 output dashboardPortalUrl string = observability.outputs.dashboardPortalUrl

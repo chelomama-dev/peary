@@ -8,16 +8,18 @@ Resource API versions checked against Bicep CLI 0.49.2 on 2026-12-05.
 
 ## What `main.bicep` creates
 
-All in the resource group `peary-prod-rg`, in `spaincentral`:
+All in the resource group `peary-prod-rg`, in `spaincentral` (Azure Maps in `westeurope`, the closest EU region it
+offers):
 
 | Resource | Notes |
 |---|---|
 | Log Analytics + Application Insights | 30 days of logs, daily cap of 0.15 GB, keyless telemetry |
-| Managed identity `peary-prod-api-id` | The API's only identity: data roles on Blob, Service Bus, App Insights, Key Vault secrets |
+| Managed identity `peary-prod-api-id` | The API's only identity: data roles on Blob, Service Bus, App Insights, Key Vault secrets, Azure Maps |
 | Key Vault | `firebase-credentials` and `graph-client-secret`, written by hand; referenced only when enabled |
 | Azure SQL, database `pearydb` | **Basic** (5 DTU, 2 GB), Entra-only, 7 days of point-in-time restore, no long-term backups |
 | Storage account, container `attachments` | Private, no Shared Key, no soft delete (ADR 0006) |
 | Service Bus **Basic**, queue `reminders` | No keys, 10 deliveries then dead-letter (ADR 0005) |
+| Azure Maps **Gen2** | Map tiles for the location map through the API, no keys (local auth off), Data Reader for the API (ADR 0012) |
 | Container Apps `peary-prod-api` | Always one replica, 0.25 vCPU / 0.5 GiB, probes on `/alive` and `/health` |
 
 `observability.bicep` adds the guardrails:
@@ -25,7 +27,8 @@ All in the resource group `peary-prod-rg`, in `spaincentral`:
 - **Budget of 20 € a month** on the resource group only, with emails at 25, 50, 80 and 100 % of the actual cost and
   at 100 % of the forecast.
 - **Metric alerts**: 10 or more failed requests in 5 minutes, 3 or more restarts in 15 minutes, SQL DTU at 85 % for
-  15 minutes, any reminder in the dead-letter queue.
+  15 minutes, any reminder in the dead-letter queue, more than 2,500 Azure Maps calls in a day (the pace that would
+  pass the monthly free tier).
 - **Panel** (Workbook, in Spanish): *Salud y errores*, *Logs de contenedores*, *Seguridad y auditoría* (401/403/404,
   Key Vault audit) and *Consumo y costes*. A portal **Dashboard** with the month's cost and forecast, requests,
   latency, SQL DTU and the reminders queue. The deploy prints both links (`workbookPortalUrl`, `dashboardPortalUrl`).
@@ -37,6 +40,10 @@ An empty `alertEmail` skips the budget and the alerts.
 About **10–12 € a month** (prices checked on 2026-12-05, details in ADR 0008): SQL Basic about 4.5 €, the always-on
 replica about 5–7 € after the Container Apps free grant, cents for the rest. If SQL falls short, `sqlSkuName = 'S0'`
 (0.4411 € a day, about 13.4 € a month in `spaincentral`) is an online change.
+
+Azure Maps adds nothing while it stays in the free tier: 5,000 tile transactions a month, one per 15 tiles (about
+75,000 tiles), then 4.10 € per 1,000 transactions (checked on 2026-12-11). The API caches tiles, so a family uses a
+fraction of it.
 
 ## Go live
 
@@ -85,6 +92,23 @@ renaming a column takes two deploys.
 
 From your machine instead: copy `main.bicepparam.example` to `main.bicepparam` (git-ignored), fill it in, and
 `az deployment group create --resource-group peary-prod-rg --parameters infra/main.bicepparam`.
+
+## Azure Maps for local development
+
+The location map's tiles come from Azure Maps through the API (ADR 0012). Without an account the API answers `503`
+for tiles and the map shows the members on a plain background; everything else works. To see the map locally,
+once:
+
+```bash
+az maps account create --resource-group <a dev resource group> --name <a name> --sku G2 --kind Gen2 \
+  --location westeurope --disable-local-auth true --accept-tos
+az role assignment create --assignee "$(az ad signed-in-user show --query id -o tsv)" \
+  --role "Azure Maps Data Reader" --scope "$(az maps account show -g <group> -n <name> --query id -o tsv)"
+dotnet user-secrets set "AzureMaps:ClientId" "$(az maps account show -g <group> -n <name> \
+  --query properties.uniqueId -o tsv)" --project src/Peary.Api
+```
+
+The API then uses your `az login`. The client ID isn't a secret, but it stays out of the repo like the other IDs.
 
 ## Scripts
 
