@@ -47,7 +47,8 @@ internal sealed partial class AzureMapsTiles(
 
     private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = CacheSizeLimit });
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
-    private AccessToken? _token;
+    // A reference, so a read outside the lock never sees half of a token being written (AccessToken is a struct)
+    private CachedToken? _token;
 
     public async Task<MapTile> GetTileAsync(int zoom, int x, int y, CancellationToken cancellationToken)
     {
@@ -169,7 +170,7 @@ internal sealed partial class AzureMapsTiles(
             }
 
             var fresh = await credential.GetTokenAsync(new TokenRequestContext([Scope]), cancellationToken);
-            _token = fresh;
+            _token = new CachedToken(fresh);
             return fresh.Token;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
@@ -184,8 +185,10 @@ internal sealed partial class AzureMapsTiles(
         }
     }
 
-    private string? Valid(AccessToken? token) =>
-        token is { } t && t.ExpiresOn - TokenMargin > time.GetUtcNow() ? t.Token : null;
+    private string? Valid(CachedToken? token) =>
+        token?.Value is { } t && t.ExpiresOn - TokenMargin > time.GetUtcNow() ? t.Token : null;
+
+    private sealed record CachedToken(AccessToken Value);
 
     private static MapBounds Widen(MapBounds bounds) => new(
         Math.Max(-180, Math.Floor(bounds.West * 100) / 100),

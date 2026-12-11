@@ -80,6 +80,7 @@ public sealed class FcmPushSenderTests : IDisposable
             sent.GetProperty("data").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!));
         var android = sent.GetProperty("android");
         Assert.Equal("high", android.GetProperty("priority").GetString());
+        Assert.Equal("300s", android.GetProperty("ttl").GetString());
         Assert.False(android.TryGetProperty("notification", out _));
     }
 

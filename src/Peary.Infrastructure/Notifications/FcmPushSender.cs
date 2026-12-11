@@ -15,6 +15,9 @@ public sealed class FcmPushSender(FirebaseMessaging messaging, ILogger<FcmPushSe
     /// <summary>The app creates this notification channel; Android shows the notification on it.</summary>
     public const string AndroidChannelId = "peary_default";
 
+    /// <summary>How long FCM keeps a data-only message for a phone it can't reach.</summary>
+    public static readonly TimeSpan DataOnlyTimeToLive = TimeSpan.FromMinutes(5);
+
     public async Task<IReadOnlyDictionary<string, PushOutcome>> SendAsync(
         IReadOnlyList<string> pushTokens, PushMessage message, CancellationToken cancellationToken)
     {
@@ -77,6 +80,9 @@ public sealed class FcmPushSender(FirebaseMessaging messaging, ILogger<FcmPushSe
         {
             // High priority for data-only too: it is what lets the app run in Doze (locationRequest, ADR 0011)
             Priority = Priority.High,
+            // A wake-up is only worth anything now: one held for a phone that's off would arrive stale, and spend
+            // its high-priority quota (FCM keeps messages 4 weeks by default)
+            TimeToLive = message.IsDataOnly ? DataOnlyTimeToLive : null,
             Notification = message.IsDataOnly ? null : new AndroidNotification { ChannelId = AndroidChannelId },
         },
     };

@@ -12,7 +12,8 @@ namespace Peary.Infrastructure.BackgroundJobs;
 public sealed partial class StaleLocationsPurger(
     IServiceScopeFactory scopes, TimeProvider time, ILogger<StaleLocationsPurger> logger) : BackgroundService
 {
-    public static readonly TimeSpan Interval = TimeSpan.FromHours(24);
+    // Hourly, so a position is gone at most an hour after its 24 hours, as docs/api.md and /privacidad promise
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

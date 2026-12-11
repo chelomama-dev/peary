@@ -73,6 +73,25 @@ public class LocationEndpointsTests(PearyApiFactory factory)
         Assert.Equal((Lat, newer), (stored!.Latitude, stored.CapturedAt));
     }
 
+    [Fact]
+    public async Task Put_ManyAtOnce_AllSucceed_AndTheNewestWins()
+    {
+        var ana = factory.CreateUser("Ana");
+        var group = await ana.CreateGroupAsync();
+        await ShareAsync(ana, group, true);
+        var start = Second(DateTime.UtcNow.AddMinutes(-30));
+
+        for (var round = 0; round < 5; round++)
+        {
+            // Racing first inserts and updates go through ConflictRetry: none may fail, and none may undo a newer fix
+            var captures = Enumerable.Range(0, 12).Select(i => start.AddSeconds(round * 12 + i)).ToList();
+            var responses = await Task.WhenAll(captures.Select(c => ana.Client.PutAsJsonAsync(MyLocation, Body(c))));
+
+            Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+            Assert.Equal(captures.Max(), (await StoredAsync(ana))!.CapturedAt);
+        }
+    }
+
     public static TheoryData<string, string> InvalidBodies => new()
     {
         { """{ "longitude": 1, "accuracy": 1, "capturedAt": "2026-12-11T17:46:00Z" }""", "latitude" },

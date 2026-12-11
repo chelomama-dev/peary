@@ -11,7 +11,10 @@ public sealed record PushMessage(string? Title, string? Body, IReadOnlyDictionar
     /// <summary>A message with no notification: no title, no body, nothing shown (e.g. <c>locationRequest</c>).</summary>
     public static PushMessage DataOnly(IReadOnlyDictionary<string, string> data) => new(null, null, data);
 
-    public bool IsDataOnly => Title is null && Body is null;
+    // A title with no body (or the other way round) would be a notification missing half its text
+    public bool IsDataOnly { get; } = (Title is null) == (Body is null)
+        ? Title is null
+        : throw new ArgumentException("A push has both a title and a body, or neither (data-only).");
 }
 
 /// <summary>What became of a push to one phone.</summary>
