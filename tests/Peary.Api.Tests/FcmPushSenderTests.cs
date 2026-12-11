@@ -65,6 +65,25 @@ public sealed class FcmPushSenderTests : IDisposable
     }
 
     [Fact]
+    public async Task ADataOnlyMessage_HasNoNotification_StillHighPriority()
+    {
+        var message = PushMessage.DataOnly(new Dictionary<string, string> { ["type"] = "locationRequest" });
+
+        var outcomes = await _sender.SendAsync(["one"], message, default);
+
+        Assert.Equal(PushOutcome.Accepted, outcomes["one"]);
+        var sent = Assert.Single(_fcm.Messages);
+        // Nothing shown: no title, no body, no channel. The app wakes in the background instead
+        Assert.False(sent.TryGetProperty("notification", out _));
+        Assert.Equal(
+            new Dictionary<string, string> { ["type"] = "locationRequest" },
+            sent.GetProperty("data").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!));
+        var android = sent.GetProperty("android");
+        Assert.Equal("high", android.GetProperty("priority").GetString());
+        Assert.False(android.TryGetProperty("notification", out _));
+    }
+
+    [Fact]
     public async Task OnlyUnregisteredIsDead()
     {
         _fcm.Errors["gone"] = (HttpStatusCode.NotFound, "NOT_FOUND", "UNREGISTERED");

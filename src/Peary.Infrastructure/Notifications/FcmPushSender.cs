@@ -6,7 +6,8 @@ namespace Peary.Infrastructure.Notifications;
 
 /// <summary>
 /// Pushes through Firebase Cloud Messaging, as a notification the phone shows by itself plus the data the app opens
-/// the right screen with (docs/api.md, "Push notifications").
+/// the right screen with (docs/api.md, "Push notifications"). A data-only message (<see cref="PushMessage.IsDataOnly"/>)
+/// has no notification at all, so Android shows nothing and hands it to the app in the background.
 /// </summary>
 /// <param name="messaging">Of a Firebase app whose HTTP goes through <see cref="FcmAttemptHandler"/>.</param>
 public sealed class FcmPushSender(FirebaseMessaging messaging, ILogger<FcmPushSender> logger) : IPushSender
@@ -70,12 +71,13 @@ public sealed class FcmPushSender(FirebaseMessaging messaging, ILogger<FcmPushSe
     {
         // The app registers Firebase Installation IDs (docs/api.md), not the deprecated registration tokens
         Fid = pushToken,
-        Notification = new Notification { Title = message.Title, Body = message.Body },
+        Notification = message.IsDataOnly ? null : new Notification { Title = message.Title, Body = message.Body },
         Data = message.Data,
         Android = new AndroidConfig
         {
+            // High priority for data-only too: it is what lets the app run in Doze (locationRequest, ADR 0011)
             Priority = Priority.High,
-            Notification = new AndroidNotification { ChannelId = AndroidChannelId },
+            Notification = message.IsDataOnly ? null : new AndroidNotification { ChannelId = AndroidChannelId },
         },
     };
 }
