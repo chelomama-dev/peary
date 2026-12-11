@@ -10,6 +10,8 @@ using Peary.Application;
 using Peary.Application.Notifications;
 using Peary.Application.Reminders;
 using Peary.Infrastructure;
+using Peary.Infrastructure.Maps;
+using Azure.Core;
 using Testcontainers.Azurite;
 using Testcontainers.MsSql;
 
@@ -36,6 +38,9 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
     /// <summary>What the API would have sent through FCM.</summary>
     public FakePushSender Push { get; } = new();
 
+    /// <summary>What the API asked Azure Maps for.</summary>
+    public FakeAzureMaps Maps { get; } = new();
+
     /// <summary>What the API would have put in the Service Bus queue.</summary>
     public FakeReminderQueue Reminders { get; } = new();
 
@@ -55,6 +60,9 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
         // Nor a queue: only the tests with the emulator set one
         builder.UseSetting("ConnectionStrings:reminders", "");
 
+        // A made-up Azure Maps account, answered by FakeAzureMaps: never the developer's own
+        builder.UseSetting(AzureMapsSetup.ClientIdKey, FakeAzureMaps.ClientId);
+
         // Trust the tests' signing key instead of downloading the tenant's keys (no network, no real users).
         // Only the keys change: issuer, audience, lifetime and scope are checked with the real configuration.
         builder.ConfigureTestServices(services =>
@@ -62,6 +70,11 @@ public sealed class PearyApiFactory : WebApplicationFactory<Program>, IAsyncLife
             // The real push path, up to the sender
             services.AddPushNotifications();
             services.AddSingleton<IPushSender>(Push);
+
+            // The real map proxy, up to Azure Maps (when configured; a test may turn it off)
+            services.AddHttpClient(AzureMapsSetup.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(Maps.CreateHandler);
+            services.AddKeyedSingleton(AzureMapsSetup.CredentialKey, Maps.Credential);
 
             // And the real scheduling, up to the queue
             if (!services.Any(s => s.ServiceType == typeof(IReminderQueue)))
