@@ -175,7 +175,8 @@ class WeekdayHeader extends StatelessWidget {
   }
 }
 
-/// Six rows of seven cells for [grid].
+/// [weeks] rows of seven cells for [grid]: six by default, so the grid never
+/// changes height; the full-screen month passes [MonthGrid.weeksNeeded].
 class MonthGridView extends StatelessWidget {
   const MonthGridView({
     super.key,
@@ -183,11 +184,13 @@ class MonthGridView extends StatelessWidget {
     required this.cellHeight,
     required this.cellBuilder,
     this.padding = const EdgeInsets.symmetric(horizontal: 8),
+    this.weeks = MonthGrid.weeks,
   });
 
   final EdgeInsetsGeometry padding;
   final MonthGrid grid;
   final double cellHeight;
+  final int weeks;
   final Widget Function(BuildContext context, DateTime day) cellBuilder;
 
   @override
@@ -196,7 +199,7 @@ class MonthGridView extends StatelessWidget {
       padding: padding,
       child: Column(
         children: [
-          for (var week = 0; week < MonthGrid.weeks; week++)
+          for (var week = 0; week < weeks; week++)
             SizedBox(
               height: cellHeight,
               child: Row(

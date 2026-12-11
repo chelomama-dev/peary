@@ -8,6 +8,7 @@ import '../core/widgets/loading_view.dart';
 import '../features/auth/presentation/sign_in_screen.dart';
 import '../features/auth/presentation/sign_out_action.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
+import '../features/calendar/presentation/day_screen.dart';
 import '../features/calendar/presentation/paint_screen.dart';
 import '../features/calendar/presentation/shift_type_form_screen.dart';
 import '../features/calendar/presentation/shift_types_screen.dart';
@@ -227,6 +228,16 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: '/calendar',
                 builder: (context, state) => const CalendarScreen(),
                 routes: [
+                  GoRoute(
+                    path: 'day/:date',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    redirect: (context, state) =>
+                        calendarDayFromPath(state.pathParameters['date']) ==
+                            null
+                        ? '/calendar'
+                        : null,
+                    pageBuilder: (context, state) => calendarDayPage(state),
+                  ),
                   GoRoute(
                     path: 'paint',
                     parentNavigatorKey: _rootNavigatorKey,

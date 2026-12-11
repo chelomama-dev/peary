@@ -13,6 +13,7 @@ import 'package:peary/core/config.dart';
 import 'package:peary/core/demo/demo_store.dart';
 import 'package:peary/features/calendar/data/shift_dtos.dart';
 import 'package:peary/features/calendar/data/shifts_repository.dart';
+import 'package:peary/features/calendar/presentation/day_screen.dart';
 
 /// "Now" for every calendar widget test: Sunday 29 November 2026, noon.
 final DateTime kTestNow = DateTime(2026, 11, 29, 12);
@@ -23,6 +24,35 @@ void usePhoneScreen(WidgetTester tester) {
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
 }
+
+/// A screen of [size] dp, at three pixels per dp.
+void useScreen(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size * 3;
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+}
+
+/// The day view and the screens it opens, at [kTestNow].
+List<RouteBase> calendarDayTestRoutes() => [
+  GoRoute(
+    path: '/calendar/day/:date',
+    redirect: (_, state) =>
+        calendarDayFromPath(state.pathParameters['date']) == null
+        ? '/calendar'
+        : null,
+    pageBuilder: (_, state) => calendarDayPage(state, now: kTestNow),
+  ),
+  GoRoute(
+    path: '/errands/new',
+    builder: (_, state) =>
+        Scaffold(body: Text('nuevo ${state.uri.queryParameters['date']}')),
+  ),
+  GoRoute(
+    path: '/errands/:errandId',
+    builder: (_, state) =>
+        Scaffold(body: Text('recado ${state.pathParameters['errandId']}')),
+  ),
+];
 
 /// The app in demo mode on [initialLocation], with [routes] and a stub screen
 /// for every other path the calendar navigates to.
@@ -39,9 +69,8 @@ Widget buildCalendarTestApp({
       ...routes,
       GoRoute(
         path: '/stub/:what',
-        builder: (_, state) => Scaffold(
-          body: Text('stub ${state.pathParameters['what']}'),
-        ),
+        builder: (_, state) =>
+            Scaffold(body: Text('stub ${state.pathParameters['what']}')),
       ),
     ],
     errorBuilder: (_, state) => Scaffold(body: Text('route ${state.uri}')),

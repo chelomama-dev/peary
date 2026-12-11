@@ -12,7 +12,6 @@ import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../../core/widgets/stale_notice.dart';
 import '../../errands/data/errand_dtos.dart';
-import '../../groups/data/group_dtos.dart';
 import '../../groups/data/groups_repository.dart';
 import '../../groups/presentation/group_switcher.dart';
 import '../../me/data/me_repository.dart';
@@ -20,12 +19,13 @@ import '../data/calendar_dates.dart';
 import '../data/calendar_formatting.dart';
 import '../data/calendar_providers.dart';
 import 'calendar_widgets.dart';
-import 'day_agenda.dart';
+import 'day_screen.dart';
 
 enum _CalendarMenuAction { shiftTypes }
 
-/// Calendario: the open group's month, with everyone's shared shifts and the
-/// group's errands, and the agenda of the chosen day.
+/// Calendario: the open group's month filling the screen, with everyone's
+/// shared shifts and the group's errands in each day. A tap on a day opens
+/// its day view, grown out of the cell.
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key, this.now, this.clock});
 
@@ -40,8 +40,6 @@ class CalendarScreen extends ConsumerStatefulWidget {
 }
 
 class _CalendarScreenState extends ConsumerState<CalendarScreen> {
-  static const double _cellHeight = 80;
-
   late PageController _pages;
   late final AppLifecycleListener _lifecycle;
   Timer? _midnightTimer;
@@ -49,11 +47,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   /// Today in the open group's time zone (the device's until it loads).
   late DateTime _today;
   late DateTime _month;
-  late DateTime _selected;
-
-  /// The day to select once the page turns (a tap on a leading or trailing
-  /// day, or "Hoy"); otherwise turning selects today or the 1st.
-  DateTime? _selectOnPageChange;
 
   @override
   void initState() {
@@ -61,7 +54,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final timeZone = _openTimeZone;
     _today = todayInTimeZone(timeZone, now: _currentNow());
     _month = monthOf(_today);
-    _selected = _today;
     _pages = _pagesAt(_month);
     _lifecycle = AppLifecycleListener(onResume: _syncToday);
     _scheduleMidnight(timeZone);
@@ -90,7 +82,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   }
 
   /// Recomputes today: the group loaded or changed, midnight passed or the
-  /// app came back. The chosen day follows it if it was today.
+  /// app came back. The month follows it if it was today's.
   void _syncToday() {
     if (!mounted) return;
     final timeZone = _openTimeZone;
@@ -99,9 +91,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     if (timeZone == null) return;
     final today = todayInTimeZone(timeZone, now: _currentNow());
     if (isSameDate(today, _today)) return;
-    final follow = isSameDate(_selected, _today);
+    final follow = monthOf(_today) == _month;
     setState(() => _today = today);
-    if (follow) _select(today);
+    if (follow && monthOf(today) != _month) _goToMonth(monthOf(today));
   }
 
   void _scheduleMidnight(String? timeZone) {
@@ -114,18 +106,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   }
 
   void _onPageChanged(int page) {
-    final month = addMonths(kCalendarFirstMonth, page);
-    final wanted = _selectOnPageChange;
-    _selectOnPageChange = null;
-    setState(() {
-      _month = month;
-      _selected = wanted != null && monthOf(wanted) == month
-          ? wanted
-          : (monthOf(_today) == month ? _today : month);
-    });
+    setState(() => _month = addMonths(kCalendarFirstMonth, page));
   }
 
-  void _goToMonth(DateTime month) {
+  void _goToMonth(DateTime month, {bool animate = true}) {
     final page = monthsBetween(kCalendarFirstMonth, month);
     if (!_pages.hasClients) {
       // The month isn't on screen (yet): open on the right one.
@@ -133,12 +117,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       setState(() {
         _pages = _pagesAt(month);
         _month = month;
-        _selectOnPageChange = null;
       });
       old.dispose();
       return;
     }
-    if ((page - _pages.page!.round()).abs() > 1) {
+    if (!animate || (page - _pages.page!.round()).abs() > 1) {
       _pages.jumpToPage(page);
     } else {
       _pages.animateToPage(
@@ -149,42 +132,48 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     }
   }
 
-  void _select(DateTime day) {
-    setState(() => _selected = day);
-    if (monthOf(day) != _month) {
-      _selectOnPageChange = day;
-      _goToMonth(monthOf(day));
-    }
-  }
+  /// The day a new errand starts on: today in today's month, else the 1st.
+  DateTime get _newErrandDay => monthOf(_today) == _month ? _today : _month;
 
-  Future<void> _refresh(CalendarMonthKey key) async {
-    try {
-      ref.invalidate(calendarMonthProvider(key));
-      await ref.read(calendarMonthProvider(key).future);
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(userErrorMessage(error))));
-    }
+  /// The day last opened and the month that was on screen then: a leading
+  /// or trailing day opens without turning the month behind it.
+  DateTime? _openedDay;
+  DateTime? _openedFromMonth;
+
+  void _openDay(DateTime day, Rect? from) {
+    _openedDay = day;
+    _openedFromMonth = _month;
+    ref.read(calendarFocusDayProvider.notifier).focus(day);
+    context.push(
+      calendarDayLocation(day),
+      extra: from == null
+          ? null
+          : DayOpenOrigin(rect: from, screen: MediaQuery.sizeOf(context)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final groupId = ref.watch(currentGroupIdProvider);
-    final groupAsync = ref.watch(currentGroupProvider);
-    final group = groupAsync.value?.groupId == groupId
-        ? groupAsync.value
-        : null;
-    final today = _today;
     ref.listen(currentGroupProvider, (_, _) => _syncToday());
+    // The day view swiped into another month: show it on the way back.
+    ref.listen(calendarFocusDayProvider, (_, day) {
+      if (day == null) return;
+      final opened = _openedDay;
+      final target = opened != null && isSameDate(day, opened)
+          ? (_openedFromMonth ?? monthOf(day))
+          : monthOf(day);
+      if (target != _month) _goToMonth(target, animate: false);
+    });
 
     return Scaffold(
       appBar: AppBar(
         title: const GroupSwitcherTitle(),
         actions: [
           TextButton(
-            onPressed: groupId == null ? null : () => _select(_today),
+            onPressed: groupId == null
+                ? null
+                : () => _goToMonth(monthOf(_today)),
             child: const Text('Hoy'),
           ),
           IconButton(
@@ -214,14 +203,14 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           ),
         ],
       ),
-      body: _buildBody(context, groupId, groupAsync, group, today),
+      body: _buildBody(context, groupId),
       floatingActionButton: groupId == null
           ? null
           : FloatingActionButton.extended(
               // The tabs stay alive together: see the errands screen.
               heroTag: 'calendar-fab',
               onPressed: () => context.push(
-                '/errands/new?date=${formatApiDate(_selected)}',
+                '/errands/new?date=${formatApiDate(_newErrandDay)}',
               ),
               icon: const Icon(Icons.add),
               label: const Text('Nuevo recado'),
@@ -229,13 +218,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     );
   }
 
-  Widget _buildBody(
-    BuildContext context,
-    String? groupId,
-    AsyncValue<GroupDetail?> groupAsync,
-    GroupDetail? group,
-    DateTime today,
-  ) {
+  Widget _buildBody(BuildContext context, String? groupId) {
     if (groupId == null) {
       final meLoading = ref.watch(meProvider).isLoading;
       return meLoading
@@ -246,6 +229,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               message: 'Crea un grupo o acepta una invitación para empezar.',
             );
     }
+    final groupAsync = ref.watch(currentGroupProvider);
+    final group = groupAsync.value?.groupId == groupId
+        ? groupAsync.value
+        : null;
     if (group == null) {
       if (groupAsync.hasError) {
         return ErrorView(
@@ -259,135 +246,142 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final slots = PearyPalette.assignMemberSlots([
       for (final member in group.members) member.userId,
     ]);
-    final key = (groupId: groupId, month: _month);
-    final dataAsync = ref.watch(calendarMonthProvider(key));
-    final meId = ref.watch(meProvider).value?.userId;
 
-    return RefreshIndicator(
-      onRefresh: () => _refresh(key),
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(
-            child: Column(
-              children: [
-                MonthHeader(
-                  month: _month,
-                  onPrevious: _month.isAfter(kCalendarFirstMonth)
-                      ? () => _goToMonth(addMonths(_month, -1))
-                      : null,
-                  onNext: _month.isBefore(kCalendarLastMonth)
-                      ? () => _goToMonth(addMonths(_month, 1))
-                      : null,
-                ),
-                const WeekdayHeader(),
-                SizedBox(
-                  height: _cellHeight * MonthGrid.weeks,
-                  child: PageView.builder(
-                    controller: _pages,
-                    itemCount: monthsBetween(kCalendarFirstMonth, kCalendarLastMonth) + 1,
-                    onPageChanged: _onPageChanged,
-                    itemBuilder: (context, page) => _MonthPage(
-                      key: ValueKey('month-$page'),
-                      groupId: groupId,
-                      month: addMonths(kCalendarFirstMonth, page),
-                      today: today,
-                      selected: _selected,
-                      slots: slots,
-                      cellHeight: _cellHeight,
-                      onSelect: _select,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  height: 2,
-                  child: dataAsync.isLoading && dataAsync.hasValue
-                      ? const LinearProgressIndicator(minHeight: 2)
-                      : null,
-                ),
-                const Divider(height: 1),
-              ],
+    return Column(
+      children: [
+        MonthHeader(
+          month: _month,
+          onPrevious: _month.isAfter(kCalendarFirstMonth)
+              ? () => _goToMonth(addMonths(_month, -1))
+              : null,
+          onNext: _month.isBefore(kCalendarLastMonth)
+              ? () => _goToMonth(addMonths(_month, 1))
+              : null,
+        ),
+        const WeekdayHeader(),
+        Expanded(
+          child: PageView.builder(
+            controller: _pages,
+            itemCount:
+                monthsBetween(kCalendarFirstMonth, kCalendarLastMonth) + 1,
+            onPageChanged: _onPageChanged,
+            itemBuilder: (context, page) => _MonthPage(
+              key: ValueKey('month-$page'),
+              groupId: groupId,
+              month: addMonths(kCalendarFirstMonth, page),
+              today: _today,
+              slots: slots,
+              onOpenDay: _openDay,
             ),
           ),
-          if (dataAsync.hasError && dataAsync.hasValue)
-            SliverToBoxAdapter(
-              child: StaleNotice(onRetry: () => _refresh(key)),
-            ),
-          ...dataAsync.when(
-            skipLoadingOnRefresh: true,
-            // A refresh that fails keeps what is there.
-            skipError: true,
-            loading: () => [
-              const SliverToBoxAdapter(
-                child: LoadingView(message: 'Cargando calendario…'),
-              ),
-            ],
-            error: (error, _) => [
-              SliverPadding(
-                // Clear of the FAB, so "Reintentar" can always be tapped.
-                padding: const EdgeInsets.only(bottom: 96),
-                sliver: SliverToBoxAdapter(
-                  child: ErrorView(
-                    title: 'No se ha podido cargar el calendario',
-                    error: error,
-                    onRetry: () => ref.invalidate(calendarMonthProvider(key)),
-                  ),
-                ),
-              ),
-            ],
-            data: (data) => [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                sliver: SliverToBoxAdapter(
-                  child: DayAgenda(
-                    date: _selected,
-                    today: today,
-                    data: data,
-                    group: group,
-                    slots: slots,
-                    meUserId: meId,
-                    onOpenErrand: (errand) =>
-                        context.push('/errands/${errand.errandId}'),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// One month of the swipeable grid. Shows its marks once its data arrives.
+/// One month of the swipeable grid, as tall as the space left: its rows
+/// share the height. Shows its marks once its data arrives.
 class _MonthPage extends ConsumerWidget {
   const _MonthPage({
     super.key,
     required this.groupId,
     required this.month,
     required this.today,
-    required this.selected,
     required this.slots,
-    required this.cellHeight,
-    required this.onSelect,
+    required this.onOpenDay,
   });
 
   final String groupId;
   final DateTime month;
   final DateTime today;
-  final DateTime selected;
   final Map<String, int> slots;
-  final double cellHeight;
-  final ValueChanged<DateTime> onSelect;
+  final void Function(DateTime day, Rect? from) onOpenDay;
+
+  Future<void> _refresh(
+    BuildContext context,
+    WidgetRef ref,
+    CalendarMonthKey key,
+  ) async {
+    try {
+      ref.invalidate(calendarMonthProvider(key));
+      await ref.read(calendarMonthProvider(key).future);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(userErrorMessage(error))));
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final grid = MonthGrid(month);
-    final data = ref
-        .watch(calendarMonthProvider((groupId: groupId, month: month)))
-        .value;
+    final key = (groupId: groupId, month: month);
+    final dataAsync = ref.watch(calendarMonthProvider(key));
+    final data = dataAsync.value;
+    final weeks = grid.weeksNeeded;
+
+    final failed = dataAsync.hasError && !dataAsync.hasValue;
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 2,
+          child: dataAsync.isLoading
+              ? const LinearProgressIndicator(minHeight: 2)
+              : null,
+        ),
+        if (dataAsync.hasError && dataAsync.hasValue)
+          StaleNotice(onRetry: () => _refresh(context, ref, key)),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => _refresh(context, ref, key),
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: failed
+                    ? ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
+                        ),
+                        // Clear of the FAB, so "Reintentar" can be tapped.
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 88),
+                          child: Center(
+                            child: ErrorView(
+                              title: 'No se ha podido cargar el calendario',
+                              error: dataAsync.error!,
+                              onRetry: () =>
+                                  ref.invalidate(calendarMonthProvider(key)),
+                            ),
+                          ),
+                        ),
+                      )
+                    : _grid(
+                        grid,
+                        data,
+                        // The rows share the height; on a tiny screen they
+                        // keep a minimum and the month scrolls.
+                        (constraints.maxHeight / weeks).floorToDouble().clamp(
+                          _minCellHeight,
+                          double.infinity,
+                        ),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static const double _minCellHeight = 40;
+
+  Widget _grid(MonthGrid grid, CalendarMonthData? data, double cellHeight) {
     return MonthGridView(
       grid: grid,
+      weeks: grid.weeksNeeded,
       cellHeight: cellHeight,
       cellBuilder: (context, day) {
         final date = formatApiDate(day);
@@ -396,11 +390,10 @@ class _MonthPage extends ConsumerWidget {
           day: day,
           inMonth: grid.isInMonth(day),
           isToday: isSameDate(day, today),
-          isSelected: isSameDate(day, selected),
           shifts: data?.shiftsOn(date) ?? const [],
           errands: data?.errandsOn(date) ?? const [],
           slots: slots,
-          onTap: () => onSelect(day),
+          onOpen: (from) => onOpenDay(day, from),
         );
       },
     );
@@ -413,21 +406,24 @@ class _CalendarDayCell extends StatelessWidget {
     required this.day,
     required this.inMonth,
     required this.isToday,
-    required this.isSelected,
     required this.shifts,
     required this.errands,
     required this.slots,
-    required this.onTap,
+    required this.onOpen,
   });
+
+  static const double _itemHeight = 16;
+  static const double _gap = 2;
 
   final DateTime day;
   final bool inMonth;
   final bool isToday;
-  final bool isSelected;
   final List<MemberShiftOnDay> shifts;
   final List<Errand> errands;
   final Map<String, int> slots;
-  final VoidCallback onTap;
+
+  /// Opens the day, growing it from the cell's rect on screen.
+  final ValueChanged<Rect?> onOpen;
 
   String _semanticLabel() {
     final parts = <String>[formatAgendaDate(day)];
@@ -436,69 +432,86 @@ class _CalendarDayCell extends StatelessWidget {
       parts.add(shifts.length == 1 ? '1 turno' : '${shifts.length} turnos');
     }
     if (errands.isNotEmpty) {
-      parts.add(
-        errands.length == 1 ? '1 recado' : '${errands.length} recados',
-      );
+      parts.add(errands.length == 1 ? '1 recado' : '${errands.length} recados');
     }
     return parts.join(', ');
+  }
+
+  void _open(BuildContext context) {
+    final box = context.findRenderObject();
+    Rect? rect;
+    if (box is RenderBox && box.hasSize) {
+      rect = box.localToGlobal(Offset.zero) & box.size;
+    }
+    onOpen(rect);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = PearyPalette.of(context);
-    final scheme = theme.colorScheme;
 
-    Widget chipFor(MemberShiftOnDay shift) {
-      final slot = slots[shift.member.userId] ?? 0;
-      return ShiftCodeChip.forType(
-        shift.type,
-        ownerColor: palette.memberColorAt(slot),
-        expand: true,
-      );
-    }
-
-    final chips = <Widget>[
-      if (shifts.isNotEmpty) chipFor(shifts.first),
-      if (shifts.length == 2) chipFor(shifts[1]),
-      if (shifts.length > 2)
-        Text(
-          '+${shifts.length - 1}',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
+    final items = <Widget>[
+      for (final shift in shifts)
+        ShiftCodeChip.forType(
+          shift.type,
+          ownerColor: palette.memberColorAt(slots[shift.member.userId] ?? 0),
+          expand: true,
         ),
+      for (final errand in errands) MonthErrandBar(errand: errand),
     ];
 
     return Semantics(
       label: _semanticLabel(),
-      selected: isSelected,
       button: true,
       excludeSemantics: true,
-      onTap: onTap,
+      onTap: () => _open(context),
       child: Padding(
         padding: const EdgeInsets.all(1),
         child: Material(
-          color: isSelected ? scheme.secondaryContainer : Colors.transparent,
-          borderRadius: const BorderRadius.all(Radius.circular(12)),
+          type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
-            onTap: onTap,
+            borderRadius: const BorderRadius.all(Radius.circular(8)),
+            onTap: () => _open(context),
             child: Opacity(
               opacity: inMonth ? 1 : 0.55,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(3, 3, 3, 4),
-                child: Column(
-                  children: [
-                    DayNumber(day: day, isToday: isToday, inMonth: inMonth),
-                    const SizedBox(height: 2),
-                    for (final chip in chips) ...[
-                      chip,
-                      const SizedBox(height: 2),
-                    ],
-                    const Spacer(),
-                    _Marks(errands: errands),
-                  ],
+                padding: const EdgeInsets.fromLTRB(2, 3, 2, 2),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // As many items as fit under the day number, then "+N".
+                    final room = constraints.maxHeight - 24 - _gap;
+                    final fit = room <= 0
+                        ? 0
+                        : ((room + _gap) / (_itemHeight + _gap)).floor();
+                    final shown = items.length <= fit
+                        ? items.length
+                        : (fit - 1).clamp(0, items.length);
+                    final more = items.length - shown;
+                    return Column(
+                      children: [
+                        DayNumber(day: day, isToday: isToday, inMonth: inMonth),
+                        for (final item in items.take(shown)) ...[
+                          const SizedBox(height: _gap),
+                          item,
+                        ],
+                        if (more > 0 && fit > 0) ...[
+                          const SizedBox(height: _gap),
+                          SizedBox(
+                            height: _itemHeight,
+                            child: Text(
+                              '+$more',
+                              maxLines: 1,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -509,32 +522,39 @@ class _CalendarDayCell extends StatelessWidget {
   }
 }
 
-/// The categories of the day's errands: the first two, then how many more.
-class _Marks extends StatelessWidget {
-  const _Marks({required this.errands});
+/// An errand in a month cell: one line with its emoji and title, dimmed and
+/// struck through once done.
+class MonthErrandBar extends StatelessWidget {
+  const MonthErrandBar({super.key, required this.errand});
 
-  final List<Errand> errands;
+  final Errand errand;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final style = theme.textTheme.labelSmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-      height: 1.2,
-    );
-    return SizedBox(
-      height: 14,
-      // A narrow cell shrinks them instead of overflowing.
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final errand in errands.take(2))
-              Text(errand.category.emoji, style: style),
-            if (errands.length > 2)
-              Text('+${errands.length - 2}', style: style),
-          ],
+    final scheme = theme.colorScheme;
+    final done = errand.isDone;
+    return Opacity(
+      opacity: done ? 0.6 : 1,
+      child: Container(
+        height: _CalendarDayCell._itemHeight,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        alignment: Alignment.centerLeft,
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: const BorderRadius.all(Radius.circular(4)),
+        ),
+        child: Text(
+          '${errand.category.emoji} ${errand.title}',
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.clip,
+          style: theme.textTheme.labelSmall?.copyWith(
+            height: 1,
+            color: done ? scheme.onSurfaceVariant : scheme.onSurface,
+            decoration: done ? TextDecoration.lineThrough : null,
+          ),
         ),
       ),
     );

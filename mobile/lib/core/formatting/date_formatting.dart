@@ -43,6 +43,35 @@ DateTime todayInTimeZone(String? timeZone, {DateTime? now}) {
   return DateTime(local.year, local.month, local.day);
 }
 
+/// The wall time of [now] (defaults to `DateTime.now()`) in [timeZone], as a
+/// plain local `DateTime`: what a clock on the wall there shows.
+///
+/// Falls back to the device's local time if [timeZone] is null, empty, or
+/// unrecognized.
+DateTime nowInTimeZone(String? timeZone, {DateTime? now}) {
+  final instant = now ?? DateTime.now();
+  if (timeZone != null && timeZone.isNotEmpty) {
+    initializeAppTimeZones();
+    try {
+      final zoned = tz.TZDateTime.from(
+        instant.toUtc(),
+        tz.getLocation(timeZone),
+      );
+      return DateTime(
+        zoned.year,
+        zoned.month,
+        zoned.day,
+        zoned.hour,
+        zoned.minute,
+        zoned.second,
+      );
+    } on tz.LocationNotFoundException {
+      // Fall back to the device's local time below.
+    }
+  }
+  return instant.toLocal();
+}
+
 /// Returns the duration from [now] (defaults to `DateTime.now()`) until the
 /// start of the next calendar day (`00:00`) in the given IANA [timeZone].
 ///

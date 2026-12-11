@@ -100,4 +100,34 @@ void main() {
       );
     });
   });
+
+  group('nowInTimeZone', () {
+    test('reads the wall clock on both sides of a DST change', () {
+      // Madrid leaves summer time on 25 October 2026 at 01:00 UTC, so 02:30
+      // happens twice.
+      final summer = nowInTimeZone(
+        'Europe/Madrid',
+        now: DateTime.utc(2026, 10, 25, 0, 30),
+      );
+      final winter = nowInTimeZone(
+        'Europe/Madrid',
+        now: DateTime.utc(2026, 10, 25, 1, 30),
+      );
+      expect(summer, DateTime(2026, 10, 25, 2, 30));
+      expect(winter, DateTime(2026, 10, 25, 2, 30));
+    });
+
+    test('is the wall time of the zone', () {
+      final now = nowInTimeZone(
+        'Europe/Madrid',
+        now: DateTime.utc(2026, 12, 11, 9, 41),
+      );
+      expect(now, DateTime(2026, 12, 11, 10, 41));
+    });
+
+    test('falls back to the device time for an unknown zone', () {
+      final instant = DateTime.utc(2026, 12, 11, 9, 41);
+      expect(nowInTimeZone('Invalid/Zone', now: instant), instant.toLocal());
+    });
+  });
 }

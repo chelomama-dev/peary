@@ -177,6 +177,20 @@ final myShiftTypesProvider =
       MyShiftTypesNotifier.new,
     );
 
+/// The day the day view shows, so the month behind it can follow when it
+/// swipes into another month. `null` until a day is opened.
+class CalendarFocusNotifier extends Notifier<DateTime?> {
+  @override
+  DateTime? build() => null;
+
+  void focus(DateTime day) => state = day;
+}
+
+final calendarFocusDayProvider =
+    NotifierProvider<CalendarFocusNotifier, DateTime?>(
+      CalendarFocusNotifier.new,
+    );
+
 /// "Today" for the calendar of a group: its time zone's date.
 DateTime calendarToday(String? timeZone, {DateTime? now}) =>
     todayInTimeZone(timeZone, now: now);
