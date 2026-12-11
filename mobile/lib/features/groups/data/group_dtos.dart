@@ -28,6 +28,7 @@ class GroupMember {
     required this.role,
     required this.joinedAt,
     this.sharesShifts = false,
+    this.sharesLocation = false,
   });
 
   factory GroupMember.fromJson(Map<String, dynamic> json) =>
@@ -43,13 +44,23 @@ class GroupMember {
   @JsonKey(defaultValue: false)
   final bool sharesShifts;
 
-  GroupMember copyWith({GroupRole? role, bool? sharesShifts}) => GroupMember(
+  /// Whether this member shares their location with the group (v0.4).
+  @JsonKey(defaultValue: false)
+  final bool sharesLocation;
+
+  GroupMember copyWith({
+    GroupRole? role,
+    bool? sharesShifts,
+    bool? sharesLocation,
+  }) =>
+      GroupMember(
         userId: userId,
         name: name,
         email: email,
         role: role ?? this.role,
         joinedAt: joinedAt,
         sharesShifts: sharesShifts ?? this.sharesShifts,
+        sharesLocation: sharesLocation ?? this.sharesLocation,
       );
 
   String get displayName {
@@ -146,15 +157,17 @@ class UpdateMemberRoleRequest {
 }
 
 /// PATCH payload for `PATCH /api/groups/{groupId}/membership`: the caller's
-/// own settings in the group.
-@JsonSerializable()
+/// own settings in the group. Only the fields that change are sent; neither
+/// is nullable, so a missing one means "not sent".
+@JsonSerializable(includeIfNull: false)
 class UpdateMembershipRequest {
-  const UpdateMembershipRequest({required this.sharesShifts});
+  const UpdateMembershipRequest({this.sharesShifts, this.sharesLocation});
 
   factory UpdateMembershipRequest.fromJson(Map<String, dynamic> json) =>
       _$UpdateMembershipRequestFromJson(json);
 
-  final bool sharesShifts;
+  final bool? sharesShifts;
+  final bool? sharesLocation;
 
   Map<String, dynamic> toJson() => _$UpdateMembershipRequestToJson(this);
 }

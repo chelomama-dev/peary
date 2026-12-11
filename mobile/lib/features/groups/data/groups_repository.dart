@@ -25,7 +25,8 @@ abstract interface class GroupsRepository {
 
   Future<void> removeMember(String groupId, String userId);
 
-  /// The caller's own settings in the group (`sharesShifts`).
+  /// The caller's own settings in the group (`sharesShifts`,
+  /// `sharesLocation`).
   Future<GroupDetail> updateMembership(
     String groupId,
     UpdateMembershipRequest request,
@@ -302,17 +303,26 @@ class CurrentGroupNotifier extends AsyncNotifier<GroupDetail?> {
   }
 
   /// Turns sharing my work shifts with the active group on or off.
-  Future<GroupDetail> setSharesShifts(bool sharesShifts) async {
+  Future<GroupDetail> setSharesShifts(bool sharesShifts) =>
+      _updateMembership(UpdateMembershipRequest(sharesShifts: sharesShifts));
+
+  /// Turns sharing my location with the active group on or off. Turning it
+  /// off in my last group deletes my position on the server.
+  Future<GroupDetail> setSharesLocation(bool sharesLocation) =>
+      _updateMembership(
+        UpdateMembershipRequest(sharesLocation: sharesLocation),
+      );
+
+  Future<GroupDetail> _updateMembership(UpdateMembershipRequest request) async {
     final groupId = ref.read(currentGroupIdProvider);
     if (groupId == null) {
       throw StateError('No active group');
     }
     final GroupDetail updated;
     try {
-      updated = await ref.read(groupsRepositoryProvider).updateMembership(
-            groupId,
-            UpdateMembershipRequest(sharesShifts: sharesShifts),
-          );
+      updated = await ref
+          .read(groupsRepositoryProvider)
+          .updateMembership(groupId, request);
     } on ApiException catch (error) {
       if (error.isNotFound) {
         await ref.read(meProvider.notifier).refreshAfterGroupNotFound(groupId);

@@ -1,7 +1,24 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Asked at run time on Android 13+; the app works without it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Location sharing (ADR 0011), asked only after the disclosure screen when
+         the user turns it on for a group. Background is "Permitir todo el
+         tiempo", for the periodic task and the locationRequest push. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+    <!-- No foreground service and no persistent notification (ADR 0011): the
+         services and permissions the plugins declare for one are removed here
+         and in <application>, so none can be started and Play doesn't ask
+         about them. geolocator's service is only for continuous updates,
+         which Peary never uses; WorkManager's (SystemForegroundService) is for
+         long-running work with a notification, which the location task
+         isn't. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" tools:node="remove"/>
     <application
         android:label="Peary"
         android:name="${applicationName}"
@@ -67,6 +84,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/attachment_file_paths"/>
         </provider>
+        <service
+            android:name="com.baseflow.geolocator.GeolocatorLocationService"
+            tools:node="remove"/>
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            tools:node="remove"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

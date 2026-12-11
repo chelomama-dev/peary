@@ -8,6 +8,7 @@ import '../core/api/api_client.dart';
 import '../core/api/api_exception.dart';
 import '../core/auth/auth_state.dart';
 import '../features/me/data/me_repository.dart';
+import 'location_host.dart';
 import 'push_host.dart';
 import 'router.dart';
 import 'theme.dart';
@@ -26,9 +27,7 @@ class _PearyAppState extends ConsumerState<PearyApp> {
   @override
   void initState() {
     super.initState();
-    _lifecycleListener = AppLifecycleListener(
-      onResume: _onAppResumed,
-    );
+    _lifecycleListener = AppLifecycleListener(onResume: _onAppResumed);
   }
 
   @override
@@ -49,9 +48,7 @@ class _PearyAppState extends ConsumerState<PearyApp> {
     if (!mounted || error == null || !hadValue) return;
     _scaffoldMessengerKey.currentState
       ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(userErrorMessage(error))),
-      );
+      ..showSnackBar(SnackBar(content: Text(userErrorMessage(error))));
   }
 
   @override
@@ -70,21 +67,23 @@ class _PearyAppState extends ConsumerState<PearyApp> {
     return PushHost(
       router: router,
       messengerKey: _scaffoldMessengerKey,
-      child: MaterialApp.router(
-        scaffoldMessengerKey: _scaffoldMessengerKey,
-        title: 'Peary',
-        debugShowCheckedModeBanner: false,
-        theme: PearyTheme.light(),
-        darkTheme: PearyTheme.dark(),
-        themeMode: ThemeMode.system,
-        locale: const Locale('es', 'ES'),
-        supportedLocales: const [Locale('es', 'ES')],
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        routerConfig: router,
+      child: LocationHost(
+        child: MaterialApp.router(
+          scaffoldMessengerKey: _scaffoldMessengerKey,
+          title: 'Peary',
+          debugShowCheckedModeBanner: false,
+          theme: PearyTheme.light(),
+          darkTheme: PearyTheme.dark(),
+          themeMode: ThemeMode.system,
+          locale: const Locale('es', 'ES'),
+          supportedLocales: const [Locale('es', 'ES')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          routerConfig: router,
+        ),
       ),
     );
   }

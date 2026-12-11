@@ -16,6 +16,7 @@ import '../features/errands/presentation/errand_form_screen.dart';
 import '../features/errands/presentation/errands_screen.dart';
 import '../features/groups/presentation/group_screen.dart';
 import '../features/invitations/presentation/pending_invitations_screen.dart';
+import '../features/location/presentation/map_screen.dart';
 import '../features/me/data/me_dtos.dart';
 import '../features/me/data/me_repository.dart';
 import '../features/me/presentation/delete_account_action.dart';
@@ -264,6 +265,14 @@ final routerProvider = Provider<GoRouter>((ref) {
                     ],
                   ),
                 ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/map',
+                builder: (context, state) => const MapScreen(),
               ),
             ],
           ),

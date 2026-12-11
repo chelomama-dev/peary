@@ -16,10 +16,12 @@ import 'package:peary/features/attachments/data/attachment_cache.dart';
 import 'package:peary/features/calendar/data/calendar_providers.dart';
 import 'package:peary/features/groups/data/groups_repository.dart';
 import 'package:peary/features/invitations/data/invitations_repository.dart';
+import 'package:peary/features/location/data/location_task_scheduler.dart';
 import 'package:peary/features/me/data/me_repository.dart';
 import 'package:peary/features/errands/data/errands_providers.dart';
 
 import '../../support/account_api.dart';
+import '../../support/fake_location.dart';
 import '../../support/fake_push.dart';
 
 /// After `DELETE /api/me`, any call with the token that is still valid would
@@ -37,6 +39,7 @@ void main() {
   late AccountOidc oidc;
   late MemoryTokenStorage storage;
   late FakePushMessaging messaging;
+  late FakeLocationTaskScheduler scheduler;
   late ProviderContainer container;
 
   AuthController controller() => container.read(authStateProvider.notifier);
@@ -64,6 +67,7 @@ void main() {
           : null,
     );
     messaging = FakePushMessaging();
+    scheduler = FakeLocationTaskScheduler();
     final authenticator = signedInAuthenticator(storage, oidc);
     container = ProviderContainer(
       retry: (retryCount, error) => null,
@@ -88,6 +92,7 @@ void main() {
         pushMessagingProvider.overrideWithValue(messaging),
         pushStoreProvider.overrideWithValue(InMemoryPushStore()),
         attachmentCacheProvider.overrideWithValue(const NoAttachmentCache()),
+        locationTaskSchedulerProvider.overrideWithValue(scheduler),
       ],
     );
     addTearDown(container.dispose);
@@ -121,6 +126,30 @@ void main() {
     expect(authState(), deleted);
     // Push is only undone on the phone: the server already dropped the device.
     expect(messaging.unregistrations, 1);
+  });
+
+  test('the location task stops with the deleted account', () async {
+    await start();
+    scheduler.calls.clear();
+
+    await controller().deleteAccount();
+    await pumpEventQueue();
+
+    expect(scheduler.calls, ['stop']);
+  });
+
+  test('the location task stops when the session expires', () async {
+    await start();
+    scheduler.calls.clear();
+
+    await controller().handleSessionExpired();
+    await pumpEventQueue();
+
+    expect(scheduler.calls, ['stop']);
+    expect(
+      authState(),
+      const AuthState(status: AuthStatus.signedOut, sessionExpired: true),
+    );
   });
 
   test('nothing reaches the API afterwards either', () async {
