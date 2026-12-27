@@ -9,6 +9,9 @@
     <!-- Pin: Aspire still pulls 10.0.15, vulnerable to CVE-2026-128145 (GHSA-jhxf-6qff-p2jg, patched in 10.0.16,
          checked 2026-12-10). Drop it once Aspire depends on 10.0.16 or later. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- Pin: Aspire still pulls 18.1.0, vulnerable to GHSA-r5w3-c3gf-w53h (high), patched in 18.1.2, checked 2026-12-26.
+         Drop it once Aspire depends on 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <PropertyGroup>
